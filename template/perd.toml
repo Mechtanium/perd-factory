@@ -1,0 +1,13 @@
+# PERD's build and Store settings for this workflow.
+# Guide: https://perd.app/docs/workflows/publishing/#compute-class-perdtoml
+
+[compute]
+# State the measured run time and peak memory behind the choice of class.
+class = "small"
+
+[workflow]
+summary = "One sentence with the task, the method and the data."
+tags = ["oil-and-gas"]
+category = "Reservoir"
+license = "MIT"
+homepage = "https://github.com/Mechtanium/perd-example"

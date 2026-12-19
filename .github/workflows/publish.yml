@@ -1,0 +1,115 @@
+# Forks, tests and publishes the reworks that the cloud sessions push.
+#
+# A session's branch is only ever read as data. The code here comes from main,
+# and the secrets live in the environment "publish", limited to main.
+name: publish
+
+on:
+  schedule:
+    - cron: "13,43 * * * *"
+  workflow_dispatch:
+    inputs:
+      area:
+        description: Area number to publish again after a failure. Empty takes the next pending job.
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish
+  cancel-in-progress: false
+
+jobs:
+  find:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      area: ${{ steps.pending.outputs.area }}
+      sha: ${{ steps.pending.outputs.sha }}
+      ready: ${{ steps.pending.outputs.ready }}
+      problem: ${{ steps.pending.outputs.problem }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: pending
+        env:
+          AREA: ${{ inputs.area }}
+        run: python3 scripts/factory.py pending --area "$AREA"
+
+  # Runs the rework as PERD's build does, in the same image and with no secrets.
+  test:
+    needs: find
+    if: needs.find.outputs.ready == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      AREA: ${{ needs.find.outputs.area }}
+      SHA: ${{ needs.find.outputs.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: git fetch -q --depth 1 origin "$SHA"
+      - run: python3 scripts/factory.py apply "$AREA" "$SHA" "$RUNNER_TEMP/rework"
+      - run: scripts/test_in_container.sh "$RUNNER_TEMP/rework"
+
+  # Runs none of the reworked code, because this job holds the keys.
+  publish:
+    needs: [find, test]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    environment: publish
+    outputs:
+      stage: ${{ steps.publish.outputs.stage }}
+      fork: ${{ steps.publish.outputs.fork }}
+      commit: ${{ steps.publish.outputs.commit }}
+      workflow_id: ${{ steps.publish.outputs.workflow_id }}
+    env:
+      AREA: ${{ needs.find.outputs.area }}
+      SHA: ${{ needs.find.outputs.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: git fetch -q --depth 1 origin "$SHA"
+      - run: python3 -m venv "$RUNNER_TEMP/venv" && "$RUNNER_TEMP/venv/bin/pip" install -q perd==0.9.0
+      - id: publish
+        env:
+          FORK_TOKEN: ${{ secrets.FORK_TOKEN }}
+          PERD_API_KEY: ${{ secrets.PERD_API_KEY }}
+        run: '"$RUNNER_TEMP/venv/bin/python" scripts/factory.py publish "$AREA" "$SHA" "$RUNNER_TEMP/rework"'
+
+  record:
+    needs: [find, test, publish]
+    if: always() && needs.find.outputs.area != '' && needs.publish.outputs.stage != 'setup'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      AREA: ${{ needs.find.outputs.area }}
+      SHA: ${{ needs.find.outputs.sha }}
+      READY: ${{ needs.find.outputs.ready }}
+      PROBLEM: ${{ needs.find.outputs.problem }}
+      TEST: ${{ needs.test.result }}
+      PUBLISH: ${{ needs.publish.result }}
+      STAGE: ${{ needs.publish.outputs.stage }}
+      FORK: ${{ needs.publish.outputs.fork }}
+      COMMIT: ${{ needs.publish.outputs.commit }}
+      WORKFLOW_ID: ${{ needs.publish.outputs.workflow_id }}
+      RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - if: contains(needs.*.result, 'cancelled')
+        run: echo "The run was cancelled, so the job stays pending." && exit 1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: |
+          status=failed stage="$STAGE"
+          if [ -n "$PROBLEM" ]; then stage=report
+          elif [ "$READY" != true ]; then status=skipped stage=session
+          elif [ "$TEST" != success ]; then stage=test
+          elif [ "$PUBLISH" = success ]; then status=published
+          fi
+          python3 scripts/factory.py record "$AREA" "$SHA" "$RUNNER_TEMP/ledger" "$status" \
+            --stage "$stage" --fork "$FORK" --commit "$COMMIT" --workflow-id "$WORKFLOW_ID" --run "$RUN"
