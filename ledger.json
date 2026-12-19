@@ -1,0 +1,23 @@
+{
+  "entries": [
+    {
+      "area": 5,
+      "title": "Production forecasting",
+      "status": "published",
+      "stage": "done",
+      "upstream": "ashrafalaghbari/GA-TCN-LSTM@59ab38069bd7eb82b11b63a7e97f7f191bd1213d",
+      "fork": "Mechtanium/perd-ga-tcn-lstm",
+      "commit": "f1be481ee3f12a0442f8a52b8ed9baf5c96692a5",
+      "workflow_id": "ga_tcn_lstm_forecast",
+      "version": "0.1.0",
+      "reviewed": false,
+      "run": "Supervised run before the factory existed",
+      "date": "2026-12-19",
+      "summary": "The workflow forecasts the daily oil volume of a well one day ahead with an ensemble of a temporal convolutional network and an LSTM. Its operations train the ensemble and run the genetic search for hyperparameters.",
+      "result": "The notebooks report an RMSE of 199 bbl. The port gives 206 to 218 bbl under the original scoring and 234 to 285 bbl on held-out days, over five seeds. The naive benchmark has 315 bbl, but a lower MAE of 139 bbl against 145 to 212 bbl.",
+      "deviations": "The networks run on PyTorch instead of TensorFlow 2.12. Separate validation days replace the test days for early stopping, ranking and ensemble weights, and the original scoring stays available as an option.",
+      "data_terms": "The history of Volve well 15/9-F-14 comes from Equinor and the former Volve licence partners. Their terms apply apart from the MIT licence of the code.",
+      "review_notes": "The benchmark is better on steady days, and the ensemble is better around shut-ins. Check the terms of the Volve data before a public listing."
+    }
+  ]
+}
