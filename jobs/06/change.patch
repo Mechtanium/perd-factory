@@ -1,0 +1,1590 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..b7153949aca435c6761c912213bdb98585059211
+--- /dev/null
++++ b/CHANGELOG.md
+@@ -0,0 +1,9 @@
++# Changelog
++
++## 0.1.0
++
++- First version as a PERD workflow, ported from the TypeWell_MCS_2023-2024 scripts of Doruk Alp.
++- The settings of the scripts are arguments of the operations, and the results stream to the page instead of pickle files.
++- The decline functions run on vectorised NumPy instead of Numba, and tests check them against numerical integrals of the Arps rate.
++- Plain random sampling draws Di and b from one continuing generator. An option restores the restarted generator of the original script.
++- A deterministic well at the mean parameters stands beside the type wells as a benchmark.
+diff --git a/README.md b/README.md
+index ce656c5f11f9533a21f22e9415694ac60c685f01..1a1bee4f05590a2234d25de8d69e3a672767b711 100644
+--- a/README.md
++++ b/README.md
+@@ -1,96 +1,73 @@
+-# Type-well generation tool for evaluating unconventional oil & gas fields
++# Type Well Monte Carlo
+ 
+-Currently, the code is left as-is, i.e. as a script/module, rather than a package.
++Type wells for unconventional oil and gas fields from Monte Carlo sampling of Arps decline parameters. The workflow samples the initial decline and the Arps exponent of many synthetic wells, ranks the wells by estimated ultimate recovery (EUR) and returns the P10, P50, P90 and mean type wells with their rate curves.
+ 
+-There are 2 main files to run:
++This workflow is a port of [TypeWell_MCS_2023-2024](https://github.com/dorukalp/TypeWell_MCS_2023-2024) by Doruk Alp, PhD, under the MIT licence. The original scripts remain in `base/`, their README in `docs/UPSTREAM_README.md`, and the licence and disclaimer of the author at the root. The background of the method is in the paper below.
+ 
+-1) md_MonteCarlo_v5_test.py
++Alp, D. (2023). Impact of Numerics on Monte-Carlo Based Type-Well Generation for Unconventional Fields. 21st International Petroleum and Natural Gas Congress and Exhibition of Turkiye (IPETGAS), Ankara, September 27 to 29, 2023, p. 40 to 49.
+ 
+-Main file to edit & run. Distribution types, ranges, sample & experiment counts are specified within this file. Change these parameters and run the file. Results are saved in an external pickle file (.pkl), in the same directory as the .py file.
++## Method
+ 
+-2) md_MonteCarlo_v5_plt.py
++The wells are dimensionless. The rate is $q/q_i$, the time is in months and the EUR is the cumulative production after the well life in units of $q_i$ times one month. A well follows a hyperbolic Arps decline until its instantaneous nominal decline falls to a terminal value, and an exponential decline after that.
+ 
+-Loads the results from .pkl file (should be in the same directory), and generates various plots. Recommended use is to execute each code block ("cell") separately, as necessary. Cells are usually independent.
+-.pkl file path may need to be corrected within the file.
++$$q(t) = q_i (1 + b a_i t)^{-1/b} \quad \text{for } t \le t_s, \qquad q(t) = q(t_s)\, e^{-a_{exp}(t - t_s)} \quad \text{for } t > t_s$$
+ 
+-NB: I mostly ran the code within an IDE (Spyder). Hence, my plots were created within the IDE. If you ran the code from commandline, you may need to close pop-up figures, for the code to continue execution of next block.     
++where:
+ 
+-There are couple other dependency modules:
++- $q_i$ is the initial rate, equal to 1 here
++- $b$ is the Arps exponent
++- $a_i$ is the initial nominal decline per month
++- $a_{exp}$ is the terminal nominal decline per month
++- $t_s = (1/a_{exp} - 1/a_i)/b$ is the month at which the hyperbolic decline reaches $a_{exp}$
+ 
+-a) md_glb: a weak implementation of global variable space. 
++The initial effective annual decline $D_i$ becomes a nominal decline with $a_i = \left[(1 - D_i)^{-b} - 1\right]/(12 b)$, so that the rate falls by the fraction $D_i$ in the first year. The terminal effective decline is converted with the same formula and the well's own $b$, as in the original code. An option uses the exponential formula $a_{exp} = -\ln(1 - D_{exp})/12$ instead. The EUR uses the closed-form integrals of both segments.
+ 
+-b) md_Arps: Arps (1945) rate, cumulative prod., trapezoidal rule equations, and their 2 segment application. 
++A Monte Carlo experiment samples $D_i$ and $b$ from truncated normal distributions, either by orthogonal Latin hypercube sampling or by plain random sampling. It ranks the wells by EUR and picks the wells at the 10th, 50th and 90th percentiles and the well closest to the mean EUR. A study repeats the experiment with the seeds $s, s+1, \dots$ and, for each of the four picks, keeps the experiment whose EUR lies closest to the average over all experiments. Those four wells are the type wells.
+ 
+-## Description
++P10 is the low case in this workflow, the well with 10 % of the wells below it, as in the original code. Reserves reporting often uses the opposite convention, with P10 as the high case.
+ 
+-For some background on the purpose of the code please see:
++The default settings are those of the original script. $D_i$ has a mean of 0.5 and a standard deviation of 0.3, truncated to the interval from 0.05 to 0.9999. $b$ has a mean of 3 and a standard deviation of 1, truncated below at 0. The terminal decline is 0.05 per year and the well life is 361 months.
+ 
+-Alp, D. (2023). Impact of Numerics on Monte-Carlo Based Type-Well Generation for Unconventional Fields. 21th International Petroleum and Natural Gas Congress and Exhibition of Turkiye. IPETGAS Held in Ankara, Turkiye. September 27-29, 2023, p40-49. https://www.ipetgas.org/IPETGAS-K%C4%B0TAP.pdf
++## Operations
+ 
+-I have drafted an expanded version ready for submission to a journal. I shall add reference to the final publication here in due time. 
++| Operation | Kind | Purpose |
++| --- | --- | --- |
++| `type_wells` | output stream | Repeats the experiments and streams the percentile EURs of each experiment, the four type wells, the benchmark well and the monthly rates |
++| `decline_curve` | output stream | Monthly rate and cumulative production of one well |
++| `well_eur` | unary | EUR of one well |
++| `sample_table` | unary | The sampled wells of one experiment as CSV text |
+ 
+-## Getting Started
++The default `type_wells` call uses Latin hypercube sampling with 2809 samples and 20 experiments and takes about 30 s. The Latin hypercube optimisation dominates the run time, about 1.5 s per experiment with 2809 samples. Plain random sampling handles a million samples in about half a second. No upload is needed, because the wells are synthetic.
+ 
+-### Dependencies & LICENSE info
+-#### md_MonteCarlo_v5_test.py
+-|     Package     |                        License                        |
+-| :-------------: | :---------------------------------------------------: |
+-| multiprocessing | No additional license, possibly Python built-in module |
+-|      numpy      |                      BSD-3-Clause                     |
+-|      pickle     | No additional license, possibly Python built-in module |
+-|       sys       | No additional license, possibly Python built-in module |
+-|       time      | No additional license, possibly Python built-in module |
++## Results
+ 
+-#### md_MonteCarlo_v5_plt.py
+-|   Package   |                        License                        |
+-|-------------|-------------------------------------------------------|
+-|  matplotlib |                          PSF                          |
+-|    numpy    |                      BSD-3-Clause                     |
+-|    pandas   |                  BSD 3-Clause License                 |
+-|    pickle   | No additional license, possibly Python built-in module |
+-|   seaborn   | No additional license, possibly Python built-in module |
+-| statsmodels |                      BSD License                      |
+-|     time    | No additional license, possibly Python built-in module |
++**Reproduction.** The original script has no bundled results, and the paper was not reachable from the build environment, so its numbers were not compared. The original script itself was run at its pinned commit with its own settings, serially and with 50 instead of 300 experiments. The port repeats all 200 picked wells of that run and the four type wells of all four sample sets to a relative difference below $10^{-11}$. The type well EURs of the original run with 9409 Latin hypercube samples are 22.55 (P10), 70.42 (P50), 132.45 (P90) and 74.30 (mean).
+ 
+-### Installing
++**Population values.** Ten million independent samples with the default settings give EUR percentiles of 22.57 (P10), 70.46 (P50), 132.47 (P90) and a mean of 74.32. The type wells of the studies below lie within 0.4 % of these values.
+ 
+-* You will need to download files from this repository. It is assumed that to-be-user is somewhat familiar with running python code on local PC.
+-* Any modifications needed to be made to files/folders: None I can remember.
++**Benchmark.** The simplest alternative to Monte Carlo is one deterministic well at the mean parameters. The truncated means are $D_i = 0.510$ and $b = 3.004$, and that well has an EUR of 72.93. It lies 3.5 % above the P50 type well and 1.9 % below the mean, because the EUR is a nonlinear function of $D_i$ and $b$. The single well also says nothing about the spread from P10 to P90.
+ 
+-### Executing program
++**Seeds.** Three studies with the first seeds 0, 1000 and 2000 give these ranges of the type well EURs.
+ 
+-* How to run the program: I recommend within an IDE, but works from cmdline as well.
++| Sampling | Samples | Experiments | P10 | P50 | P90 | Mean |
++| --- | --- | --- | --- | --- | --- | --- |
++| Latin hypercube | 2809 | 50 | 22.50 to 22.54 | 70.39 to 70.40 | 132.41 to 132.43 | 74.30 to 74.31 |
++| Plain random | 99,999 | 300 | 22.55 to 22.56 | 70.44 to 70.46 | 132.47 to 132.49 | 74.30 to 74.31 |
+ 
+-## Help
++With 2809 samples the Latin hypercube P10 lies 0.1 to 0.3 % below the population value. The percentile wells are picked by rank, and the rank of a small sample sits slightly below the interpolated percentile.
+ 
+-It is a basic code, but if you wish to get in touch, welcome to email me at dorukalp.edu at gmail.com. Please note, it may be a few days before I can respond.
++## Differences from the original
+ 
+-## Authors
++- The settings of the scripts are arguments, and the results stream to the page instead of pickle files. Plotting is left to the page.
++- The decline functions run on vectorised NumPy instead of Numba. Negative exponents raise an error instead of returning a sentinel value.
++- The original restarts the random generator with the same seed for $b$ as for $D_i$ in plain random sampling. The rejection of truncated values shifts the two streams, and the measured correlation of the samples is only 0.001, but the port continues one generator from $D_i$ to $b$ by default. The option `upstream_sampling` restores the original behaviour.
++- Plain random sampling draws more values when the rejection leaves too few, where the original would fail.
++- The original runs the experiments in a process pool. The port runs them in one thread and streams each experiment.
+ 
+-Doruk Alp, PhD
++## Data
+ 
+-## Version History
++The data are synthetic, generated by the code of the repository from the stated distributions. No field data come with the workflow.
+ 
+-* 0.1
+-    * Initial Release
+-
+-## LICENSE
+-
+-This project is licensed under the [MIT License](https://github.com/dorukalp/TypeWell_MCS_2023-2024/blob/main/LICENSE) - see the LICENSE file for details
+-
+-## DISCLAIMER
+-
+-You can read more in the LICENSE and DISCLAIMER files. In brief, I provide the code in good faith. It represents best of my knowledge. But it is provided as-is, without any warranty or guaranty.
+-
+-## Acknowledgments
+-
+-The template to this README:
+-[DomPizzie](https://gist.github.com/DomPizzie/7a5ff55ffa9081f2de27c315f5018afc)
+-
+-Other templates for an expanded README file:
+-* [awesome-readme](https://github.com/matiassingers/awesome-readme)
+-* [PurpleBooth](https://gist.github.com/PurpleBooth/109311bb0361f32d87a2)
+-* [dbader](https://github.com/dbader/readme-template)
+-* [zenorocha](https://gist.github.com/zenorocha/4526327)
+-* [fvcproductions](https://gist.github.com/fvcproductions/1bfc2d4aecb01a834b46)
++## Licence
+ 
++MIT, copyright (c) 2024 Doruk Alp. See `LICENSE` and `DISCLAIMER`. The original code is provided as is, without warranty.
+diff --git a/docs/UPSTREAM_README.md b/docs/UPSTREAM_README.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..ce656c5f11f9533a21f22e9415694ac60c685f01
+--- /dev/null
++++ b/docs/UPSTREAM_README.md
+@@ -0,0 +1,96 @@
++# Type-well generation tool for evaluating unconventional oil & gas fields
++
++Currently, the code is left as-is, i.e. as a script/module, rather than a package.
++
++There are 2 main files to run:
++
++1) md_MonteCarlo_v5_test.py
++
++Main file to edit & run. Distribution types, ranges, sample & experiment counts are specified within this file. Change these parameters and run the file. Results are saved in an external pickle file (.pkl), in the same directory as the .py file.
++
++2) md_MonteCarlo_v5_plt.py
++
++Loads the results from .pkl file (should be in the same directory), and generates various plots. Recommended use is to execute each code block ("cell") separately, as necessary. Cells are usually independent.
++.pkl file path may need to be corrected within the file.
++
++NB: I mostly ran the code within an IDE (Spyder). Hence, my plots were created within the IDE. If you ran the code from commandline, you may need to close pop-up figures, for the code to continue execution of next block.     
++
++There are couple other dependency modules:
++
++a) md_glb: a weak implementation of global variable space. 
++
++b) md_Arps: Arps (1945) rate, cumulative prod., trapezoidal rule equations, and their 2 segment application. 
++
++## Description
++
++For some background on the purpose of the code please see:
++
++Alp, D. (2023). Impact of Numerics on Monte-Carlo Based Type-Well Generation for Unconventional Fields. 21th International Petroleum and Natural Gas Congress and Exhibition of Turkiye. IPETGAS Held in Ankara, Turkiye. September 27-29, 2023, p40-49. https://www.ipetgas.org/IPETGAS-K%C4%B0TAP.pdf
++
++I have drafted an expanded version ready for submission to a journal. I shall add reference to the final publication here in due time. 
++
++## Getting Started
++
++### Dependencies & LICENSE info
++#### md_MonteCarlo_v5_test.py
++|     Package     |                        License                        |
++| :-------------: | :---------------------------------------------------: |
++| multiprocessing | No additional license, possibly Python built-in module |
++|      numpy      |                      BSD-3-Clause                     |
++|      pickle     | No additional license, possibly Python built-in module |
++|       sys       | No additional license, possibly Python built-in module |
++|       time      | No additional license, possibly Python built-in module |
++
++#### md_MonteCarlo_v5_plt.py
++|   Package   |                        License                        |
++|-------------|-------------------------------------------------------|
++|  matplotlib |                          PSF                          |
++|    numpy    |                      BSD-3-Clause                     |
++|    pandas   |                  BSD 3-Clause License                 |
++|    pickle   | No additional license, possibly Python built-in module |
++|   seaborn   | No additional license, possibly Python built-in module |
++| statsmodels |                      BSD License                      |
++|     time    | No additional license, possibly Python built-in module |
++
++### Installing
++
++* You will need to download files from this repository. It is assumed that to-be-user is somewhat familiar with running python code on local PC.
++* Any modifications needed to be made to files/folders: None I can remember.
++
++### Executing program
++
++* How to run the program: I recommend within an IDE, but works from cmdline as well.
++
++## Help
++
++It is a basic code, but if you wish to get in touch, welcome to email me at dorukalp.edu at gmail.com. Please note, it may be a few days before I can respond.
++
++## Authors
++
++Doruk Alp, PhD
++
++## Version History
++
++* 0.1
++    * Initial Release
++
++## LICENSE
++
++This project is licensed under the [MIT License](https://github.com/dorukalp/TypeWell_MCS_2023-2024/blob/main/LICENSE) - see the LICENSE file for details
++
++## DISCLAIMER
++
++You can read more in the LICENSE and DISCLAIMER files. In brief, I provide the code in good faith. It represents best of my knowledge. But it is provided as-is, without any warranty or guaranty.
++
++## Acknowledgments
++
++The template to this README:
++[DomPizzie](https://gist.github.com/DomPizzie/7a5ff55ffa9081f2de27c315f5018afc)
++
++Other templates for an expanded README file:
++* [awesome-readme](https://github.com/matiassingers/awesome-readme)
++* [PurpleBooth](https://gist.github.com/PurpleBooth/109311bb0361f32d87a2)
++* [dbader](https://github.com/dbader/readme-template)
++* [zenorocha](https://gist.github.com/zenorocha/4526327)
++* [fvcproductions](https://gist.github.com/fvcproductions/1bfc2d4aecb01a834b46)
++
+diff --git a/page.py b/page.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..b69e26a638f5f06fee9ae3b3020e1be624e26fb1
+--- /dev/null
++++ b/page.py
+@@ -0,0 +1,160 @@
++"""The page of the Monte Carlo type well workflow, with the distributions on the left.
++
++The Type wells tab runs ``type_wells`` and sets the type wells beside the
++deterministic well at the mean parameters. The Single well tab runs
++``decline_curve``, and the Samples tab returns the wells of one experiment.
++"""
++
++import perdlit as pl
++
++import typewell as tw
++from workflow import decline_curve, sample_table, type_wells
++
++SECONDS_PER_LHS_EXPERIMENT = 1.5  # measured for 2809 samples on one core
++
++
++def run_line(run: pl.Run, idle: str) -> None:
++    """The state of a run in words."""
++    if run.state == "running":
++        pl.caption("Running. The charts fill in as the answers arrive.")
++    elif run.state == "error":
++        pl.markdown(f"**The run failed.** `{run.error}`")
++    elif run.state == "done" and run.started_at and run.finished_at:
++        pl.caption(f"Finished in {run.finished_at - run.started_at:.0f} s.")
++    elif run.state == "detached":
++        pl.caption("The page restarted during this run. Run it again for its results.")
++    else:
++        pl.caption(idle)
++
++
++# --------------------------------------------------------------------- sidebar
++with pl.sidebar:
++    pl.header("Sampling")
++    method = pl.selectbox("Method", ["lhs", "naive"], key="method", help="lhs is orthogonal Latin hypercube sampling, naive is plain random sampling.")
++    asked = pl.number_input("Samples per experiment", 4, tw.MAX_SAMPLES, 2809, 1, key="samples")
++    samples = tw.prime_square_at_most(asked) if method == "lhs" else asked
++    if samples != asked:
++        pl.caption(f"Latin hypercube sampling uses {samples} samples, the nearest square of a prime number below.")
++    experiments = pl.number_input("Experiments", 1, 10_000, 20, 1, key="experiments")
++    seed = pl.number_input("First seed", 0, 2**31 - 1, 0, 1, key="seed")
++
++    pl.header("Decline parameters")
++    di_mean = pl.number_input("Mean of Di (1/year)", 0.0, 1.0, 0.5, 0.05, key="di_mean", help="Initial effective annual decline.")
++    di_sd = pl.number_input("Standard deviation of Di", 0.001, 10.0, 0.3, 0.05, key="di_sd")
++    b_mean = pl.number_input("Mean of b", 0.0, 20.0, 3.0, 0.1, key="b_mean")
++    b_sd = pl.number_input("Standard deviation of b", 0.001, 20.0, 1.0, 0.1, key="b_sd")
++    b_max = pl.number_input("Upper bound of b (0 for none)", 0.0, 100.0, 0.0, 0.5, key="b_max")
++    terminal = pl.number_input("Terminal decline (1/year)", 0.001, 0.9, 0.05, 0.01, key="terminal")
++    months = pl.number_input("Well life (months)", 1, 1200, 361, 1, key="months")
++    conversion = pl.selectbox(
++        "Terminal decline conversion",
++        ["hyperbolic", "exponential"],
++        key="conversion",
++        help="hyperbolic converts the terminal decline with the well's own b, as in the original code.",
++    )
++    upstream = pl.checkbox(
++        "Sample as in the original script",
++        False,
++        key="upstream",
++        help="Plain random sampling then restarts its generator with the same seed for b. The measured effect on the type wells is small.",
++    )
++
++settings = {
++    "method": method,
++    "samples": samples,
++    "di_mean": di_mean,
++    "di_sd": di_sd,
++    "b_mean": b_mean,
++    "b_sd": b_sd,
++    "b_max": b_max,
++    "terminal_decline": terminal,
++    "months": months,
++    "conversion": conversion,
++    "seed": seed,
++    "upstream_sampling": upstream,
++}
++
++# ------------------------------------------------------------------------ page
++pl.title("Monte Carlo type wells")
++pl.markdown(
++    "Type wells for an unconventional field from **Arps decline parameters**. Monte Carlo experiments sample the initial decline $D_i$ and the exponent $b$, rank the synthetic wells by estimated ultimate recovery (EUR) and keep the wells at the 10th, 50th and 90th percentiles and near the mean. "
++    "Rates are dimensionless ($q/q_i$), time is in months and EUR is in units of $q_i$ times one month. P10 is the low case here, as in the original code."
++)
++
++wells_tab, single_tab, samples_tab = pl.tabs(["Type wells", "Single well", "Samples"], key="tabs")
++
++with wells_tab:
++    run = pl.button("Generate type wells", callable=type_wells, kwargs={**settings, "experiments": experiments}, key="type_wells", deadline_s=6 * 3600)
++    if method == "lhs":
++        estimate = experiments * SECONDS_PER_LHS_EXPERIMENT * samples / 2809
++        run_line(run, f"Expected run time about {estimate:.0f} s. Latin hypercube sampling with 2809 samples takes about 1.5 s per experiment, and plain random sampling with 100,000 samples about 0.04 s.")
++    else:
++        run_line(run, f"Expected run time about {max(1, experiments * samples / 2.5e6):.0f} s. Plain random sampling takes about 0.4 s per million samples.")
++    pl.progress(run, total=experiments, field=1, where=(0, "experiment"))
++
++    columns = pl.columns(5)
++    for column, (i, name) in zip(columns, enumerate(tw.PICKS)):
++        column.metric(f"{name} EUR", run, field=7, fmt=".2f", where=[(0, "type_well"), (8, name)])
++    columns[4].metric("Benchmark EUR", run, field=7, fmt=".2f", where=(0, "benchmark"))
++    pl.caption(
++        "The benchmark is one deterministic well at the mean values of the truncated distributions of $D_i$ and $b$, without Monte Carlo. With the default settings it gives an EUR of 72.9, above the P50 type well near 70.4 and below the mean near 74.3, because the EUR is a nonlinear function of the parameters."
++    )
++
++    pl.subheader("Type well rates")
++    pl.line_chart(
++        run,
++        x=1,
++        y=[2, 3, 4, 5, 6],
++        where=(0, "rate"),
++        labels=["Month", "q/qi"],
++        legend=["P10", "P50", "P90", "Mean", "Benchmark"],
++        y_scale="log",
++        height=340,
++        key="rates",
++    )
++    pl.subheader("Percentile EUR over the experiments")
++    pl.line_chart(
++        run,
++        x=1,
++        y=[2, 3, 4, 5],
++        where=(0, "experiment"),
++        labels=["Experiment", "EUR"],
++        legend=["P10", "P50", "P90", "Mean well"],
++        key="experiments_chart",
++    )
++    pl.subheader("Type well parameters")
++    pl.feed(
++        run,
++        fields=[8, 2, 3, 4, 5, 6, 7],
++        labels=["Well", "Di (1/year)", "b", "ai (1/month)", "Switch month", "aexp (1/month)", "EUR"],
++        where=[(0, "type_well")],
++        height=200,
++        key="wells",
++        empty="The type wells appear after the last experiment.",
++    )
++
++with single_tab:
++    a, b, c = pl.columns(3)
++    one_di = a.number_input("Di (1/year)", 0.001, 0.9999, 0.5, 0.05, key="one_di")
++    one_b = b.number_input("b", 0.0, 100.0, 3.0, 0.1, key="one_b")
++    c.caption(f"Terminal decline {terminal}, well life {months} months and the {conversion} conversion come from the sidebar.")
++    curve = pl.button(
++        "Draw the decline curve",
++        callable=decline_curve,
++        kwargs={"di": one_di, "b": one_b, "terminal_decline": terminal, "months": months, "conversion": conversion},
++        key="curve",
++    )
++    run_line(curve, "The curve takes well under one second.")
++    pl.metric("EUR", curve, field=2, fmt=".2f")
++    pl.line_chart(curve, x=0, y=[1], labels=["Month", "q/qi"], legend=["Rate"], y_scale="log", key="curve_rate")
++    pl.line_chart(curve, x=0, y=[2], labels=["Month", "Cumulative"], legend=["Cumulative"], key="curve_cum")
++
++with samples_tab:
++    pl.markdown("The sampled wells of one experiment with the sidebar settings and the first seed, as CSV text with the columns Di, b, terminal decline, ai, switch month, aexp, EUR, rank and rank fraction.")
++    table = pl.button("Sample one experiment", callable=sample_table, kwargs={**settings, "samples": min(samples, tw.prime_square_at_most(200_000) if method == "lhs" else 200_000)}, key="table")
++    run_line(table, "One experiment takes up to a few seconds. At most 200,000 samples are returned.")
++    if table.state == "done" and table.outputs:
++        text = table.last
++        rows = [line.split(",") for line in text.splitlines()[1:21]]
++        pl.table([{name: value for name, value in zip(tw.COLUMNS, row)} for row in rows])
++        pl.download("Download the samples", text.encode(), filename="samples.csv", mime="text/csv", key="samples_csv")
+diff --git a/perd.toml b/perd.toml
+new file mode 100644
+index 0000000000000000000000000000000000000000..4b6edc66c5d4582b13fca979f56ad31a34f8f899
+--- /dev/null
++++ b/perd.toml
+@@ -0,0 +1,17 @@
++# PERD's build and Store settings for this workflow.
++# Guide: https://perd.app/docs/workflows/publishing/#compute-class-perdtoml
++
++[compute]
++# small is 2 vCPU and 8 GiB. The study runs on one core. Measured on a 4-core
++# container, the default type_wells call (Latin hypercube sampling, 2809
++# samples, 20 experiments) takes 33 s and peaks at 102 MB. Plain random
++# sampling with 999,999 samples and 20 experiments takes 10 s and peaks at
++# 293 MB, and the largest allowed sample of 2,000,000 stays under 1 GB.
++class = "small"
++
++[workflow]
++summary = "Type wells for unconventional fields by Monte Carlo sampling of Arps decline parameters, with Latin hypercube or plain random sampling, P10, P50, P90 and mean type wells and a deterministic benchmark well."
++tags = ["type-well", "decline-curve", "arps", "monte-carlo", "latin-hypercube", "eur", "unconventional"]
++category = "Reservoir"
++license = "MIT"
++homepage = "https://github.com/Mechtanium/perd-typewell-monte-carlo"
+diff --git a/requirements.txt b/requirements.txt
+new file mode 100644
+index 0000000000000000000000000000000000000000..d4003316b401b0cea746482c514e06536dfc85f4
+--- /dev/null
++++ b/requirements.txt
+@@ -0,0 +1,6 @@
++# The workflow's own Python dependencies. The build installs perd-worker
++# itself, so it is not listed here. The original scripts also used Numba,
++# icecream, matplotlib, pandas, seaborn and statsmodels, which the port does
++# not need.
++numpy==2.4.1
++scipy==1.16.3
+diff --git a/tests/conftest.py b/tests/conftest.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..8982b6e723c8f9c8eb6cfa4a95bdec6838e8abcf
+--- /dev/null
++++ b/tests/conftest.py
+@@ -0,0 +1,5 @@
++import sys
++from pathlib import Path
++
++# The workflow and the page import as top-level modules, as on PERD.
++sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+diff --git a/tests/test_perd_checks.py b/tests/test_perd_checks.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..7d76b5e4b00b1a2a0d9e74994c8056f10ee14892
+--- /dev/null
++++ b/tests/test_perd_checks.py
+@@ -0,0 +1,44 @@
++"""PERD's pre-publish checks, run locally. Copy this file unchanged."""
++
++import tomllib
++from pathlib import Path
++
++from perd_worker.compiler import compile_contract
++
++import workflow
++
++ROOT = Path(__file__).resolve().parents[1]
++
++
++def test_the_operations_compile_as_on_perd():
++    assert workflow.workflow.ops
++    assert compile_contract("rework", workflow.workflow) is not None
++
++
++def test_perd_toml_passes_the_build_schema():
++    data = tomllib.loads((ROOT / "perd.toml").read_text())
++    assert set(data) <= {"compute", "workflow"}
++    assert set(data["compute"]) <= {"class", "disk"}
++    assert data["compute"]["class"] in {"small", "medium", "large", "gpu_t4"}
++    meta = data["workflow"]
++    assert set(meta) <= {"summary", "tags", "category", "license", "homepage"}
++    assert 0 < len(meta["summary"]) <= 500
++    assert len(meta["tags"]) <= 12 and all(len(tag) <= 32 for tag in meta["tags"])
++    assert all(len(meta.get(key, "")) <= 200 for key in ("category", "license", "homepage"))
++
++
++def test_the_requirements_leave_perd_worker_to_the_build():
++    lines = (ROOT / "requirements.txt").read_text().splitlines()
++    assert not any(line.strip().lower().startswith(("perd-worker", "perd_worker")) for line in lines)
++
++
++def test_the_icon_is_within_the_limit():
++    icon = ROOT / "favicon.ico"
++    assert not icon.exists() or icon.stat().st_size <= 256 * 1024
++
++
++def test_the_page_renders_and_runs_an_operation():
++    from perdlit._script import check_page
++
++    summary = check_page("page", "workflow")
++    assert summary["buttons"]
+diff --git a/tests/test_typewell.py b/tests/test_typewell.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..52e46caa1e526ddfdb15637fceaaa51a8a86040b
+--- /dev/null
++++ b/tests/test_typewell.py
+@@ -0,0 +1,118 @@
++"""Tests of the method against the closed-form Arps solutions and the original script."""
++
++import json
++import math
++from pathlib import Path
++
++import numpy as np
++import pytest
++from scipy.integrate import quad
++
++import typewell as tw
++
++REFERENCE = json.loads((Path(__file__).with_name("upstream_reference.json")).read_text())
++
++
++@pytest.mark.parametrize("b", [0.0, 0.5, 1.0, 2.0, 3.0])
++def test_the_cumulative_is_the_integral_of_the_rate(b):
++    a = 0.08
++    for t in (1.0, 37.5, 361.0):
++        numeric = quad(lambda s: tw.arps_rate(1.0, a, b, s), 0, t, limit=200)[0]
++        assert tw.arps_cumulative(1.0, a, b, t) == pytest.approx(numeric, rel=1e-9)
++
++
++@pytest.mark.parametrize("b", [0.0, 0.7, 1.0, 2.5])
++def test_the_rate_solves_the_arps_equation(b):
++    # dq/dt = -a_i q^(b+1) / q_i^b
++    qi, a, h = 2.0, 0.05, 1e-4
++    for t in (0.5, 10.0, 200.0):
++        q = tw.arps_rate(qi, a, b, t)
++        slope = (tw.arps_rate(qi, a, b, t + h) - tw.arps_rate(qi, a, b, t - h)) / (2 * h)
++        assert slope == pytest.approx(-a * q ** (b + 1) / qi**b, rel=1e-6)
++
++
++@pytest.mark.parametrize("b", [0.0, 0.5, 1.0, 3.0])
++def test_the_effective_decline_is_the_loss_over_one_year(b):
++    for d in (0.05, 0.5, 0.9):
++        a = tw.nominal_decline(d, b)
++        assert tw.arps_rate(1.0, a, b, 12.0) == pytest.approx(1.0 - d, rel=1e-12)
++
++
++def test_the_switch_happens_where_the_decline_reaches_the_terminal_value():
++    ai, b, aexp = 0.3, 2.0, 0.004
++    ts = tw.switch_time(ai, b, aexp)
++    assert ai / (1 + ai * b * ts) == pytest.approx(aexp)
++    assert tw.switch_time(0.001, 2.0, 0.004) == 0.0
++    assert tw.switch_time(0.3, 0.0, 0.004) == 0.0
++
++
++def test_the_two_segment_well_is_continuous_and_integrates():
++    ai, ts, aexp, eur = tw.well_eur(0.6, 2.5, 0.05, 361.0)
++    assert 0 < ts < 361
++    before, after = tw.two_segment_rate(ai, 2.5, [ts - 1e-9, ts + 1e-9], ts, aexp)
++    assert before == pytest.approx(after, rel=1e-8)
++    rate = lambda s: tw.two_segment_rate(ai, 2.5, s, ts, aexp)
++    numeric = quad(rate, 0, ts, limit=200)[0] + quad(rate, ts, 361.0, limit=200)[0]
++    assert eur == pytest.approx(numeric, rel=1e-9)
++    assert tw.two_segment_cumulative(ai, 2.5, 361.0, ts, aexp) == pytest.approx(eur)
++
++
++def test_the_conversions_differ_as_expected():
++    hyperbolic = tw.well_eur(0.5, 3.0, 0.05, 361.0, "hyperbolic")
++    exponential = tw.well_eur(0.5, 3.0, 0.05, 361.0, "exponential")
++    assert exponential[2] == pytest.approx(-math.log(0.95) / 12)
++    assert exponential[2] < hyperbolic[2] and exponential[3] > hyperbolic[3]
++
++
++def test_prime_squares():
++    assert tw.prime_square_at_most(3000) == 2809
++    assert tw.prime_square_at_most(9999) == 9409
++    assert tw.prime_square_at_most(49) == 49
++    with pytest.raises(ValueError):
++        tw.prime_square_at_most(3)
++
++
++@pytest.mark.parametrize("index", [0, 1])
++def test_experiments_repeat_the_original_script(index):
++    entry = REFERENCE["sets"][index]
++    settings = tw.Settings(upstream_sampling=True)
++    for j, experiment, _ in tw.run_study(entry["method"], entry["samples"], 2, settings, seed=0):
++        expected = np.array(entry["experiments"][j])
++        assert experiment.rows == [int(v) for v in expected[:, 9]]
++        np.testing.assert_allclose(experiment.picks, expected[:, :9], rtol=1e-10)
++
++
++def test_truncation_holds_and_samples_are_independent():
++    settings = tw.Settings()
++    x = tw.sample_naive(50_000, settings, 3)
++    assert x[:, 0].min() > 0.05 and x[:, 0].max() <= 0.9999 and x[:, 1].min() > 0
++    assert abs(np.corrcoef(x.T)[0, 1]) < 0.02
++    y = tw.sample_lhs(961, settings, 3)
++    assert y[:, 0].min() >= 0.05 and y[:, 1].min() >= 0
++    with pytest.raises(ValueError, match="square of a prime"):
++        tw.sample_lhs(1000, settings, 3)
++
++
++def test_the_type_wells_are_ordered_and_near_the_population():
++    study = None
++    for _, _, study in tw.run_study("naive", 20_000, 5, tw.Settings(), seed=0):
++        pass
++    eur = study.type_wells()[:, 6]
++    assert eur[0] < eur[1] < eur[2]
++    # population values from 10 million samples: 22.57, 70.46, 132.47 and 74.32
++    np.testing.assert_allclose(eur, [22.57, 70.46, 132.47, 74.32], rtol=0.02)
++
++
++def test_the_benchmark_uses_the_truncated_means():
++    di, b, _, _, _, eur = tw.benchmark_well(tw.Settings())
++    assert di == pytest.approx(0.5102, abs=1e-4) and b == pytest.approx(3.0044, abs=1e-4)
++    assert eur == pytest.approx(72.93, abs=0.01)
++
++
++def test_bad_settings_are_refused():
++    with pytest.raises(ValueError, match="terminal decline"):
++        tw.Settings(dexp=1.5).check()
++    with pytest.raises(ValueError, match="method"):
++        tw.run_experiment("sobol", 100, tw.Settings(), 0)
++    with pytest.raises(ValueError, match="negative"):
++        tw.nominal_decline(0.5, -1.0)
+diff --git a/tests/test_workflow.py b/tests/test_workflow.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..97d9bab81ab07021aaa303875a6a7cdc420e8b62
+--- /dev/null
++++ b/tests/test_workflow.py
+@@ -0,0 +1,91 @@
++"""Tests of the operations."""
++
++import asyncio
++
++import pytest
++from perd_worker.compiler import compile_contract
++
++import typewell as tw
++import workflow
++
++
++def collect(stream):
++    async def run():
++        return [item async for item in stream]
++
++    return asyncio.run(run())
++
++
++def test_the_operations_compile():
++    assert compile_contract("typewell_monte_carlo", workflow.workflow) is not None
++    assert sorted(workflow.workflow.ops) == ["decline_curve", "sample_table", "type_wells", "well_eur"]
++
++
++@pytest.mark.parametrize("method, samples", [("lhs", 361), ("naive", 2000)])
++def test_type_wells_streams_experiments_wells_and_rates(method, samples):
++    rows = collect(workflow.type_wells(method=method, samples=samples, experiments=3, months=120))
++    types = workflow.workflow.ops["type_wells"].output_item_types
++    assert all(tuple(type(v) for v in row) == types for row in rows)
++    kinds = [row[0] for row in rows]
++    assert kinds.count("experiment") == 3 and kinds.count("type_well") == 4
++    assert kinds.count("benchmark") == 1 and kinds.count("rate") == 120
++    wells = [row for row in rows if row[0] == "type_well"]
++    assert [row[8] for row in wells] == list(tw.PICKS)
++    assert wells[0][7] < wells[1][7] < wells[2][7]
++    first_rate = next(row for row in rows if row[0] == "rate")
++    assert first_rate[1] == 0 and first_rate[2:7] == (1.0, 1.0, 1.0, 1.0, 1.0)
++
++
++def test_type_wells_repeats_itself_for_one_seed():
++    call = dict(method="naive", samples=1000, experiments=2, months=24, seed=5)
++    assert collect(workflow.type_wells(**call)) == collect(workflow.type_wells(**call))
++
++
++def test_decline_curve_and_well_eur_agree():
++    rows = collect(workflow.decline_curve(di=0.6, b=1.0, months=60))
++    assert len(rows) == 61 and rows[0] == (0, 1.0, 0.0)
++    eur = asyncio.run(workflow.well_eur(di=0.6, b=1.0, months=60))
++    assert rows[-1][2] == pytest.approx(eur)
++
++
++def test_sample_table_returns_csv():
++    text = asyncio.run(workflow.sample_table(method="naive", samples=50, seed=1))
++    lines = text.strip().splitlines()
++    assert lines[0] == ",".join(tw.COLUMNS) and len(lines) == 51
++
++
++@pytest.mark.parametrize(
++    "call, message",
++    [
++        (lambda: workflow.type_wells(method="lhs", samples=1000), "square of a prime"),
++        (lambda: workflow.type_wells(method="sobol"), "method"),
++        (lambda: workflow.type_wells(experiments=0), "experiments"),
++        (lambda: workflow.type_wells(di_sd=float("nan")), "di_sd"),
++        (lambda: workflow.type_wells(terminal_decline=0.95), "terminal_decline"),
++        (lambda: workflow.type_wells(conversion="linear"), "conversion"),
++        (lambda: workflow.decline_curve(di=0.01), "di"),
++    ],
++)
++def test_bad_arguments_are_refused(call, message):
++    with pytest.raises(ValueError, match=message):
++        collect(call())
++
++
++def test_an_error_in_the_thread_reaches_the_caller():
++    def failing():
++        yield 1
++        raise ValueError("broken")
++
++    with pytest.raises(ValueError, match="broken"):
++        collect(workflow._from_thread(failing()))
++
++
++def test_the_page_has_its_buttons():
++    from perdlit._script import check_page
++
++    summary = check_page("page", "workflow")
++    assert [button["label"] for button in summary["buttons"]] == [
++        "Generate type wells",
++        "Draw the decline curve",
++        "Sample one experiment",
++    ]
+diff --git a/tests/upstream_reference.json b/tests/upstream_reference.json
+new file mode 100644
+index 0000000000000000000000000000000000000000..f409ff2906a250f889a907c61a6fdad6a2f60b44
+--- /dev/null
++++ b/tests/upstream_reference.json
+@@ -0,0 +1,243 @@
++{
++ "source": "base/md_MonteCarlo_v5_test.py at commit 8d99a8c, run serially with Numba 0.68.1, NumPy 2.3.5 and SciPy 1.16.3, nexp=50 and the default settings of the script. Rows are the P10, P50, P90 and mean wells of experiments 0 and 1, with the columns di, b, dexp, ai, t_switch, aexp, eur, rank, fraction and the row of the well in the experiment.",
++ "sets": [
++  {
++   "method": "lhs",
++   "samples": 2809,
++   "experiments": [
++    [
++     [
++      0.8607190945771004,
++      4.0880474255427925,
++      0.05,
++      64.41354900398193,
++      51.43323219778255,
++      0.004755631468990096,
++      22.44801323689167,
++      281.0,
++      0.10003559985760056,
++      1664.0
++     ],
++     [
++      0.4924049193293275,
++      2.466904929374344,
++      0.05,
++      0.1461591441818473,
++      86.1879547224936,
++      0.004556652568732358,
++      70.43496545692892,
++      1404.0,
++      0.49982200071199717,
++      2685.0
++     ],
++     [
++      0.22588599690825428,
++      4.737796955388291,
++      0.05,
++      0.041575562719520176,
++      38.54525058984303,
++      0.0048385810237851256,
++      132.36126562327755,
++      2528.0,
++      0.8999644001423994,
++      1026.0
++     ],
++     [
++      0.5511893168267811,
++      4.725796468418718,
++      0.05,
++      0.7597264986129119,
++      43.46824689571059,
++      0.004837031910170049,
++      74.3271472293174,
++      1500.0,
++      0.533997864008544,
++      1055.0
++     ]
++    ],
++    [
++     [
++      0.7952444788375697,
++      1.7520696565405887,
++      0.05,
++      0.7180876744797384,
++      126.82209230361802,
++      0.004472397378951651,
++      22.52557956984034,
++      281.0,
++      0.10003559985760056,
++      419.0
++     ],
++     [
++      0.44902931472810026,
++      1.9884434562351845,
++      0.05,
++      0.09519729977304571,
++      106.47339340075264,
++      0.004500028354712503,
++      70.47555114201765,
++      1404.0,
++      0.49982200071199717,
++      81.0
++     ],
++     [
++      0.2077639139920478,
++      3.383898361106052,
++      0.05,
++      0.02953213324688622,
++      53.30270928664102,
++      0.004667828638841763,
++      132.5595345520462,
++      2528.0,
++      0.8999644001423994,
++      1475.0
++     ],
++     [
++      0.5399971857371255,
++      4.102173511139483,
++      0.05,
++      0.47084186507445036,
++      50.72294735013423,
++      0.004757414977648983,
++      74.32704064070245,
++      1499.0,
++      0.5336418654325382,
++      878.0
++     ]
++    ]
++   ]
++  },
++  {
++   "method": "naive",
++   "samples": 99999,
++   "experiments": [
++    [
++     [
++      0.8575553908054087,
++      3.892355009615758,
++      0.05,
++      42.14013107920044,
++      54.29809140755176,
++      0.004731013978947876,
++      22.699591915889783,
++      10000.0,
++      0.1000010000100001,
++      70759.0
++     ],
++     [
++      0.5400653388133405,
++      3.3153586880551327,
++      0.05,
++      0.30490821165419585,
++      63.74586437594446,
++      0.004659396251302586,
++      70.43380599050553,
++      50000.0,
++      0.5000050000500005,
++      1319.0
++     ],
++     [
++      0.22600762769790866,
++      5.089293775394144,
++      0.05,
++      0.04393903748799364,
++      35.757648432167926,
++      0.004884243838497683,
++      132.76177872749977,
++      89999.0,
++      0.8999989999899999,
++      41303.0
++     ],
++     [
++      0.5256198437963098,
++      3.5831217477681347,
++      0.05,
++      0.3132817516815088,
++      58.5847063899194,
++      0.004692453095604385,
++      74.32128512656206,
++      53372.0,
++      0.5337253372533726,
++      22102.0
++     ]
++    ],
++    [
++     [
++      0.8391584429675594,
++      2.7370387696848484,
++      0.05,
++      4.49494866263242,
++      79.534180608108,
++      0.004589037725781374,
++      22.76619218377681,
++      10000.0,
++      0.1000010000100001,
++      56406.0
++     ],
++     [
++      0.552414472067593,
++      3.6983393362617156,
++      0.05,
++      0.4180129837920713,
++      56.80050915514579,
++      0.004706772153979406,
++      70.59045116053002,
++      50000.0,
++      0.5000050000500005,
++      37723.0
++     ],
++     [
++      0.2005020565521879,
++      3.099667133943819,
++      0.05,
++      0.026909853599442944,
++      57.64561313681296,
++      0.004632990234455629,
++      132.92908191518674,
++      89999.0,
++      0.8999989999899999,
++      49621.0
++     ],
++     [
++      0.5083061062657745,
++      3.1679492832604996,
++      0.05,
++      0.22300258333274028,
++      66.59554478903033,
++      0.00464132832613485,
++      74.48361245108195,
++      53594.0,
++      0.5359453594535946,
++      24856.0
++     ]
++    ]
++   ]
++  }
++ ],
++ "type_well_eur_50": {
++  "lhs_2809": [
++   22.52557956984034,
++   70.3874801108607,
++   132.42622482944319,
++   74.30003292417503
++  ],
++  "lhs_9409": [
++   22.55489918986634,
++   70.421078293867,
++   132.45246893352765,
++   74.30287297637743
++  ],
++  "naive_99999": [
++   22.543860910752954,
++   70.45175950202426,
++   132.492722498974,
++   74.30958534459157
++  ],
++  "naive_999999": [
++   22.53745119569682,
++   70.43353455871924,
++   132.483896078225,
++   74.29480583917763
++  ]
++ }
++}
+\ No newline at end of file
+diff --git a/typewell.py b/typewell.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..5132c365a5b3e763ea0c84e01b3547e678eb299b
+--- /dev/null
++++ b/typewell.py
+@@ -0,0 +1,356 @@
++"""Monte Carlo type wells from Arps decline parameters.
++
++This module ports the method of Doruk Alp's TypeWell_MCS_2023-2024 scripts
++(``base/md_Arps.py`` and ``base/md_MonteCarlo_v5_test.py``) to plain NumPy
++and SciPy. It needs no PERD package and no Numba.
++
++The wells are dimensionless. The rate is $q/q_i$, the time is in months, and
++the estimated ultimate recovery (EUR) is the cumulative production after
++``months`` months in units of $q_i$ times one month.
++
++A synthetic well follows a hyperbolic Arps decline until its instantaneous
++nominal decline falls to a terminal value, and an exponential decline after
++that. A Monte Carlo experiment samples the initial effective annual decline
++$D_i$ and the exponent $b$ from truncated normal distributions, ranks the wells
++by EUR and picks the wells at the 10th, 50th and 90th percentiles and the well
++closest to the mean EUR. A study repeats the experiment and, for each of the
++four picks, keeps the experiment whose EUR lies closest to the average over all
++experiments. Those four wells are the type wells.
++"""
++
++from __future__ import annotations
++
++import math
++from dataclasses import dataclass, field
++from typing import Iterator
++
++import numpy as np
++
++MONTHS_PER_YEAR = 12.0
++PERCENTILES = (10, 50, 90)
++PICKS = ("P10", "P50", "P90", "Mean")
++METHODS = ("lhs", "naive")
++CONVERSIONS = ("hyperbolic", "exponential")
++COLUMNS = ("di", "b", "dexp", "ai", "t_switch", "aexp", "eur", "rank", "fraction")
++MAX_SAMPLES = 2_000_000
++
++
++# --------------------------------------------------------------------- Arps
++def nominal_decline(d, b, dt: float = MONTHS_PER_YEAR):
++    r"""Nominal decline per month from an effective decline over ``dt`` months.
++
++    :math:`a = -\ln(1 - D)/\Delta t` for :math:`b = 0`, and
++    :math:`a = \left[(1 - D)^{-b} - 1\right]/(b\,\Delta t)` for :math:`b > 0`,
++
++    where:
++
++    - :math:`D` is the effective decline over the interval, between 0 and 1
++    - :math:`b` is the Arps exponent
++    - :math:`\Delta t` is the interval, 12 months for an annual decline
++    """
++    d, b = np.broadcast_arrays(np.asarray(d, float), np.asarray(b, float))
++    if np.any((d <= 0) | (d >= 1)):
++        raise ValueError("The effective decline must lie strictly between 0 and 1.")
++    if np.any(b < 0):
++        raise ValueError("The Arps exponent b must not be negative.")
++    safe = np.where(b > 0, b, 1.0)
++    hyperbolic = ((1.0 - d) ** (-safe) - 1.0) / (safe * dt)
++    out = np.where(b > 0, hyperbolic, -np.log1p(-d) / dt)
++    return out[()] if out.ndim == 0 else out
++
++
++def arps_rate(qi, a, b, t):
++    r"""Arps rate :math:`q = q_i (1 + b a t)^{-1/b}`, or :math:`q_i e^{-a t}` for :math:`b = 0`."""
++    qi, a, b, t = np.broadcast_arrays(*(np.asarray(x, float) for x in (qi, a, b, t)))
++    safe = np.where(b > 0, b, 1.0)
++    out = np.where(b > 0, qi * (1.0 + safe * a * t) ** (-1.0 / safe), qi * np.exp(-a * t))
++    return out[()] if out.ndim == 0 else out
++
++
++def arps_cumulative(qi, a, b, t):
++    r"""Closed-form cumulative production of an Arps decline from 0 to ``t``.
++
++    :math:`N_p = \frac{q_i}{a(b - 1)}\left[(1 + b a t)^{(b-1)/b} - 1\right]` for :math:`b > 0, b \neq 1`,
++    :math:`N_p = \frac{q_i}{a}\ln(1 + a t)` for :math:`b = 1`, and
++    :math:`N_p = \frac{q_i}{a}(1 - e^{-a t})` for :math:`b = 0`.
++    """
++    qi, a, b, t = np.broadcast_arrays(*(np.asarray(x, float) for x in (qi, a, b, t)))
++    if np.any(b < 0):
++        raise ValueError("The Arps exponent b must not be negative.")
++    general = np.where((b > 0) & (b != 1), b, 2.0)
++    hyperbolic = qi / a / (general - 1.0) * ((1.0 + general * a * t) ** ((general - 1.0) / general) - 1.0)
++    harmonic = qi / a * np.log1p(a * t)
++    exponential = qi * -np.expm1(-a * t) / a
++    out = np.where(b == 0, exponential, np.where(b == 1, harmonic, hyperbolic))
++    return out[()] if out.ndim == 0 else out
++
++
++def switch_time(ai, b, aexp):
++    r"""Month at which the hyperbolic decline :math:`a(t) = a_i/(1 + a_i b t)` falls to ``aexp``.
++
++    :math:`t_s = (1/a_{exp} - 1/a_i)/b`, and zero for :math:`b = 0` or :math:`a_{exp} \geq a_i`.
++    """
++    ai, b, aexp = np.broadcast_arrays(*(np.asarray(x, float) for x in (ai, b, aexp)))
++    safe = np.where(b > 0, b, 1.0)
++    out = np.where(b > 0, np.maximum((1.0 / aexp - 1.0 / ai) / safe, 0.0), 0.0)
++    return out[()] if out.ndim == 0 else out
++
++
++def two_segment_rate(ai, b, t, ts, aexp, qi=1.0):
++    """Rate of a hyperbolic decline that turns exponential at month ``ts``."""
++    q_switch = arps_rate(qi, ai, b, ts)
++    t = np.asarray(t, float)
++    late = arps_rate(q_switch, aexp, 0.0, np.maximum(t - ts, 0.0))
++    out = np.where(t <= ts, arps_rate(qi, ai, b, np.minimum(t, ts)), late)
++    return out[()] if out.ndim == 0 else out
++
++
++def two_segment_cumulative(ai, b, t, ts, aexp, qi=1.0):
++    """Cumulative production of the two-segment decline from 0 to ``t``."""
++    q_switch = arps_rate(qi, ai, b, ts)
++    t = np.asarray(t, float)
++    early = arps_cumulative(qi, ai, b, np.minimum(t, ts))
++    late = arps_cumulative(q_switch, aexp, 0.0, np.maximum(t - ts, 0.0))
++    out = np.where(t <= ts, early, arps_cumulative(qi, ai, b, ts) + late)
++    return out[()] if out.ndim == 0 else out
++
++
++def well_eur(di, b, dexp: float, months: float, conversion: str = "hyperbolic"):
++    """Nominal declines, switch month and EUR of wells with initial decline ``di`` and exponent ``b``.
++
++    ``conversion`` turns the terminal effective decline ``dexp`` into a nominal
++    decline. ``"hyperbolic"`` uses the well's own exponent, as in the original
++    code, and ``"exponential"`` uses the exponential formula.
++    Returns the arrays ``ai``, ``t_switch``, ``aexp`` and ``eur``.
++    """
++    if conversion not in CONVERSIONS:
++        raise ValueError(f"conversion must be one of {CONVERSIONS}, not {conversion!r}.")
++    di, b = np.broadcast_arrays(np.asarray(di, float), np.asarray(b, float))
++    ai = nominal_decline(di, b)
++    aexp = nominal_decline(np.full_like(di, dexp), b if conversion == "hyperbolic" else np.zeros_like(b))
++    ts = switch_time(ai, b, aexp)
++    return ai, ts, aexp, two_segment_cumulative(ai, b, months, ts, aexp)
++
++
++# ----------------------------------------------------------------- sampling
++@dataclass(frozen=True)
++class Normal:
++    """A normal distribution, truncated to the interval (low, high]."""
++
++    mean: float
++    sd: float
++    low: float = -math.inf
++    high: float = math.inf
++
++    def check(self, name: str) -> None:
++        if not (math.isfinite(self.mean) and math.isfinite(self.sd) and self.sd > 0):
++            raise ValueError(f"The distribution of {name} needs a finite mean and a positive standard deviation.")
++        if not self.low < self.high:
++            raise ValueError(f"The bounds of {name} must satisfy low < high.")
++
++
++@dataclass(frozen=True)
++class Settings:
++    """The settings of a study. The defaults are those of the original script."""
++
++    di: Normal = Normal(0.5, 0.3, 0.05, 0.9999)
++    b: Normal = Normal(3.0, 1.0, 0.0, math.inf)
++    dexp: float = 0.05
++    months: float = 30.0 * 12.0 + 1.0
++    mult: float = 1.5
++    conversion: str = "hyperbolic"
++    upstream_sampling: bool = False
++
++    def check(self) -> None:
++        if not (0 < self.dexp < 1):
++            raise ValueError("The terminal decline must lie strictly between 0 and 1, for example 0.05.")
++        if not (1 <= self.months <= 1200):
++            raise ValueError("The life of the wells must lie between 1 and 1200 months.")
++        self.di.check("Di")
++        self.b.check("b")
++        if self.di.low < self.dexp or self.di.high >= 1:
++            raise ValueError("The bounds of Di must lie between the terminal decline and 1.")
++        if self.b.low < 0:
++            raise ValueError("The lower bound of b must not be negative.")
++        if self.conversion not in CONVERSIONS:
++            raise ValueError(f"The conversion must be one of {CONVERSIONS}.")
++        if not self.mult >= 1:
++            raise ValueError("The oversampling factor must be at least 1.")
++
++
++def is_prime(n: int) -> bool:
++    return n > 1 and all(n % k for k in range(2, math.isqrt(n) + 1))
++
++
++def prime_square_at_most(n: int) -> int:
++    """The largest square of a prime number not above ``n``, as orthogonal LHS needs."""
++    p = math.isqrt(n)
++    while p > 1 and not is_prime(p):
++        p -= 1
++    if p < 2:
++        raise ValueError("Latin hypercube sampling needs at least 4 samples.")
++    return p * p
++
++
++def _rejection(rng: np.random.Generator, dist: Normal, n: int, mult: float) -> np.ndarray:
++    """Draw ``n`` values by oversampling a normal law and rejecting those outside (low, high]."""
++    out = np.empty(0)
++    size = round(n * mult)
++    while out.size < n:
++        draw = rng.normal(dist.mean, dist.sd, size)
++        out = np.concatenate([out, draw[(draw > dist.low) & (draw <= dist.high)]])
++        size = max(n - out.size, 16) * 4
++    return out[:n]
++
++
++def sample_naive(n: int, settings: Settings, seed: int | None) -> np.ndarray:
++    """Plain random sampling of ``n`` pairs of Di and b.
++
++    The original restarts the generator with the same seed for both
++    parameters, so Di and b come from the same normal draws and are strongly
++    correlated. That happens with ``upstream_sampling``. Otherwise one
++    generator continues from Di to b, and the two are independent.
++    """
++    out = np.zeros((n, 2))
++    rng = np.random.default_rng(seed)
++    for column, dist in enumerate((settings.di, settings.b)):
++        if settings.upstream_sampling and column == 1:
++            rng = np.random.default_rng(seed)
++        out[:, column] = _rejection(rng, dist, n, settings.mult)
++    return out
++
++
++def sample_lhs(n: int, settings: Settings, seed: int | None) -> np.ndarray:
++    """Orthogonal Latin hypercube sampling of ``n`` pairs, mapped through truncated normal laws.
++
++    ``n`` must be the square of a prime number.
++    """
++    from scipy.stats import qmc, truncnorm
++
++    if prime_square_at_most(n) != n:
++        raise ValueError(f"Latin hypercube sampling needs a square of a prime number, such as {prime_square_at_most(n)}, not {n}.")
++    unit = qmc.LatinHypercube(d=2, strength=2, optimization="random-cd", seed=seed).random(n)
++    out = np.zeros((n, 2))
++    for column, dist in enumerate((settings.di, settings.b)):
++        low, high = (dist.low - dist.mean) / dist.sd, (dist.high - dist.mean) / dist.sd
++        out[:, column] = truncnorm(low, high, loc=dist.mean, scale=dist.sd).ppf(unit[:, column])
++    return out
++
++
++# --------------------------------------------------------------- experiment
++def pick_rows(eur: np.ndarray) -> list[int]:
++    """Rows of the wells at the 10th, 50th and 90th percentiles of EUR and of the well closest to the mean.
++
++    The percentile wells are found by rank, as in the original code. P10 is
++    the low case here, the well with 10 % of the wells below it.
++    """
++    ranks = eur.argsort().argsort() + 1
++    rows = [int(np.flatnonzero(ranks == round(eur.size * p / 100.0))[0]) for p in PERCENTILES]
++    rows.append(int(np.abs(eur - eur.mean()).argmin()))
++    return rows
++
++
++@dataclass
++class Experiment:
++    """One Monte Carlo experiment, with the full table of wells and the four picked rows."""
++
++    table: np.ndarray
++    rows: list[int]
++
++    @property
++    def picks(self) -> np.ndarray:
++        return self.table[self.rows]
++
++    @property
++    def mean_eur(self) -> float:
++        return float(self.table[:, 6].mean())
++
++
++def run_experiment(method: str, n: int, settings: Settings, seed: int | None) -> Experiment:
++    """Sample ``n`` wells, compute their EUR and pick the percentile wells."""
++    if method not in METHODS:
++        raise ValueError(f"method must be 'lhs' or 'naive', not {method!r}.")
++    if not 4 <= n <= MAX_SAMPLES:
++        raise ValueError(f"The number of samples must lie between 4 and {MAX_SAMPLES}.")
++    sampled = sample_lhs(n, settings, seed) if method == "lhs" else sample_naive(n, settings, seed)
++    table = np.zeros((n, len(COLUMNS)))
++    table[:, 0:2] = sampled
++    table[:, 2] = settings.dexp
++    table[:, 3], table[:, 4], table[:, 5], table[:, 6] = well_eur(
++        sampled[:, 0], sampled[:, 1], settings.dexp, settings.months, settings.conversion
++    )
++    ranks = table[:, 6].argsort().argsort() + 1
++    table[:, 7] = ranks
++    table[:, 8] = ranks / ranks.max()
++    return Experiment(table, pick_rows(table[:, 6]))
++
++
++@dataclass
++class Study:
++    """The picks of all experiments of a study and the resulting type wells."""
++
++    picks: list[np.ndarray] = field(default_factory=list)
++    mean_eurs: list[float] = field(default_factory=list)
++    last: Experiment | None = None
++
++    def add(self, experiment: Experiment) -> None:
++        self.picks.append(experiment.picks)
++        self.mean_eurs.append(experiment.mean_eur)
++        self.last = experiment
++
++    def type_wells(self) -> np.ndarray:
++        """For each pick, the experiment row whose EUR lies closest to the average EUR of that pick."""
++        stack = np.stack(self.picks)  # experiments x 4 picks x columns
++        out = np.zeros((len(PICKS), stack.shape[2]))
++        for i in range(len(PICKS)):
++            eur = stack[:, i, 6]
++            out[i] = stack[int(np.abs(eur - eur.mean()).argmin()), i]
++        return out
++
++
++def run_study(
++    method: str, n: int, experiments: int, settings: Settings, seed: int | None = 0
++) -> Iterator[tuple[int, Experiment, Study]]:
++    """Repeat the experiment. Experiment ``j`` uses the seed ``seed + j``, as the original uses ``j``.
++
++    Yields the experiment number, the experiment and the study so far.
++    """
++    settings.check()
++    if not 1 <= experiments <= 10_000:
++        raise ValueError("The number of experiments must lie between 1 and 10000.")
++    study = Study()
++    for j in range(experiments):
++        experiment = run_experiment(method, n, settings, None if seed is None else seed + j)
++        study.add(experiment)
++        yield j, experiment, study
++
++
++def truncated_mean(dist: Normal) -> float:
++    """Mean of a truncated normal distribution."""
++    from scipy.stats import truncnorm
++
++    low, high = (dist.low - dist.mean) / dist.sd, (dist.high - dist.mean) / dist.sd
++    return float(truncnorm(low, high, loc=dist.mean, scale=dist.sd).mean())
++
++
++def benchmark_well(settings: Settings) -> tuple[float, float, float, float, float, float]:
++    """The deterministic well at the mean values of the truncated distributions, without Monte Carlo.
++
++    Returns ``(di, b, ai, t_switch, aexp, eur)``.
++    """
++    di, b = truncated_mean(settings.di), truncated_mean(settings.b)
++    ai, ts, aexp, eur = well_eur(di, b, settings.dexp, settings.months, settings.conversion)
++    return di, b, float(ai), float(ts), float(aexp), float(eur)
++
++
++def type_well_rates(wells: np.ndarray, months: float, step: float = 1.0) -> tuple[np.ndarray, np.ndarray]:
++    """Monthly rates of wells given as rows of the table, from month 0 up to ``months``."""
++    t = np.arange(0.0, months, step)
++    return t, np.stack([two_segment_rate(w[3], w[1], t, w[4], w[5]) for w in wells], axis=1)
++
++
++def table_csv(table: np.ndarray) -> str:
++    """A table of wells as CSV text, with a header row."""
++    lines = [",".join(COLUMNS)]
++    lines += [",".join(f"{v:.10g}" for v in row) for row in table]
++    return "\n".join(lines) + "\n"
+diff --git a/workflow.py b/workflow.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..8b6e45ebb2627ac8bd8311997ac0aed7fb92e967
+--- /dev/null
++++ b/workflow.py
+@@ -0,0 +1,226 @@
++"""Monte Carlo type wells as a PERD workflow.
++
++The operations serve the method of Doruk Alp's TypeWell_MCS_2023-2024 scripts.
++``type_wells`` repeats Monte Carlo experiments over Arps decline parameters and
++returns the P10, P50, P90 and mean type wells. ``decline_curve`` and
++``well_eur`` evaluate one well, and ``sample_table`` returns the wells of one
++experiment as CSV text. The method itself lives in ``typewell.py``.
++"""
++
++from __future__ import annotations
++
++import asyncio
++import math
++import threading
++from typing import Any, AsyncIterator, Iterator
++
++from perd_worker import WorkflowStreamOutput, workflow
++
++import typewell as tw
++
++
++def _check(name: str, value: float, low: float, high: float) -> None:
++    if not (isinstance(value, (int, float)) and math.isfinite(value) and low <= value <= high):
++        raise ValueError(f"{name} must lie between {low} and {high}, not {value}.")
++
++
++def _settings(
++    di_mean: float,
++    di_sd: float,
++    b_mean: float,
++    b_sd: float,
++    b_max: float,
++    terminal_decline: float,
++    months: int,
++    conversion: str,
++    upstream_sampling: bool,
++) -> tw.Settings:
++    _check("di_mean", di_mean, 0.0, 1.0)
++    _check("di_sd", di_sd, 1e-6, 10.0)
++    _check("b_mean", b_mean, 0.0, 20.0)
++    _check("b_sd", b_sd, 1e-6, 20.0)
++    _check("b_max", b_max, 0.0, 1e6)
++    _check("terminal_decline", terminal_decline, 1e-4, 0.9)
++    _check("months", months, 1, 1200)
++    if conversion not in tw.CONVERSIONS:
++        raise ValueError(f"conversion must be 'hyperbolic' or 'exponential', not {conversion!r}.")
++    settings = tw.Settings(
++        di=tw.Normal(di_mean, di_sd, terminal_decline, 0.9999),
++        b=tw.Normal(b_mean, b_sd, 0.0, math.inf if b_max == 0 else b_max),
++        dexp=terminal_decline,
++        months=float(months),
++        conversion=conversion,
++        upstream_sampling=upstream_sampling,
++    )
++    settings.check()
++    return settings
++
++
++def _check_samples(method: str, samples: int) -> None:
++    if method not in tw.METHODS:
++        raise ValueError(f"method must be 'lhs' or 'naive', not {method!r}.")
++    _check("samples", samples, 4, tw.MAX_SAMPLES)
++    if method == "lhs" and tw.prime_square_at_most(samples) != samples:
++        raise ValueError(
++            f"samples must be the square of a prime number for Latin hypercube sampling, such as {tw.prime_square_at_most(samples)}."
++        )
++
++
++async def _from_thread(items: Iterator[Any]) -> AsyncIterator[Any]:
++    """Run a blocking iterator in a thread, so the worker stays responsive.
++
++    The thread stops at its next item after the caller cancels the job.
++    """
++    loop = asyncio.get_running_loop()
++    queue: asyncio.Queue[Any] = asyncio.Queue()
++    cancelled = threading.Event()
++    finished = object()
++
++    def work() -> None:
++        try:
++            for item in items:
++                if cancelled.is_set():
++                    return
++                loop.call_soon_threadsafe(queue.put_nowait, item)
++        finally:
++            if not cancelled.is_set():
++                loop.call_soon_threadsafe(queue.put_nowait, finished)
++
++    task = asyncio.ensure_future(asyncio.to_thread(work))
++    try:
++        while (item := await queue.get()) is not finished:
++            yield item
++        await task  # raises the error of the thread, if any
++    finally:
++        cancelled.set()
++
++
++def _study_rows(method: str, samples: int, experiments: int, settings: tw.Settings, seed: int) -> Iterator[tuple]:
++    study = None
++    running = 0.0
++    for j, experiment, study in tw.run_study(method, samples, experiments, settings, seed):
++        picks = experiment.picks[:, 6]
++        running += float(picks[3])
++        mean_well_error = (experiment.mean_eur - picks[3]) / picks[3]
++        yield ("experiment", j + 1, *map(float, picks), running / (j + 1), float(mean_well_error), "")
++    wells = study.type_wells()
++    for i, (name, well) in enumerate(zip(tw.PICKS, wells)):
++        yield ("type_well", i, *(float(well[k]) for k in (0, 1, 3, 4, 5, 6)), name)
++    bench = tw.benchmark_well(settings)
++    yield ("benchmark", 0, *bench, "Mean parameters")
++    t, rates = tw.type_well_rates(wells, settings.months)
++    bench_rate = tw.two_segment_rate(bench[2], bench[1], t, bench[3], bench[4])
++    for k, month in enumerate(t):
++        yield ("rate", int(month), *map(float, rates[k]), float(bench_rate[k]), 0.0, "")
++
++
++@workflow.output_stream
++async def type_wells(
++    method: str = "lhs",
++    samples: int = 2809,
++    experiments: int = 20,
++    di_mean: float = 0.5,
++    di_sd: float = 0.3,
++    b_mean: float = 3.0,
++    b_sd: float = 1.0,
++    b_max: float = 0.0,
++    terminal_decline: float = 0.05,
++    months: int = 361,
++    conversion: str = "hyperbolic",
++    seed: int = 0,
++    upstream_sampling: bool = False,
++) -> WorkflowStreamOutput[str, int, float, float, float, float, float, float, str]:
++    """Generate P10, P50, P90 and mean type wells by repeated Monte Carlo experiments.
++
++    ``method`` is ``"lhs"`` for orthogonal Latin hypercube sampling, which
++    needs a square of a prime number of ``samples``, or ``"naive"`` for plain
++    random sampling. ``di_mean`` and ``di_sd`` describe the initial effective
++    annual decline, truncated to the interval from ``terminal_decline`` to
++    0.9999. ``b_mean`` and ``b_sd`` describe the Arps exponent, truncated
++    below at 0 and above at ``b_max`` (0 means no upper bound). Wells turn
++    exponential when their nominal decline falls to ``terminal_decline``,
++    converted with the ``conversion`` formula, and the EUR covers ``months``
++    months. Experiment ``j`` uses the seed ``seed + j``. With
++    ``upstream_sampling`` the plain random sampler restarts its generator for
++    b, as the original script does. The rates are dimensionless, $q/q_i$.
++
++    The answers are rows of nine fields, and field 0 names their kind.
++
++    - ``("experiment", number, P10 EUR, P50 EUR, P90 EUR, mean-well EUR, running mean of mean-well EUR, error of the mean well, "")``
++    - ``("type_well", pick, Di, b, ai, switch month, aexp, EUR, name)``
++    - ``("benchmark", 0, Di, b, ai, switch month, aexp, EUR, "Mean parameters")``
++    - ``("rate", month, P10 rate, P50 rate, P90 rate, mean rate, benchmark rate, 0, "")``
++    """
++    _check_samples(method, samples)
++    _check("experiments", experiments, 1, 10_000)
++    _check("seed", seed, 0, 2**31 - 1)
++    settings = _settings(di_mean, di_sd, b_mean, b_sd, b_max, terminal_decline, months, conversion, upstream_sampling)
++    async for row in _from_thread(_study_rows(method, samples, experiments, settings, seed)):
++        yield row
++
++
++@workflow.output_stream
++async def decline_curve(
++    di: float = 0.5,
++    b: float = 3.0,
++    terminal_decline: float = 0.05,
++    months: int = 361,
++    conversion: str = "hyperbolic",
++) -> WorkflowStreamOutput[int, float, float]:
++    """Monthly rate and cumulative production of one two-segment Arps well, as ``(month, q/qi, cumulative)``.
++
++    ``di`` is the initial effective annual decline, between ``terminal_decline`` and 1, and ``b`` the Arps exponent.
++    """
++    settings = _settings(0.5, 0.3, 3.0, 1.0, 0.0, terminal_decline, months, conversion, False)
++    _check("di", di, terminal_decline, 0.9999)
++    _check("b", b, 0.0, 1e6)
++    ai, ts, aexp, _ = tw.well_eur(di, b, settings.dexp, settings.months, conversion)
++    import numpy as np
++
++    t = np.arange(0, months + 1, dtype=float)
++    q = tw.two_segment_rate(ai, b, t, ts, aexp)
++    cum = tw.two_segment_cumulative(ai, b, t, ts, aexp)
++    for k in range(t.size):
++        yield int(t[k]), float(q[k]), float(cum[k])
++
++
++@workflow.unary
++async def well_eur(
++    di: float = 0.5,
++    b: float = 3.0,
++    terminal_decline: float = 0.05,
++    months: int = 361,
++    conversion: str = "hyperbolic",
++) -> float:
++    """EUR of one two-segment Arps well, in units of $q_i$ times one month."""
++    settings = _settings(0.5, 0.3, 3.0, 1.0, 0.0, terminal_decline, months, conversion, False)
++    _check("di", di, terminal_decline, 0.9999)
++    _check("b", b, 0.0, 1e6)
++    return float(tw.well_eur(di, b, settings.dexp, settings.months, conversion)[3])
++
++
++@workflow.unary
++async def sample_table(
++    method: str = "lhs",
++    samples: int = 2809,
++    di_mean: float = 0.5,
++    di_sd: float = 0.3,
++    b_mean: float = 3.0,
++    b_sd: float = 1.0,
++    b_max: float = 0.0,
++    terminal_decline: float = 0.05,
++    months: int = 361,
++    conversion: str = "hyperbolic",
++    seed: int = 0,
++    upstream_sampling: bool = False,
++) -> str:
++    """The sampled wells of one experiment as CSV text, with the columns of ``typewell.COLUMNS``.
++
++    The arguments are those of ``type_wells``. At most 200,000 samples are returned.
++    """
++    _check_samples(method, samples)
++    _check("samples", samples, 4, 200_000)
++    _check("seed", seed, 0, 2**31 - 1)
++    settings = _settings(di_mean, di_sd, b_mean, b_sd, b_max, terminal_decline, months, conversion, upstream_sampling)
++    experiment = await asyncio.to_thread(tw.run_experiment, method, samples, settings, seed)
++    return tw.table_csv(experiment.table)
