@@ -1,6 +1,25 @@
 {
   "entries": [
     {
+      "area": 1,
+      "title": "Seismic and geophysical data interpretation",
+      "status": "published",
+      "stage": "done",
+      "upstream": "lutomio/ieslm-seismic-inversion@6f24be4bec33af411d66adc87ab7af7e5dc48f6a",
+      "fork": "Mechtanium/perd-ieslm-seismic-inversion",
+      "commit": "f7a6cb5c720c552d24bcdb3fc577eea9a201e475",
+      "workflow_id": "seismic_inversion_ies_lm",
+      "version": "0.1.0",
+      "reviewed": false,
+      "run": "https://github.com/Mechtanium/perd-factory/actions/runs/50561711905",
+      "date": "2026-12-20",
+      "summary": "Estimates P-wave velocity, S-wave velocity and density from three-angle seismic traces with the iterative ensemble smoother iES-LM of Ma and Bi (2019) and with ES-MDA, and scores both against the prior mean and a Buland and Omre linearized inversion on synthetic data. The operations compare the methods on one seed or on many paired seeds, invert uploaded traces with a prior model and compute synthetic angle traces.",
+      "result": "Published test T01 (SeReMpy well, prior from the scored log, 20 seeds, 500 members). Published RMSE of ES-MDA 0.1534 km/s for Vp, 0.1173 km/s for Vs and 0.0465 g/cm3 for density, and of iES-LM 0.1558, 0.1204 and 0.0495. Reproduced exactly, with the same coverage (0.72 and 0.86 for Vp), and single seeds 42 and 43 agree to within 1e-8. The iES-LM core also reproduces the linear example of the paper (4.76640, 4.76599 and 4.76385 for 10, 100 and 500 members against the analytic 4.76543). Held-out prior on a random six-layer target, mean Vp RMSE over 20 seeds: ES-MDA 0.177 (0.086 to 0.305), iES-LM 0.192 (0.107 to 0.293). Held-out prior on the well: ES-MDA 0.171 (0.158 to 0.207), iES-LM 0.188 (0.174 to 0.207). Benchmarks on the same data: the prior mean gives 0.208 (T01), 0.226 (six layers) and 0.240 (well), and the Buland and Omre inversion gives 0.153, 0.176 and 0.167. Both ensemble methods beat the prior mean for the velocities, but neither beats Buland and Omre. iES-LM loses to it in all three settings (paired Wilcoxon p < 0.05), and ES-MDA ties with it except on the held-out well, where it loses. ES-MDA has a lower RMSE than iES-LM in all three settings. On density with the six-layer target, ES-MDA does not beat the prior mean.",
+      "deviations": "SeReMpy is not on PyPI and could not be fetched in the session, and PERD workspaces have no internet access, so serempy_lite.py re-implements the SeReMpy functions in use (Ricker wavelet, Aki and Richards forward model, ES-MDA update, Buland and Omre inversion). It reproduces the SeReMpy traces in data5seis.dat to within 1e-7 and the published per-seed results to within 1e-8, including the random draws of ES-MDA. The imports of the original modules now point at it, and dados.py treats SeReMpy as optional. The original builds the prior trend and covariance from the profile that it scores, so the default now uses a held-out prior (constant mean and covariance of the well log) and a random six-layer target, and the original prior stays as an option. The prior mean and a Buland and Omre inversion were added as benchmarks. The original README files and requirements.txt moved to docs/, and tests/conftest.py is the template version with the same effect.",
+      "data_terms": "Two data files, data5log.dat (well log) and data5seis.dat (three angle traces), are redistributed from the SeReMpy library by Dario Grana under the MIT licence, with the notice in THIRD_PARTY.md and data/README.md. Both are synthetic, and the traces are noise free. The workflow computes its observations from the true profile and adds Gaussian noise.",
+      "review_notes": "Check that serempy_lite.py is acceptable as a re-implementation of SeReMpy under its MIT licence, with credit in THIRD_PARTY.md and the README. Its SeismicInversion (Buland and Omre) was written without access to the SeReMpy source and may differ in detail, so the script teste_buland_omre.py may not match the thesis. The held-out prior on the well target still uses the overall mean and covariance of that well, which the README states. The README and the page say plainly that neither ensemble method beats the Buland and Omre benchmark. All results are synthetic. The Store homepage assumes the fork name Mechtanium/perd-ieslm-seismic-inversion."
+    },
+    {
       "area": 5,
       "title": "Production forecasting",
       "status": "published",
