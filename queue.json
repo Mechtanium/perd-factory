@@ -88,15 +88,15 @@
       "area": 7,
       "title": "Production performance driver analysis",
       "status": "ready",
-      "repo": "mraad/double-machine-learning",
-      "commit": "5758e5d7217edce6224580736b8365b7fd1fd3b6",
+      "repo": "dpinero14/vaca-muerta-lab",
+      "commit": "92f0ebb7a53ae45cebdb73130d7126c32a265ccd",
       "licence": "MIT",
       "licence_file": "LICENSE",
-      "fork": "perd-well-spacing-effect",
-      "name": "Well Spacing Effect",
-      "task": "Estimate the effect of older neighbouring wells on the production of new wells with spatial double machine learning.",
-      "data": "The published study uses a private DuckDB file. The self-test creates synthetic wells with a known effect.",
-      "notes": "Reproduce the self-test, not the field study. Accept an uploaded table of wells and state clearly that the published field numbers are not reproduced."
+      "fork": "perd-vaca-muerta-drivers",
+      "name": "Fracture Design Production Drivers",
+      "task": "Rank the fracture design drivers of first-year oil per metre in unconventional wells, and estimate the proppant elasticity and its marginal return, with validation by area.",
+      "data": "Monthly production per well (Capitulo IV) and fracture data (Adjunto IV) of the Argentine Secretaria de Energia, CC BY 4.0, downloaded by scripts/download_data.py (about 150 MB).",
+      "notes": "Reproduce the README's numbers: 1,465 horizontal Vaca Muerta oil wells; elasticity 0.74 (95% CI 0.47 to 1.00) with area and year fixed effects, 0.64 without controls; 0.86 below and 0.42 above the 3.7 t/m median; LightGBM with GroupKFold by area MAE 3.9 against 4.2 m3/m for the median, R2 0.04. Keep validation by area. Add held-out permutation importance over the design inputs, computed on the area folds, so the workflow ranks production drivers as chapter 6.3.1 describes. Accept an uploaded table with the same columns so other basins can be run."
     },
     {
       "area": 8,
