@@ -115,8 +115,16 @@
     {
       "area": 9,
       "title": "Field development concept generation",
-      "status": "none",
-      "reason": "Both candidates, arturfb/eda-psop and tabatabaei-mosi/SSA-WP, need a commercial reservoir simulator."
+      "status": "ready",
+      "repo": "patnr/MiniRes",
+      "commit": "274bcdeafd7fc79aa81089efbaf481ed8fae5d1d",
+      "licence": "MIT",
+      "licence_file": "LICENSE",
+      "fork": "perd-field-development-concepts",
+      "name": "Field Development Concept Screening",
+      "task": "Generate and rank field development concepts (the number and placement of producers and injectors) for a waterflood, scoring each by NPV with an open two-phase reservoir simulator, screening many concepts with a machine-learned NPV surrogate and refining the best with an evolutionary search.",
+      "data": "The Egg benchmark model (Jansen et al., 2014), realization 1, flattened to 2D, in examples/egg.npz (73 KB) with the ECLIPSE 100 reference solution. It comes from JutulDarcy's copy of the TU Delft deck, under the 4TU General Terms of Use.",
+      "notes": "Reproduce python examples/egg.py: RMS water-cut misfit against the 3D ECLIPSE reference of 0.009 to 0.012 per producer (README: within 0.01), mean oil-rate misfit 4 to 6%, recovery 0.572 of OOIP against 0.590 in 3D. The 198 tests must pass (pytest). Add the concept workflow on the Egg model: a generator of producer and injector layouts on active cells with spacing rules, NPV with oil 126, produced water 19 and injected water 6 USD per m3 and a 10% discount rate (all as parameters), random sampling, a surrogate on layout features (local permeability, distances to injectors, other producers and the boundary) compared by cross-validation with a mean predictor and a ridge model, surrogate screening of thousands of layouts, and a short evolutionary refinement. Report the NPV of the published Egg layout, the surrogate's held-out error, and the best concept against the published layout over three seeds. A 10-year Egg run takes about 2.4 s on one core. Accept an uploaded permeability grid and well list."
     },
     {
       "area": 10,
