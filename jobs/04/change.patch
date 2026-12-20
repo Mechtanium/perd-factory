@@ -1,0 +1,1778 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..97bd792df0d56822fa802d7eef65b60011b13d27
+--- /dev/null
++++ b/CHANGELOG.md
+@@ -0,0 +1,9 @@
++# Changelog
++
++## 0.1.0
++
++- First version as a PERD workflow, built on the well-log-toolkit of Michele Vittorio.
++- Six operations read LAS files from bytes, report the quality of the curves, clean them, interpret net pay, fit a Pickett plot and score the machine-learning models on blind wells.
++- The blind-well scores stand beside a majority class and a logistic regression for lithology, and beside the training mean and a linear regression for sonic, over several random seeds.
++- A page with a sidebar for the well and the interpretation parameters charts the results.
++- The test of the original OGC API service is skipped when FastAPI is not installed, as the tests of GeoPandas already were.
+diff --git a/README.md b/README.md
+index 9f39428149691dc7563faef34937d60a03ca21fb..0dc9c51fbc7966dccb8828268777264fb3d64f6e 100644
+--- a/README.md
++++ b/README.md
+@@ -1,185 +1,99 @@
+-# well-log-toolkit
++# Well Log Quality Control
+ 
+-Open-source tools to read, check, interpret and learn from well logs. It loads LAS files with vendor curve names mapped to one standard set, runs quality control and standard deterministic petrophysics (shale volume, porosity, Archie water saturation, Pickett plot, net pay), and applies machine learning (facies and missing-curve prediction) scored only on wells the model has never seen. Each LAS file becomes a point on a map, linked to its zones, formation tops, depth samples and composite log picture, in one GeoPackage for ArcGIS Pro and QGIS.
++This [PERD](https://perd.app) workflow reads LAS well logs, checks and cleans their curves, and interprets shale volume, porosity, water saturation and net pay. It also scores machine-learning models for lithology and sonic prediction on wells that the models have never seen, next to simple benchmarks. It is built on the [well-log-toolkit](https://github.com/mvittorio-dev/well-log-toolkit) of Michele Vittorio. The original README is in [docs/UPSTREAM_README.md](docs/UPSTREAM_README.md), and the technical notes of the original are in [TECHNICAL_NOTES.md](TECHNICAL_NOTES.md).
+ 
+-![CI](https://github.com/mvittorio-dev/well-log-toolkit/actions/workflows/ci.yml/badge.svg)
+-![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)
++## Method
+ 
+-![composite](docs/figures/composite.png)
++The toolkit maps vendor curve names (ILD, LLD, RDEP and AT90 for deep resistivity, for example) to one standard set. Quality control reports the coverage of each curve, physically impossible values, spikes against a rolling median and bad hole where the caliper exceeds the bit size. Cleaning sets bad samples to missing and never fills values in.
+ 
+-## Background
++The interpretation uses the standard deterministic equations collected by Asquith and Krygowski (2004). Shale volume comes from the gamma-ray index, linear or with the Larionov curves. Porosity comes from the density log, combined with the neutron log where present. Water saturation follows Archie (1942).
+ 
+-Well logs are the main record of what lies below a wellhead, and many public archives release them as LAS files (for example, national data repositories and state geological surveys). Commercial interpretation suites are expensive, which shuts out students, small operators, regulators and researchers. This toolkit is a scriptable alternative in which every equation and parameter is visible. It also avoids a common machine-learning mistake: it never reports accuracy from a random split of samples taken from the same wells.
++$$S_w = \left( \frac{a R_w}{R_t \phi^m} \right)^{1/n}$$
+ 
+-## What it does
++where:
+ 
+-| Step | Module | Details |
+-|---|---|---|
+-| Read / write LAS | `io.py` | LAS 2.0 via [lasio](https://github.com/kinverarity1/lasio); vendor mnemonics (ILD, LLD, RDEP, AT90 → `RT`; RHOZ → `RHOB`; TNPH → `NPHI` …) mapped to canonical names; LAT/LON read from the header |
+-| Quality control | `qc.py` | coverage, physically impossible values, spikes (resistivity on a log scale), bad hole from caliper vs bit size; cleaning sets bad samples to missing and never invents values |
+-| Petrophysics | `petro.py` | shale volume from GR (linear or Larionov); density, neutron-density (with gas flag) and Wyllie sonic porosity; Archie Sw; Pickett-plot fit of `m` and `a·Rw`; net reservoir / net pay cutoffs; zone summaries with N/G and HPHIH |
+-| Machine learning | `ml.py` | facies classification and missing-curve (e.g. sonic) prediction with random forests, leave-one-well-out validation |
+-| Plots | `plots.py` | composite log display, Pickett plot |
+-| Location | `io.py` | well position from LAT/LON, or projected X/Y (header or X_LOC/Y_LOC curves) with a CRS, converted to WGS 84; KB elevation; well path |
+-| GIS package | `gis_package.py` | one GeoPackage: `wells` points plus `zones`, `tops` and `log_samples` tables related by `well_id`, with paths to each LAS file and composite log PNG |
+-| Maps | `maps.py` | wells coloured by net pay with each well's logs beside the map |
+-| GIS services | `gis_layers.py`, `integrations/` | wells layer as an OGC API feature service, exports, and ArcGIS Pro / QGIS / GeoLibre plug-ins |
+-| Synthetic wells | `synthetic.py` | forward-modelled logs with known porosity, Sw and facies, so every step can be tested |
++- $S_w$ is the water saturation
++- $R_w$ is the formation water resistivity, in ohm m
++- $R_t$ is the deep resistivity, in ohm m
++- $\phi$ is the effective porosity
++- $a$, $m$ and $n$ are the tortuosity factor, the cementation exponent and the saturation exponent
+ 
+-## Quick start
++Net reservoir is rock with shale volume and porosity within the cutoffs, and net pay is net reservoir that also passes the saturation cutoff. A Pickett plot fits $m$ and $a R_w$ from a water-bearing interval.
+ 
+-```bash
+-pip install -e ".[dev]"
+-python examples/demo.py                    # synthetic field: QC, Pickett, net pay, blind-well ML
+-python examples/gis_demo.py                # 10 real North Sea wells: LAS -> interpretation -> GeoPackage -> map
+-welllog qc my_well.las
+-welllog interpret my_well.las --params params.json     # writes my_well.interp.csv
+-welllog plot my_well.las --out my_well.png
+-welllog package my_las_folder/ --out out/wells.gpkg --map out/map.png   # needs pip install ".[gis]"
+-```
++The machine-learning part trains random forests on the logs and their smoothed gradients. Samples from one well are strongly autocorrelated, so the scores come from leave-one-well-out validation. The models train on all wells but one and predict the held-out well, in turn for all wells.
+ 
+-`params.json` holds the interpretation choices (any `petro.Params` field), for example
+-`{"gr_clean": 25, "gr_shale": 135, "rw": 0.04, "m": 2.0, "n": 2.0, "phi_cut": 0.1}`.
+-Record it with the results.
+-
+-### Demo results (synthetic, known truth)
+-
+-- **Pickett fit** on samples below the water contact: m = 1.81 and a·Rw = 0.074, against true values of 2.00 and 0.050. Noise in log-derived porosity alone biases the estimate, which is why `m` should be checked against core where available.
+-- **Net pay** with those fitted parameters is 120 m, against a true 155 m. The gap shows how sensitive net pay is to `m` and `Rw`. The tests check that, with the true parameters, interpretation recovers porosity within 0.03 and clean-sand Sw within 0.06 on average.
+-- **Leave-one-well-out:** facies accuracy is 0.94 and the sonic-prediction R² is 0.98. The synthetic facies are far easier to separate than real rocks; on real data expect much lower facies scores (the SEG contest cited below is a realistic benchmark).
+-
+-![pickett](docs/figures/pickett.png)
+-
+-## How logs connect to GIS
+-
+-A LAS file is a table of measurements against depth in one borehole. A GIS works with
+-features that have a location. The link between the two is the well: its location sits in
+-the LAS header, and everything computed from the logs is attached to that location through
+-one key, `well_id` (the UWI).
+-
+-```mermaid
+-flowchart LR
+-    A["LAS files<br/>(one per well; header: UWI, X/Y + CRS or LAT/LON, KB)"] --> B["read_las<br/>location to WGS 84"]
+-    B --> C["QC + interpretation<br/>Vsh, porosity, Sw, pay flags"]
+-    T["tops.csv<br/>(well_id, surface, md)"] --> D
+-    C --> D["build_package"]
+-    D --> W["wells (points)<br/>pay summary, QC,<br/>las_path, log_png"]
+-    D --> Z["zones (table)"]
+-    D --> P["tops (table)"]
+-    D --> S["log_samples (table)"]
+-    D --> G["logs/WELL.png<br/>composite log"]
+-    W -. "well_id 1:N" .-> Z
+-    W -. "well_id 1:N" .-> P
+-    W -. "well_id 1:N" .-> S
+-    W -. "log_png path" .-> G
+-    W --> M["map: QGIS, ArcGIS Pro,<br/>GeoPandas, wells_map.png"]
+-```
++## Operations
+ 
+-In words:
+-
+-1. **Location.** `read_las` takes LAT/LON from the header, or projected X/Y with a CRS
+-   (header items, or the X_LOC/Y_LOC position curves of the FORCE 2020 files) and converts
+-   them to WGS 84. Files without a location are left off the map and reported.
+-2. **One feature per well.** The `wells` layer has one point per LAS file with the pay
+-   summary, QC flags, native coordinates and CRS, KB elevation, and two paths relative to
+-   the GeoPackage: `las_path` (the source LAS file) and `log_png` (a composite log picture).
+-3. **Related tables.** `zones` (net pay per formation), `tops` and `log_samples` hold many rows
+-   per well and carry `well_id`. In the GIS this is a one-to-many relationship: select a well,
+-   see its zones and samples. [`integrations/README.md`](integrations/README.md) shows how to
+-   set it up in QGIS (Project > Relations, actions, map tips) and ArcGIS Pro (relates,
+-   relationship classes, attachments), and the QGIS plug-in and ArcGIS Pro toolbox do it
+-   for you.
++| Operation | Purpose | Answer |
++| --- | --- | --- |
++| `example_las` | Returns a bundled LAS file, real or synthetic | The file as bytes |
++| `qc` | Reports the quality of the curves | JSON text |
++| `clean_las` | Removes impossible values and spikes | The cleaned LAS file as bytes |
++| `interpret` | Computes shale volume, porosity, water saturation and net pay | A stream of depth samples and a summary |
++| `pickett` | Fits $m$ and $a R_w$ from a water-bearing interval | JSON text |
++| `blind_well` | Scores the random forest and two benchmarks on blind wells | A stream of scores per well, per seed and in summary |
+ 
+-```bash
+-python examples/gis_demo.py
+-# or: welllog package data/real/force2020_balder_grane --out out/wells.gpkg --map out/map.png
+-```
++The operations that take a LAS file use the bundled well 25/11-15 when no file comes with the call, so a first run needs no upload. The page offers the ten real wells and a synthetic well with known porosity, saturation and facies.
+ 
+-The demo writes [`docs/sample_outputs/well_package/`](docs/sample_outputs/well_package/):
+-`wells.gpkg` (four layers), `wells.geojson` (GitHub draws it as a map), `wells.csv` and
+-`logs/*.png`.
+-
+-![wells map](docs/figures/wells_map.png)
+-
+-**What the figure shows.** Ten real exploration and appraisal wells around the Balder, Grane
+-and Jotun fields in the Norwegian North Sea, spread over about 40 km from north to south. Left:
+-surface locations in ED50 / UTM zone 31N, coloured by net pay computed from the logs over
+-the Paleogene interval (top Rogaland Group to top Shetland Group). Right: the same wells,
+-numbered as on the map, with gamma ray, deep resistivity and the pay flag against measured
+-depth, and the NPD group tops dashed. Well 8 (25/11-15, the Grane discovery well) has the
+-thickest pay, 45 m, almost all in the Heimdal Formation, where resistivity rises above
+-100 ohm.m over a clean sand. Wells 2, 5 and 6 have 15-31 m. Wells marked * carry a QC note:
+-25/7-2, 25/11-5 and 25/8-5 S have washouts over 20-50% of the interval, and density covers only part of the interval in 25/8-7
+-and 25/9-1, so a zero there means "not enough good data", not "no hydrocarbons".
+-
+-**Implications.** The map answers "where is the pay?", the thumbnails answer "why does the
+-program think so?", and the GeoPackage lets a GIS user go from one to the other without
+-leaving the map. Net pay here depends on placeholder parameters (Rw 0.05 ohm.m, m = n = 2,
+-GR baselines from each well's 5th and 95th percentiles): a different Rw moves wells across
+-the colour scale, so treat the map as a screening view until Rw and the cutoffs are tied to
+-water samples and core. As a check against human interpretation, 63% of the samples flagged
+-as net reservoir are labelled sandstone by the FORCE interpreters, and 59% of their sandstone
+-samples are flagged; the gap is mostly thin or shaly sands and intervals with poor density data.
+-
+-**Limits of the map.** The dots are surface locations. Two wells are deviated (25/8-5 S and
+-25/11-19 S reach the interval 0.3-0.4 km from the surface location, attribute `offset_m`); at
+-this scale that is a dot's width, but for detailed work map the zone intercepts, whose x/y
+-are in the `tops` table. Ten wells are too few to contour pay between them.
+-
+-### Real data used
+-
+-Ten LAS files, trimmed to the Paleogene interval, from the FORCE 2020 well log and lithofacies
+-dataset (Bormann et al. 2020, CC BY 4.0; original data from the Norwegian Offshore Directorate
+-under NLOD 2.0), with the NPD formation tops from the same release. The coordinates in those
+-files have no CRS; comparing them with the Directorate's FactPages shows they are ED50 / UTM
+-zone 31N (EPSG:23031). Source, licence, the changes made and that check are in
+-[`data/real/force2020_balder_grane/README.md`](data/real/force2020_balder_grane/README.md).
+-Background land is Natural Earth (public domain). The SEG 2016 contest wells cited below were
+-considered but not used: their repository says the data are not openly licensed, and they
+-have no coordinates.
+-
+-## GIS services: ArcGIS Pro, QGIS and GeoLibre
+-
+-`welllog serve --data <folder of LAS files>` publishes the wells layer (net pay, N/G, pay porosity and Sw, and curves available per well) as an OGC API – Features service on port 8082. Without `--data`, it serves the synthetic demo field, flagged `synthetic`.
+-
+-- **ArcGIS Pro:** Insert > Connections > Server > *New OGC API Server*, or the toolbox `integrations/arcgis_pro/WellLogToolkit.pyt`.
+-- **QGIS:** a *WFS / OGC API – Features* connection, or the plugin in `integrations/qgis/`.
+-- **GeoLibre:** the plugin in `integrations/geolibre/well-log-toolkit/`, or open an export: `welllog export layers/ --data las/ --format parquet` (GeoJSON needs no extra packages; GeoPackage, GeoParquet and FlatGeobuf need `pip install ".[gis]"`).
+-
+-This service publishes the wells layer only; for the related tables and log pictures use the
+-GeoPackage above. Wells whose LAS file has no usable location are left off the map and listed in the layer's `skipped` field. See [`integrations/README.md`](integrations/README.md).
++## Input data
+ 
+-## Limits
++Uploads are LAS 2.0 files of at most 32 MB. The interpretation needs gamma ray, bulk density and deep resistivity, and uses the neutron log when present. Quality control and cleaning work on any curves.
++
++## Results
++
++### Reproduction of the original
++
++The workflow reproduces the published numbers of the original exactly.
++
++| Result | Published | Reproduced |
++| --- | --- | --- |
++| Net pay of the ten real wells with `params.json` (docs/sample_outputs) | 0 to 45.3 m, 45.3 m in 25/11-15 | identical for all ten wells |
++| Pickett fit on the synthetic demo well | $m$ = 1.81, $a R_w$ = 0.074 | 1.81 and 0.074 |
++| Net pay of the synthetic demo well | 120 m against a true 155 m | 119.6 m against 154.7 m |
++| Facies accuracy, synthetic, leave one well out | 0.94 | 0.940 |
++| Sonic R², synthetic, leave one well out | 0.98 | 0.986 (0.980 to 0.989 per well) |
++| Facies accuracy, nine real wells, leave one well out | about 0.79, macro F1 about 0.38 | 0.791, macro F1 0.384 |
++| Facies accuracy, nine real wells, random five-fold split | about 0.90 | 0.903 |
+ 
+-- Archie's equation applies to clean rock. In shaly sands it overestimates Sw, so use a shaly-sand model there (planned) and treat the shaly-sand results as approximate.
+-- The default matrix and fluid values (sandstone 2.65 g/cc, fresh mud filtrate 1.0 g/cc) and the cutoffs are placeholders. Set them from core, water analyses and local practice.
+-- No environmental corrections are applied: borehole, invasion and temperature corrections for Rw are expected to be done upstream or supplied as inputs.
+-- The ML models learn whatever facies scheme you train them on. Scores on held-out wells are the only ones worth quoting.
+-- Location: wells are placed at one point (the header location). The package does not compute well paths from deviation surveys; it uses position curves when the file has them. LAT/LON converted from projected coordinates use pyproj's default datum transformation (a few metres for ED50 to WGS 84).
++### Blind wells against benchmarks
+ 
+-## Technical notes
++The table shows the means over the blind wells. The random forest ran with three seeds and 100 trees, and the range covers the seeds. The benchmarks are deterministic.
+ 
+-What each petrophysics step computes, how sensitive net pay is to Archie's parameters, the quality checks, and why facies models must be scored on unseen wells (shown on real North Sea data). See [TECHNICAL_NOTES.md](TECHNICAL_NOTES.md).
++| Task and wells | Random forest | Majority class or training mean | Logistic or linear regression |
++| --- | --- | --- | --- |
++| Lithology, nine real wells, accuracy | 0.783 to 0.793 | 0.570 | 0.514 |
++| Lithology, nine real wells, macro F1 | 0.384 to 0.401 | 0.164 | 0.261 |
++| Sonic, nine real wells, R² | 0.560 to 0.575 | -0.288 | 0.183 |
++| Sonic, nine real wells, MAE in us/ft | 8.57 to 8.65 | 15.98 | 11.05 |
++| Lithology, five synthetic wells, accuracy | 0.940 to 0.941 | 0.307 | 0.927 |
++| Sonic, five synthetic wells, R² (200 trees) | 0.986 | -0.011 | 0.984 |
+ 
+-## References
++On the real wells the random forest beats both benchmarks. Its lithology accuracy is about 22 points above the majority class (shale), but the macro F1 of 0.39 shows that rare lithologies are predicted poorly, and the accuracy varies from 0.58 (25/10-9) to 0.95 (25/11-15) between wells. The sonic prediction reaches R² 0.57 on average, with a negative R² on the worst well, so a predicted sonic needs checking before use in a well tie. A random split of the samples gives 0.90 for lithology and 0.93 for sonic, which overstates the skill on new wells. On the synthetic wells a linear model does almost as well as the random forest, because the synthetic logs come from linear forward models.
+ 
+-- Archie, G. E. (1942). The electrical resistivity log as an aid in determining some reservoir characteristics. *Transactions of the AIME*, 146(1), 54–62. https://doi.org/10.2118/942054-G
+-  The water-saturation equation in `petro.sw_archie` and the basis of the Pickett plot.
+-- Asquith, G., & Krygowski, D. (2004). *Basic Well Log Analysis* (2nd ed., AAPG Methods in Exploration 16). American Association of Petroleum Geologists.
+-  The standard textbook source for the shale-volume (including the Larionov curves), porosity, saturation and cutoff methods implemented here.
+-- Wyllie, M. R. J., Gregory, A. R., & Gardner, L. W. (1956). Elastic wave velocities in heterogeneous and porous media. *Geophysics*, 21(1), 41–70. https://doi.org/10.1190/1.1438217
+-  The time-average equation behind `petro.phi_sonic_wyllie`.
+-- Pickett, G. R. (1966). A review of current techniques for determination of water saturation from logs. *Journal of Petroleum Technology*, 18(11), 1425–1433. https://doi.org/10.2118/1446-PA
+-  The log-log resistivity-porosity plot used by `pickett_fit` to estimate `m` and `a·Rw` from the logs.
+-- Hall, B. (2016). Facies classification using machine learning. *The Leading Edge*, 35(10), 906–909. https://doi.org/10.1190/tle35100906.1
+-  The open tutorial and contest that set the blind-well evaluation practice `ml.py` follows, and a realistic benchmark for facies accuracy on real wells.
++The petrophysical parameters of the bundled wells (Rw 0.05 ohm m, $a$ = 1, $m$ = $n$ = 2, GR baselines from the 5th and 95th percentiles) are placeholders and not calibrated to core or water analyses. The net pay of the real wells is a screening view and not a reserves figure.
++
++## Differences from the original
++
++- The workflow reads LAS files from bytes and returns results as JSON text, streams and LAS bytes. The plots, the GeoPackage, the maps and the OGC API service of the original are not part of the workflow, but their code stays in `src/welllog`.
++- The blind-well operation adds benchmarks, several seeds and an option for the random split, and it streams its progress. The random forest settings and the features are those of `ml.py`.
++- The test of the OGC API service in `tests/test_welllog.py` skips when FastAPI is not installed.
++
++## Limits
++
++Archie's equation applies to clean rock and overestimates water saturation in shaly sands. No environmental corrections are applied. The default matrix and fluid values and the cutoffs are placeholders that need calibration to core, water analyses and local practice. The lithology labels of the FORCE 2020 interpreters set the target of the facies model, which learns their scheme and nothing more.
++
++## Local tests
++
++```bash
++python -m venv .venv && source .venv/bin/activate
++pip install "perd-worker[page]" pytest -r requirements.txt
++pytest
++```
+ 
+-- Bormann, P., Aursand, P., Dilib, F., Manral, S., & Dischington, P. (2020). *FORCE 2020 Well well log and lithofacies dataset for machine learning competition* [Data set]. Zenodo. https://doi.org/10.5281/zenodo.4351156
+-  Source of the ten real wells and NPD tops used in the GIS demo (CC BY 4.0).
++The suite takes about 15 seconds, and it includes the reproduction of the published net pay of the real wells.
+ 
+-## Citation and license
++## Licence and credits
+ 
+-See [`CITATION.cff`](CITATION.cff). MIT-licensed.
++The code is under the MIT licence of the original repository, copyright 2026 Michele Vittorio, in [LICENSE](LICENSE). Please cite the original as described in [CITATION.cff](CITATION.cff).
+ 
+----
+-Maintained by Michele Vittorio.
++The ten real wells come from the FORCE 2020 well log and lithofacies dataset of Bormann, Aursand, Dilib, Manral and Dischington (2020), [doi:10.5281/zenodo.4351156](https://doi.org/10.5281/zenodo.4351156), under CC BY 4.0, with the original well data from the Norwegian Offshore Directorate under the Norwegian Licence for Open Government Data (NLOD) 2.0. The source, the changes and the coordinate check are in [data/real/force2020_balder_grane/README.md](data/real/force2020_balder_grane/README.md). Contains data from the FORCE 2020 well log and lithofacies dataset (Bormann et al. 2020, CC BY 4.0), originally from the Norwegian Offshore Directorate (NLOD 2.0); subset prepared by well-log-toolkit. The synthetic wells are generated by the toolkit and carry no terms.
+diff --git a/docs/UPSTREAM_README.md b/docs/UPSTREAM_README.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..9f39428149691dc7563faef34937d60a03ca21fb
+--- /dev/null
++++ b/docs/UPSTREAM_README.md
+@@ -0,0 +1,185 @@
++# well-log-toolkit
++
++Open-source tools to read, check, interpret and learn from well logs. It loads LAS files with vendor curve names mapped to one standard set, runs quality control and standard deterministic petrophysics (shale volume, porosity, Archie water saturation, Pickett plot, net pay), and applies machine learning (facies and missing-curve prediction) scored only on wells the model has never seen. Each LAS file becomes a point on a map, linked to its zones, formation tops, depth samples and composite log picture, in one GeoPackage for ArcGIS Pro and QGIS.
++
++![CI](https://github.com/mvittorio-dev/well-log-toolkit/actions/workflows/ci.yml/badge.svg)
++![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)
++
++![composite](docs/figures/composite.png)
++
++## Background
++
++Well logs are the main record of what lies below a wellhead, and many public archives release them as LAS files (for example, national data repositories and state geological surveys). Commercial interpretation suites are expensive, which shuts out students, small operators, regulators and researchers. This toolkit is a scriptable alternative in which every equation and parameter is visible. It also avoids a common machine-learning mistake: it never reports accuracy from a random split of samples taken from the same wells.
++
++## What it does
++
++| Step | Module | Details |
++|---|---|---|
++| Read / write LAS | `io.py` | LAS 2.0 via [lasio](https://github.com/kinverarity1/lasio); vendor mnemonics (ILD, LLD, RDEP, AT90 → `RT`; RHOZ → `RHOB`; TNPH → `NPHI` …) mapped to canonical names; LAT/LON read from the header |
++| Quality control | `qc.py` | coverage, physically impossible values, spikes (resistivity on a log scale), bad hole from caliper vs bit size; cleaning sets bad samples to missing and never invents values |
++| Petrophysics | `petro.py` | shale volume from GR (linear or Larionov); density, neutron-density (with gas flag) and Wyllie sonic porosity; Archie Sw; Pickett-plot fit of `m` and `a·Rw`; net reservoir / net pay cutoffs; zone summaries with N/G and HPHIH |
++| Machine learning | `ml.py` | facies classification and missing-curve (e.g. sonic) prediction with random forests, leave-one-well-out validation |
++| Plots | `plots.py` | composite log display, Pickett plot |
++| Location | `io.py` | well position from LAT/LON, or projected X/Y (header or X_LOC/Y_LOC curves) with a CRS, converted to WGS 84; KB elevation; well path |
++| GIS package | `gis_package.py` | one GeoPackage: `wells` points plus `zones`, `tops` and `log_samples` tables related by `well_id`, with paths to each LAS file and composite log PNG |
++| Maps | `maps.py` | wells coloured by net pay with each well's logs beside the map |
++| GIS services | `gis_layers.py`, `integrations/` | wells layer as an OGC API feature service, exports, and ArcGIS Pro / QGIS / GeoLibre plug-ins |
++| Synthetic wells | `synthetic.py` | forward-modelled logs with known porosity, Sw and facies, so every step can be tested |
++
++## Quick start
++
++```bash
++pip install -e ".[dev]"
++python examples/demo.py                    # synthetic field: QC, Pickett, net pay, blind-well ML
++python examples/gis_demo.py                # 10 real North Sea wells: LAS -> interpretation -> GeoPackage -> map
++welllog qc my_well.las
++welllog interpret my_well.las --params params.json     # writes my_well.interp.csv
++welllog plot my_well.las --out my_well.png
++welllog package my_las_folder/ --out out/wells.gpkg --map out/map.png   # needs pip install ".[gis]"
++```
++
++`params.json` holds the interpretation choices (any `petro.Params` field), for example
++`{"gr_clean": 25, "gr_shale": 135, "rw": 0.04, "m": 2.0, "n": 2.0, "phi_cut": 0.1}`.
++Record it with the results.
++
++### Demo results (synthetic, known truth)
++
++- **Pickett fit** on samples below the water contact: m = 1.81 and a·Rw = 0.074, against true values of 2.00 and 0.050. Noise in log-derived porosity alone biases the estimate, which is why `m` should be checked against core where available.
++- **Net pay** with those fitted parameters is 120 m, against a true 155 m. The gap shows how sensitive net pay is to `m` and `Rw`. The tests check that, with the true parameters, interpretation recovers porosity within 0.03 and clean-sand Sw within 0.06 on average.
++- **Leave-one-well-out:** facies accuracy is 0.94 and the sonic-prediction R² is 0.98. The synthetic facies are far easier to separate than real rocks; on real data expect much lower facies scores (the SEG contest cited below is a realistic benchmark).
++
++![pickett](docs/figures/pickett.png)
++
++## How logs connect to GIS
++
++A LAS file is a table of measurements against depth in one borehole. A GIS works with
++features that have a location. The link between the two is the well: its location sits in
++the LAS header, and everything computed from the logs is attached to that location through
++one key, `well_id` (the UWI).
++
++```mermaid
++flowchart LR
++    A["LAS files<br/>(one per well; header: UWI, X/Y + CRS or LAT/LON, KB)"] --> B["read_las<br/>location to WGS 84"]
++    B --> C["QC + interpretation<br/>Vsh, porosity, Sw, pay flags"]
++    T["tops.csv<br/>(well_id, surface, md)"] --> D
++    C --> D["build_package"]
++    D --> W["wells (points)<br/>pay summary, QC,<br/>las_path, log_png"]
++    D --> Z["zones (table)"]
++    D --> P["tops (table)"]
++    D --> S["log_samples (table)"]
++    D --> G["logs/WELL.png<br/>composite log"]
++    W -. "well_id 1:N" .-> Z
++    W -. "well_id 1:N" .-> P
++    W -. "well_id 1:N" .-> S
++    W -. "log_png path" .-> G
++    W --> M["map: QGIS, ArcGIS Pro,<br/>GeoPandas, wells_map.png"]
++```
++
++In words:
++
++1. **Location.** `read_las` takes LAT/LON from the header, or projected X/Y with a CRS
++   (header items, or the X_LOC/Y_LOC position curves of the FORCE 2020 files) and converts
++   them to WGS 84. Files without a location are left off the map and reported.
++2. **One feature per well.** The `wells` layer has one point per LAS file with the pay
++   summary, QC flags, native coordinates and CRS, KB elevation, and two paths relative to
++   the GeoPackage: `las_path` (the source LAS file) and `log_png` (a composite log picture).
++3. **Related tables.** `zones` (net pay per formation), `tops` and `log_samples` hold many rows
++   per well and carry `well_id`. In the GIS this is a one-to-many relationship: select a well,
++   see its zones and samples. [`integrations/README.md`](integrations/README.md) shows how to
++   set it up in QGIS (Project > Relations, actions, map tips) and ArcGIS Pro (relates,
++   relationship classes, attachments), and the QGIS plug-in and ArcGIS Pro toolbox do it
++   for you.
++
++```bash
++python examples/gis_demo.py
++# or: welllog package data/real/force2020_balder_grane --out out/wells.gpkg --map out/map.png
++```
++
++The demo writes [`docs/sample_outputs/well_package/`](docs/sample_outputs/well_package/):
++`wells.gpkg` (four layers), `wells.geojson` (GitHub draws it as a map), `wells.csv` and
++`logs/*.png`.
++
++![wells map](docs/figures/wells_map.png)
++
++**What the figure shows.** Ten real exploration and appraisal wells around the Balder, Grane
++and Jotun fields in the Norwegian North Sea, spread over about 40 km from north to south. Left:
++surface locations in ED50 / UTM zone 31N, coloured by net pay computed from the logs over
++the Paleogene interval (top Rogaland Group to top Shetland Group). Right: the same wells,
++numbered as on the map, with gamma ray, deep resistivity and the pay flag against measured
++depth, and the NPD group tops dashed. Well 8 (25/11-15, the Grane discovery well) has the
++thickest pay, 45 m, almost all in the Heimdal Formation, where resistivity rises above
++100 ohm.m over a clean sand. Wells 2, 5 and 6 have 15-31 m. Wells marked * carry a QC note:
++25/7-2, 25/11-5 and 25/8-5 S have washouts over 20-50% of the interval, and density covers only part of the interval in 25/8-7
++and 25/9-1, so a zero there means "not enough good data", not "no hydrocarbons".
++
++**Implications.** The map answers "where is the pay?", the thumbnails answer "why does the
++program think so?", and the GeoPackage lets a GIS user go from one to the other without
++leaving the map. Net pay here depends on placeholder parameters (Rw 0.05 ohm.m, m = n = 2,
++GR baselines from each well's 5th and 95th percentiles): a different Rw moves wells across
++the colour scale, so treat the map as a screening view until Rw and the cutoffs are tied to
++water samples and core. As a check against human interpretation, 63% of the samples flagged
++as net reservoir are labelled sandstone by the FORCE interpreters, and 59% of their sandstone
++samples are flagged; the gap is mostly thin or shaly sands and intervals with poor density data.
++
++**Limits of the map.** The dots are surface locations. Two wells are deviated (25/8-5 S and
++25/11-19 S reach the interval 0.3-0.4 km from the surface location, attribute `offset_m`); at
++this scale that is a dot's width, but for detailed work map the zone intercepts, whose x/y
++are in the `tops` table. Ten wells are too few to contour pay between them.
++
++### Real data used
++
++Ten LAS files, trimmed to the Paleogene interval, from the FORCE 2020 well log and lithofacies
++dataset (Bormann et al. 2020, CC BY 4.0; original data from the Norwegian Offshore Directorate
++under NLOD 2.0), with the NPD formation tops from the same release. The coordinates in those
++files have no CRS; comparing them with the Directorate's FactPages shows they are ED50 / UTM
++zone 31N (EPSG:23031). Source, licence, the changes made and that check are in
++[`data/real/force2020_balder_grane/README.md`](data/real/force2020_balder_grane/README.md).
++Background land is Natural Earth (public domain). The SEG 2016 contest wells cited below were
++considered but not used: their repository says the data are not openly licensed, and they
++have no coordinates.
++
++## GIS services: ArcGIS Pro, QGIS and GeoLibre
++
++`welllog serve --data <folder of LAS files>` publishes the wells layer (net pay, N/G, pay porosity and Sw, and curves available per well) as an OGC API – Features service on port 8082. Without `--data`, it serves the synthetic demo field, flagged `synthetic`.
++
++- **ArcGIS Pro:** Insert > Connections > Server > *New OGC API Server*, or the toolbox `integrations/arcgis_pro/WellLogToolkit.pyt`.
++- **QGIS:** a *WFS / OGC API – Features* connection, or the plugin in `integrations/qgis/`.
++- **GeoLibre:** the plugin in `integrations/geolibre/well-log-toolkit/`, or open an export: `welllog export layers/ --data las/ --format parquet` (GeoJSON needs no extra packages; GeoPackage, GeoParquet and FlatGeobuf need `pip install ".[gis]"`).
++
++This service publishes the wells layer only; for the related tables and log pictures use the
++GeoPackage above. Wells whose LAS file has no usable location are left off the map and listed in the layer's `skipped` field. See [`integrations/README.md`](integrations/README.md).
++
++## Limits
++
++- Archie's equation applies to clean rock. In shaly sands it overestimates Sw, so use a shaly-sand model there (planned) and treat the shaly-sand results as approximate.
++- The default matrix and fluid values (sandstone 2.65 g/cc, fresh mud filtrate 1.0 g/cc) and the cutoffs are placeholders. Set them from core, water analyses and local practice.
++- No environmental corrections are applied: borehole, invasion and temperature corrections for Rw are expected to be done upstream or supplied as inputs.
++- The ML models learn whatever facies scheme you train them on. Scores on held-out wells are the only ones worth quoting.
++- Location: wells are placed at one point (the header location). The package does not compute well paths from deviation surveys; it uses position curves when the file has them. LAT/LON converted from projected coordinates use pyproj's default datum transformation (a few metres for ED50 to WGS 84).
++
++## Technical notes
++
++What each petrophysics step computes, how sensitive net pay is to Archie's parameters, the quality checks, and why facies models must be scored on unseen wells (shown on real North Sea data). See [TECHNICAL_NOTES.md](TECHNICAL_NOTES.md).
++
++## References
++
++- Archie, G. E. (1942). The electrical resistivity log as an aid in determining some reservoir characteristics. *Transactions of the AIME*, 146(1), 54–62. https://doi.org/10.2118/942054-G
++  The water-saturation equation in `petro.sw_archie` and the basis of the Pickett plot.
++- Asquith, G., & Krygowski, D. (2004). *Basic Well Log Analysis* (2nd ed., AAPG Methods in Exploration 16). American Association of Petroleum Geologists.
++  The standard textbook source for the shale-volume (including the Larionov curves), porosity, saturation and cutoff methods implemented here.
++- Wyllie, M. R. J., Gregory, A. R., & Gardner, L. W. (1956). Elastic wave velocities in heterogeneous and porous media. *Geophysics*, 21(1), 41–70. https://doi.org/10.1190/1.1438217
++  The time-average equation behind `petro.phi_sonic_wyllie`.
++- Pickett, G. R. (1966). A review of current techniques for determination of water saturation from logs. *Journal of Petroleum Technology*, 18(11), 1425–1433. https://doi.org/10.2118/1446-PA
++  The log-log resistivity-porosity plot used by `pickett_fit` to estimate `m` and `a·Rw` from the logs.
++- Hall, B. (2016). Facies classification using machine learning. *The Leading Edge*, 35(10), 906–909. https://doi.org/10.1190/tle35100906.1
++  The open tutorial and contest that set the blind-well evaluation practice `ml.py` follows, and a realistic benchmark for facies accuracy on real wells.
++
++- Bormann, P., Aursand, P., Dilib, F., Manral, S., & Dischington, P. (2020). *FORCE 2020 Well well log and lithofacies dataset for machine learning competition* [Data set]. Zenodo. https://doi.org/10.5281/zenodo.4351156
++  Source of the ten real wells and NPD tops used in the GIS demo (CC BY 4.0).
++
++## Citation and license
++
++See [`CITATION.cff`](CITATION.cff). MIT-licensed.
++
++---
++Maintained by Michele Vittorio.
+diff --git a/page.py b/page.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..b03517567c7576811ce73abfdb165764b3146def
+--- /dev/null
++++ b/page.py
+@@ -0,0 +1,249 @@
++"""The page of the well log quality control workflow, with the well and the settings on the left.
++
++The Quality tab runs ``qc`` and ``clean_las``. The Interpretation tab runs
++``interpret`` and ``pickett``. The Blind-well models tab runs ``blind_well``
++and shows the random forest beside its benchmarks.
++"""
++
++import json
++
++import perdlit as pl
++
++from workflow import DEFAULT_WELL, blind_well, clean_las, example_las, interpret, pickett, qc
++
++EXAMPLES = [
++    "25_10-10", "25_10-9", "25_11-15", "25_11-19S", "25_11-24", "25_11-5",
++    "25_7-2", "25_8-5S", "25_8-7", "25_9-1", "synthetic",
++]
++ATTRIBUTION = (
++    "Contains data from the FORCE 2020 well log and lithofacies dataset (Bormann et al. 2020, CC BY 4.0), "
++    "originally from the Norwegian Offshore Directorate (NLOD 2.0); subset prepared by well-log-toolkit."
++)
++MODEL_NAMES = {
++    "random_forest": "Random forest",
++    "majority_class": "Majority class",
++    "logistic_regression": "Logistic regression",
++    "training_mean": "Training mean",
++    "linear_regression": "Linear regression",
++}
++
++
++def run_line(run: pl.Run, idle: str) -> None:
++    """The state of a run in words."""
++    if run.state == "running":
++        pl.caption("Running. The results fill in as the answers arrive.")
++    elif run.state == "error":
++        pl.markdown(f"**The run failed.** `{run.error}`")
++    elif run.state == "done" and run.started_at and run.finished_at:
++        pl.caption(f"Finished in {run.finished_at - run.started_at:.0f} s.")
++    elif run.state == "detached":
++        pl.caption("The page restarted during this run. Run it again for its results.")
++    else:
++        pl.caption(idle)
++
++
++def answer(run: pl.Run):
++    """The result of a unary run, once it has finished."""
++    if run.state != "done":
++        return None
++    return run.result if run.result is not None else run.last
++
++
++def rows_of(run: pl.Run, kind: str) -> list:
++    return [row for row in run.outputs if isinstance(row, (list, tuple)) and row[0] == kind]
++
++
++def fmt(value, digits: int = 2) -> str:
++    return "n/a" if value is None else f"{value:.{digits}f}"
++
++
++# --------------------------------------------------------------------- sidebar
++las_file = b""
++with pl.sidebar:
++    pl.header("Well")
++    source = pl.radio("Source", ["Example well", "Upload LAS"], key="source")
++    example, seed = DEFAULT_WELL, 0
++    if source == "Upload LAS":
++        uploaded = pl.file_uploader("LAS 2.0 file", type=["las"], key="upload", help="Up to 32 MB. Vendor curve names such as ILD or RHOZ are mapped to standard names.")
++        if uploaded is not None:
++            las_file = uploaded.read()
++    else:
++        example = pl.selectbox("Example well", EXAMPLES, EXAMPLES.index(DEFAULT_WELL), key="example", help="Ten real North Sea wells from FORCE 2020, or a synthetic well with known answers.")
++        if example == "synthetic":
++            seed = pl.number_input("Synthetic seed", 0, 10000, 0, 1, key="seed")
++    well_args = {"las_file": las_file, "example": example, "seed": seed}
++    no_well = source == "Upload LAS" and not las_file
++
++    pl.header("Interpretation")
++    top = pl.number_input("Top depth (0 for the log top)", 0.0, 20000.0, 0.0, 10.0, key="top")
++    base = pl.number_input("Base depth (0 for the log base)", 0.0, 20000.0, 0.0, 10.0, key="base")
++    gr_auto = pl.checkbox("GR baselines from the 5th and 95th percentiles", True, key="gr_auto")
++    gr_clean = pl.number_input("GR clean (API)", 0.0, 300.0, 20.0, 1.0, key="gr_clean")
++    gr_shale = pl.number_input("GR shale (API)", 1.0, 500.0, 120.0, 1.0, key="gr_shale")
++    vsh_method = pl.selectbox("Shale volume", ["linear", "larionov_tertiary", "larionov_older"], key="vsh_method")
++    with pl.expander("Archie and matrix"):
++        rw = pl.number_input("Rw (ohm m)", 0.001, 10.0, 0.05, 0.005, key="rw")
++        a = pl.number_input("a", 0.3, 3.0, 1.0, 0.05, key="a")
++        m = pl.number_input("m", 1.0, 4.0, 2.0, 0.05, key="m")
++        n = pl.number_input("n", 1.0, 4.0, 2.0, 0.05, key="n")
++        rho_ma = pl.number_input("Matrix density (g/cc)", 2.0, 3.2, 2.65, 0.01, key="rho_ma")
++        rho_fl = pl.number_input("Fluid density (g/cc)", 0.5, 1.5, 1.0, 0.01, key="rho_fl")
++    with pl.expander("Cutoffs"):
++        vsh_cut = pl.number_input("Shale volume at most", 0.0, 1.0, 0.4, 0.05, key="vsh_cut")
++        phi_cut = pl.number_input("Porosity at least", 0.0, 0.5, 0.10, 0.01, key="phi_cut")
++        sw_cut = pl.number_input("Water saturation at most", 0.0, 1.0, 0.6, 0.05, key="sw_cut")
++    despike = pl.checkbox("Remove spikes before the interpretation", True, key="despike")
++
++# ------------------------------------------------------------------------ page
++pl.title("Well log quality control")
++pl.markdown(
++    "Reads a **LAS file**, checks and cleans its curves, and interprets **shale volume, porosity, water saturation "
++    "and net pay** with the standard deterministic equations. A second part scores machine-learning models for "
++    "lithology and sonic prediction on wells that they have never seen."
++)
++if no_well:
++    pl.caption("Upload a LAS file in the sidebar, or choose an example well.")
++
++quality_tab, interp_tab, ml_tab = pl.tabs(["Quality", "Interpretation", "Blind-well models"], key="tabs")
++
++with quality_tab:
++    checked = pl.button("Check the curves", callable=qc, kwargs=well_args, key="qc", disabled=no_well)
++    run_line(checked, "The check takes a few seconds.")
++    report = answer(checked)
++    if report:
++        report = json.loads(report)
++        a1, a2, a3, a4 = pl.columns(4)
++        a1.metric("Well", report["well"])
++        a2.metric("Interval", f"{report['top']:.0f} to {report['base']:.0f} {report['depth_unit']}")
++        a3.metric("Samples", report["samples"])
++        a4.metric("Bad hole", f"{100 * report['bad_hole_fraction']:.0f} %" if report["has_caliper"] else "no caliper")
++        pl.table([
++            {
++                "Curve": c["curve"], "In file as": c["source"], "Coverage (%)": round(100 * c["coverage"], 1),
++                "Impossible values": c["out_of_range"], "Spikes": c["spikes"], "Min": c["min"], "Max": c["max"],
++            }
++            for c in report["curves"]
++        ])
++        removed = report.get("removed_by_cleaning") or {}
++        pl.caption("Cleaning sets " + (", ".join(f"{v} samples of {k}" for k, v in removed.items()) if removed else "no samples") + " to missing. It never fills values in.")
++    cleaned = pl.button("Clean the file", callable=clean_las, kwargs={**well_args, "despike": despike}, key="clean", type="secondary", disabled=no_well)
++    run_line(cleaned, "Writes a cleaned LAS 2.0 file in a few seconds.")
++    if isinstance(answer(cleaned), bytes):
++        pl.download("Download the cleaned LAS file", lambda: answer(cleaned), filename="cleaned.las", mime="text/plain", key="clean_download")
++    if source != "Upload LAS":
++        pl.download("Download the example LAS file", lambda: example_las(example, seed), filename=f"{example}.las", mime="text/plain", key="example_download")
++
++with interp_tab:
++    settings = {
++        "top": top, "base": base, "gr_auto": gr_auto, "gr_clean": gr_clean, "gr_shale": gr_shale,
++        "vsh_method": vsh_method, "rho_ma": rho_ma, "rho_fl": rho_fl, "rw": rw, "a": a, "m": m, "n": n,
++        "vsh_cut": vsh_cut, "phi_cut": phi_cut, "sw_cut": sw_cut, "despike": despike,
++    }
++    done = pl.button("Interpret", callable=interpret, kwargs={**well_args, **settings}, key="interpret", disabled=no_well)
++    run_line(done, "The interpretation takes a few seconds.")
++    b1, b2, b3, b4 = pl.columns(4)
++    b1.metric("Net pay", done, field=4, fmt=".1f", where=(0, "summary"))
++    b2.metric("Net reservoir", done, field=3, fmt=".1f", where=(0, "summary"))
++    b3.metric("Net-to-gross", done, field=5, fmt=".2f", where=(0, "summary"))
++    b4.metric("HPHIH", done, field=6, fmt=".2f", where=(0, "summary"))
++    summary = rows_of(done, "summary")
++    if summary:
++        s = json.loads(summary[-1][8])
++        p = s["params"]
++        pl.caption(
++            f"{s['well']}, {s['top']:.0f} to {s['base']:.0f}. Pay porosity {fmt(s['phi_pay'])}, pay Sw {fmt(s['sw_pay'])}. "
++            f"GR baselines {p['gr_clean']} and {p['gr_shale']} API, Rw {p['rw']} ohm m, m {p['m']}, n {p['n']}. "
++            f"{100 * s['usable_fraction']:.0f} % of the samples have all curves after cleaning."
++        )
++    pl.caption("Net pay and HPHIH are in depth units. The default parameters are placeholders and not calibrated to core or water samples, so treat the result as a screening view.")
++    c1, c2 = pl.columns(2)
++    with c1:
++        pl.subheader("Gamma ray and resistivity")
++        pl.line_chart(done, x=1, y=[2], where=(0, "sample"), labels=["Depth", "GR (API)"], legend=["GR"], height=220, key="gr")
++        pl.line_chart(done, x=1, y=[3], where=(0, "sample"), labels=["Depth", "RT (ohm m)"], legend=["RT"], y_scale="log", height=220, key="rt")
++    with c2:
++        pl.subheader("Interpretation")
++        pl.line_chart(done, x=1, y=[4, 5, 6], where=(0, "sample"), labels=["Depth", "Fraction"], legend=["VSH", "PHIE", "SW"], height=300, key="petro")
++        pl.line_chart(done, x=1, y=[7], where=(0, "sample"), labels=["Depth", "0 rock, 1 reservoir, 2 pay"], legend=["Flag"], height=140, key="flag")
++
++    pl.subheader("Pickett plot")
++    pl.caption("Fits m and a times Rw from the clean samples of an interval known to be water-bearing. Copy the result into the sidebar if it is sound.")
++    d1, d2 = pl.columns(2)
++    water_top = d1.number_input("Water interval top", 0.0, 20000.0, 0.0, 10.0, key="water_top")
++    water_base = d2.number_input("Water interval base", 0.0, 20000.0, 0.0, 10.0, key="water_base")
++    fitted = pl.button(
++        "Fit",
++        callable=pickett,
++        kwargs={
++            **well_args, "water_top": water_top, "water_base": water_base, "gr_auto": gr_auto, "gr_clean": gr_clean,
++            "gr_shale": gr_shale, "vsh_method": vsh_method, "rho_ma": rho_ma, "rho_fl": rho_fl, "vsh_cut": vsh_cut,
++        },
++        key="pickett",
++        type="secondary",
++        disabled=no_well or not water_base > water_top,
++    )
++    run_line(fitted, "Set the water interval first. The fit takes a few seconds.")
++    fit = answer(fitted)
++    if fit:
++        fit = json.loads(fit)
++        e1, e2, e3 = pl.columns(3)
++        e1.metric("m", f"{fit['m']:.2f}")
++        e2.metric("a times Rw", f"{fit['a_rw']:.4f}")
++        e3.metric("Samples", fit["samples"])
++        if pl.action("Use m and Rw (with a = 1)", icon="check", key="use_fit"):
++            pl.set_value("m", round(fit["m"], 2))
++            pl.set_value("rw", round(fit["a_rw"], 4))
++            pl.set_value("a", 1.0)
++            pl.rerun()
++
++with ml_tab:
++    pl.markdown(
++        "The random forests of the toolkit predict the **lithology** or a missing **sonic** curve. Each well in turn is "
++        "held out, the models train on the other wells, and the score comes from the held-out well alone. Simple "
++        "benchmarks run on the same split, so a useful model has to beat them."
++    )
++    f1_, f2_, f3_, f4_ = pl.columns(4)
++    task = f1_.selectbox("Task", ["facies", "sonic"], key="task")
++    dataset = f2_.selectbox("Wells", ["force2020", "synthetic"], key="dataset")
++    seeds = f3_.number_input("Seeds", 1, 10, 3, 1, key="seeds")
++    trees = f4_.number_input("Trees", 10, 1000, 100, 10, key="trees")
++    random_split = pl.checkbox("Also score a random split of the samples (optimistic)", False, key="random_split")
++    scored = pl.button(
++        "Score on blind wells",
++        callable=blind_well,
++        kwargs={"task": task, "dataset": dataset, "seeds": seeds, "n_estimators": trees, "random_split": random_split},
++        key="blind_well",
++    )
++    run_line(scored, "With three seeds and 100 trees the run takes about 30 s for facies and 2 minutes for sonic on the North Sea wells, and under a minute on the synthetic wells.")
++    starts = rows_of(scored, "start")
++    pl.progress(scored, total=starts[-1][1] if starts else None, field=1, where=(0, "well"), key="blind_progress")
++    score_name = "Accuracy" if task == "facies" else "R²"
++    second_name = "Macro F1" if task == "facies" else "MAE (us/ft)"
++    benchmarks = ["majority_class", "logistic_regression"] if task == "facies" else ["training_mean", "linear_regression"]
++    g1, g2, g3 = pl.columns(3)
++    g1.metric(f"Random forest {score_name.lower() if task == 'facies' else score_name}", scored, field=5, fmt=".3f", where=[(0, "summary"), (4, "random_forest")])
++    g2.metric(MODEL_NAMES[benchmarks[0]], scored, field=5, fmt=".3f", where=[(0, "summary"), (4, benchmarks[0])])
++    g3.metric(MODEL_NAMES[benchmarks[1]], scored, field=5, fmt=".3f", where=[(0, "summary"), (4, benchmarks[1])])
++    pl.caption(f"{score_name}, mean over the blind wells. For the random forest it is also the mean over the seeds, and the table gives the range.")
++    pl.feed(
++        scored,
++        fields=[4, 2, 5, 6, 7, 8],
++        labels=["Model", "Seeds", score_name, second_name, "Lowest", "Highest"],
++        where=(0, "summary"),
++        height=180,
++        key="summaries",
++        empty="The summary appears at the end of the run.",
++    )
++    pl.feed(
++        scored,
++        fields=[4, 2, 5, 7, 8],
++        labels=["Model", "Seed", score_name + " (random split)", "Lowest fold", "Highest fold"],
++        where=(0, "random_split"),
++        height=140,
++        key="random_splits",
++        empty="Turn on the random split to see the optimistic score.",
++    )
++    pl.subheader("Blind wells")
++    pl.feed(scored, fields=[4, 2, 3, 5, 6], labels=["Model", "Seed", "Blind well", score_name, second_name], where=(0, "well"), height=300, newest_first=True, key="wells")
++
++pl.caption(ATTRIBUTION + " Synthetic wells are forward-modelled by the toolkit.")
+diff --git a/perd.toml b/perd.toml
+new file mode 100644
+index 0000000000000000000000000000000000000000..31ebb8d2baa5a09c1137422b20de28a8a947c1e2
+--- /dev/null
++++ b/perd.toml
+@@ -0,0 +1,17 @@
++# PERD's build and Store settings for this workflow.
++# Guide: https://perd.app/docs/workflows/publishing/#compute-class-perdtoml
++
++[compute]
++# small is 2 vCPU and 8 GiB. Measured on two cores, the main operation
++# blind_well with its defaults (three seeds, 100 trees) takes 34 s for facies
++# and 119 s for sonic on the nine North Sea wells, and 16 s for facies on five
++# synthetic wells. The worker peaks at 1.2 GB. qc, interpret and pickett take a
++# few seconds on one well.
++class = "small"
++
++[workflow]
++summary = "Reads LAS well logs, checks and cleans the curves, interprets shale volume, porosity, Archie water saturation and net pay, and scores lithology and sonic models on unseen wells against simple benchmarks."
++tags = ["oil-and-gas", "well-logs", "petrophysics", "las", "quality-control", "net-pay", "facies", "random-forest", "force-2020"]
++category = "Reservoir"
++license = "MIT"
++homepage = "https://github.com/Mechtanium/perd-well-log-toolkit"
+diff --git a/requirements.txt b/requirements.txt
+new file mode 100644
+index 0000000000000000000000000000000000000000..34dd5787b382ddce5d95fa6efb30fe5b3ae2c4f5
+--- /dev/null
++++ b/requirements.txt
+@@ -0,0 +1,9 @@
++# The workflow's own Python dependencies. The build installs perd-worker
++# itself, so it is not listed here. Matplotlib, GeoPandas, pyproj and FastAPI
++# serve the plots, maps and services of the original toolkit, which the
++# workflow does not use.
++numpy==2.4.1
++pandas==3.1.2
++scikit-learn==1.10.0
++scipy==1.18.1
++lasio==0.34
+diff --git a/tests/conftest.py b/tests/conftest.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..8982b6e723c8f9c8eb6cfa4a95bdec6838e8abcf
+--- /dev/null
++++ b/tests/conftest.py
+@@ -0,0 +1,5 @@
++import sys
++from pathlib import Path
++
++# The workflow and the page import as top-level modules, as on PERD.
++sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+diff --git a/tests/test_perd_checks.py b/tests/test_perd_checks.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..7d76b5e4b00b1a2a0d9e74994c8056f10ee14892
+--- /dev/null
++++ b/tests/test_perd_checks.py
+@@ -0,0 +1,44 @@
++"""PERD's pre-publish checks, run locally. Copy this file unchanged."""
++
++import tomllib
++from pathlib import Path
++
++from perd_worker.compiler import compile_contract
++
++import workflow
++
++ROOT = Path(__file__).resolve().parents[1]
++
++
++def test_the_operations_compile_as_on_perd():
++    assert workflow.workflow.ops
++    assert compile_contract("rework", workflow.workflow) is not None
++
++
++def test_perd_toml_passes_the_build_schema():
++    data = tomllib.loads((ROOT / "perd.toml").read_text())
++    assert set(data) <= {"compute", "workflow"}
++    assert set(data["compute"]) <= {"class", "disk"}
++    assert data["compute"]["class"] in {"small", "medium", "large", "gpu_t4"}
++    meta = data["workflow"]
++    assert set(meta) <= {"summary", "tags", "category", "license", "homepage"}
++    assert 0 < len(meta["summary"]) <= 500
++    assert len(meta["tags"]) <= 12 and all(len(tag) <= 32 for tag in meta["tags"])
++    assert all(len(meta.get(key, "")) <= 200 for key in ("category", "license", "homepage"))
++
++
++def test_the_requirements_leave_perd_worker_to_the_build():
++    lines = (ROOT / "requirements.txt").read_text().splitlines()
++    assert not any(line.strip().lower().startswith(("perd-worker", "perd_worker")) for line in lines)
++
++
++def test_the_icon_is_within_the_limit():
++    icon = ROOT / "favicon.ico"
++    assert not icon.exists() or icon.stat().st_size <= 256 * 1024
++
++
++def test_the_page_renders_and_runs_an_operation():
++    from perdlit._script import check_page
++
++    summary = check_page("page", "workflow")
++    assert summary["buttons"]
+diff --git a/tests/test_welllog.py b/tests/test_welllog.py
+index 6e719897ebb334e4fe2e2f5272a70c8cc0069101..50376183d42e9b8850770e51bfb4e9078016f58e 100644
+--- a/tests/test_welllog.py
++++ b/tests/test_welllog.py
+@@ -107,6 +107,7 @@ def test_gis_layer_and_service(tmp_path):
+     write_las(w2, tmp_path / "b.las")
+     fc2 = gis_layers.build_layer("wells", tmp_path)
+     assert fc2["skipped"] == ["NOCOORD"] and len(fc2["features"]) == 1
++    pytest.importorskip("fastapi")
+     from fastapi.testclient import TestClient
+     c = TestClient(create_service())
+     assert c.get("/collections/wells/items?limit=2").json()["numberReturned"] == 2
+diff --git a/tests/test_wellqc.py b/tests/test_wellqc.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..d4a56166bfae34c3da9766811736a8b6f78ebf71
+--- /dev/null
++++ b/tests/test_wellqc.py
+@@ -0,0 +1,143 @@
++"""Tests of the method in wellqc.py, including the reproduction of published results."""
++
++import csv
++import warnings
++from pathlib import Path
++
++import numpy as np
++import pytest
++
++import wellqc
++
++ROOT = Path(__file__).resolve().parents[1]
++warnings.filterwarnings("ignore", category=UserWarning)
++
++
++def test_examples_cover_the_ten_real_wells_and_a_synthetic_one():
++    names = wellqc.example_names()
++    assert len(names) == 11 and names[-1] == "synthetic" and wellqc.DEFAULT_WELL in names
++    with pytest.raises(ValueError, match="does not exist"):
++        wellqc.example_las("nowhere")
++
++
++def test_las_bytes_round_trip_for_a_synthetic_well():
++    well = wellqc.read_las_bytes(wellqc.example_las("synthetic", seed=3))
++    assert {"GR", "RHOB", "NPHI", "DT", "RT", "CALI", "BS"} <= set(well.data)
++    assert well.data.index.is_monotonic_increasing and len(well.data) > 2000
++
++
++@pytest.mark.parametrize("data, message", [(b"", "empty"), (b"not a las file at all", "LAS")])
++def test_bad_files_raise_clear_errors(data, message):
++    with pytest.raises(ValueError, match=message):
++        wellqc.read_las_bytes(data)
++
++
++def test_quality_report_of_a_real_well():
++    report = wellqc.quality(wellqc.well_of(b"", "25_11-15"))
++    curves = {c["curve"]: c for c in report["curves"]}
++    assert report["well"].startswith("25/11-15") and report["samples"] == 1566
++    assert curves["RT"]["source"] == "RDEP" and 0 < curves["RT"]["coverage"] <= 1
++    assert 0 <= report["bad_hole_fraction"] <= 1 and report["lat"] == pytest.approx(59.18, abs=0.2)
++
++
++def test_cleaning_sets_planted_problems_to_missing_and_never_fills():
++    well = wellqc.well_of(b"", "synthetic")
++    data = well.data.copy()
++    data.iloc[100, data.columns.get_loc("RHOB")] = 5.0  # impossible
++    data.iloc[300, data.columns.get_loc("GR")] = 900.0  # impossible and a spike
++    data.iloc[500, data.columns.get_loc("GR")] = data["GR"].iloc[500] + 150  # a spike
++    well.data = data
++    result, removed = wellqc.cleaned(well)
++    assert np.isnan(result.data["RHOB"].iloc[100]) and np.isnan(result.data["GR"].iloc[300])
++    assert np.isnan(result.data["GR"].iloc[500])
++    assert removed["RHOB"] >= 1 and removed["GR"] >= 2
++    assert (result.data.notna() <= well.data.notna()).all().all()
++    back = wellqc.read_las_bytes(wellqc.cleaned_las(well))
++    assert np.isnan(back.data["RHOB"].iloc[100])
++
++
++def test_interpretation_reproduces_the_published_net_pay_of_the_real_wells():
++    """docs/sample_outputs/well_package/wells.csv of the original, from params.json."""
++    published = {row["well_id"]: row for row in csv.DictReader(open(ROOT / "docs/sample_outputs/well_package/wells.csv"))}
++    for name in wellqc.example_names()[:-1]:
++        well = wellqc.well_of(b"", name)
++        _, summary = wellqc.interpretation(well, wellqc.Settings())
++        row = published[well.well_id]
++        assert summary["net_pay"] == pytest.approx(float(row["net_pay"]), abs=0.01), name
++        assert summary["params"]["gr_clean"] == pytest.approx(float(row["gr_clean"]))
++
++
++def test_interpretation_recovers_the_synthetic_truth():
++    from welllog import synthetic
++
++    well, truth = synthetic.make_well(seed=0)
++    settings = wellqc.Settings(gr_auto=False, gr_clean=20, gr_shale=130)
++    result, summary = wellqc.interpretation(well, settings)
++    reservoir = truth.FACIES != "shale"
++    assert np.nanmean(np.abs(result.PHIE - truth.PHI)[reservoir]) < 0.03
++    true_pay = ((truth.SW <= 0.6) & reservoir).sum() * 0.1524
++    assert abs(summary["net_pay"] - true_pay) / true_pay < 0.25
++
++
++def test_interval_and_settings_are_checked():
++    well = wellqc.well_of(b"", "synthetic")
++    with pytest.raises(ValueError, match="below the top"):
++        wellqc.interpretation(well, wellqc.Settings(), top=2300, base=2100)
++    with pytest.raises(ValueError, match="vsh_method"):
++        wellqc.interpretation(well, wellqc.Settings(vsh_method="cubic"))
++    with pytest.raises(ValueError, match="gr_shale"):
++        wellqc.interpretation(well, wellqc.Settings(gr_auto=False, gr_clean=100, gr_shale=50))
++    _, part = wellqc.interpretation(well, wellqc.Settings(), top=2100, base=2200)
++    assert part["gross"] == pytest.approx(100, abs=0.5)
++
++
++def test_pickett_reproduces_the_published_synthetic_fit():
++    """README of the original: m = 1.81 and a Rw = 0.074 on the demo well."""
++    from welllog import Params, clean, interpret, pickett_fit, synthetic
++
++    well, truth = synthetic.field(5)[0]
++    result = interpret(clean(well.data), Params(gr_clean=20, gr_shale=130))
++    m, arw = pickett_fit(result.RT, result.PHIE, (truth.FACIES != "shale") & (truth.SW == 1))
++    assert round(m, 2) == 1.81 and round(arw, 3) == 0.074
++
++
++def test_pickett_from_a_depth_interval():
++    from welllog import synthetic
++
++    well, truth = synthetic.make_well(seed=0)
++    settings = wellqc.Settings(gr_auto=False, gr_clean=20, gr_shale=130, vsh_cut=0.3)
++    fit = wellqc.pickett(well, settings, 2260, 2400)
++    assert 1.5 < fit["m"] < 2.5 and 0.02 < fit["a_rw"] < 0.12 and fit["samples"] > 100
++
++
++def test_blind_well_matches_the_functions_of_the_original():
++    from welllog import ml
++
++    table = wellqc.tables("facies", "synthetic", wells=3)
++    rows = list(wellqc.blind_well(table, "facies", seeds=1, n_estimators=20))
++    original, _ = ml.blind_well_facies(table, n_estimators=20)
++    forest = [r for r in rows if r.kind == "model" and r.model == "random_forest"][0]
++    assert forest.score == pytest.approx(original.accuracy.mean())
++    assert forest.second == pytest.approx(original.f1_macro.mean())
++    assert {r.model for r in rows if r.kind == "summary"} == {"random_forest", "majority_class", "logistic_regression"}
++    assert rows[-1].step == wellqc.total_steps(table, "facies", 1, False)
++
++
++def test_real_facies_table_matches_the_technical_notes():
++    """TECHNICAL_NOTES.md: nine wells and 19,881 samples."""
++    table = wellqc.tables("facies", "force2020")
++    assert table["WELL"].nunique() == 9 and len(table) == 19881
++    assert table["FACIES"].value_counts().index[0] == "Shale"
++
++
++def test_sonic_benchmark_and_bad_arguments():
++    table = wellqc.tables("sonic", "synthetic", wells=3)
++    assert "DT" in table and "d_DT" not in wellqc._features(table, "sonic")
++    rows = list(wellqc.blind_well(table, "sonic", seeds=1, n_estimators=10, random_split=True))
++    summary = {r.model: r for r in rows if r.kind == "summary"}
++    assert summary["random_forest"].score > 0.9 > summary["training_mean"].score
++    assert sum(r.kind == "random_split" for r in rows) == 1
++    with pytest.raises(ValueError, match="task"):
++        wellqc.tables("porosity", "synthetic")
++    with pytest.raises(ValueError, match="seeds"):
++        list(wellqc.blind_well(table, "sonic", seeds=0))
+diff --git a/tests/test_workflow.py b/tests/test_workflow.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..a54aef68b8d6a237c57a0d4291314b1dfdaaa701
+--- /dev/null
++++ b/tests/test_workflow.py
+@@ -0,0 +1,94 @@
++"""Tests of the operations in workflow.py, called as PERD calls them."""
++
++import asyncio
++import json
++import sys
++import warnings
++
++import pytest
++from perd_worker.compiler import compile_contract
++
++import workflow
++
++warnings.filterwarnings("ignore", category=UserWarning)
++OPS = ["blind_well", "clean_las", "example_las", "interpret", "pickett", "qc"]
++
++
++def collect(stream):
++    async def run():
++        return [item async for item in stream]
++
++    return asyncio.run(run())
++
++
++def typed(name, rows):
++    types = workflow.workflow.ops[name].output_item_types
++    return all(tuple(type(v) for v in row) == types for row in rows)
++
++
++def test_the_operations_compile():
++    assert compile_contract("well_log_quality_control", workflow.workflow) is not None
++    assert sorted(workflow.workflow.ops) == OPS
++
++
++def test_importing_the_workflow_loads_no_heavy_package():
++    code = "import sys, workflow; print(any(m in sys.modules for m in ('pandas', 'sklearn', 'lasio', 'wellqc')))"
++    import subprocess
++    from pathlib import Path
++
++    root = Path(__file__).resolve().parents[1]
++    out = subprocess.run([sys.executable, "-c", code], cwd=root, capture_output=True, text=True, check=True)
++    assert out.stdout.strip() == "False"
++
++
++def test_example_and_qc():
++    data = workflow.example_las("25_8-7")
++    assert data.startswith(b"~V")
++    report = json.loads(workflow.qc(las_file=data))
++    assert report["well"].startswith("25/8-7") and any(c["curve"] == "RHOB" for c in report["curves"])
++    assert json.loads(workflow.qc(example="synthetic", seed=2))["well"] == "SYN-1"
++    with pytest.raises(ValueError, match="washout_in"):
++        workflow.qc(washout_in=0)
++
++
++def test_clean_las_returns_a_las_file():
++    out = workflow.clean_las(example="synthetic")
++    assert out.startswith(b"~V") and b"RHOB" in out
++
++
++def test_interpret_streams_samples_and_a_summary():
++    rows = collect(workflow.interpret())
++    assert typed("interpret", rows)
++    samples = [r for r in rows if r[0] == "sample"]
++    summary = rows[-1]
++    assert summary[0] == "summary" and summary[7] == len(samples) == 1566
++    assert summary[4] == pytest.approx(45.3, abs=0.01)  # published net pay of 25/11-15
++    assert {r[7] for r in samples} <= {-1, 0, 1, 2} and any(r[7] == 2 for r in samples)
++    assert json.loads(summary[8])["params"]["rw"] == 0.05
++
++
++def test_interpret_checks_its_arguments():
++    with pytest.raises(ValueError, match="rw"):
++        collect(workflow.interpret(rw=0))
++    with pytest.raises(ValueError, match="empty|LAS"):
++        collect(workflow.interpret(las_file=b"rubbish"))
++
++
++def test_pickett():
++    fit = json.loads(workflow.pickett(2260, 2400, example="synthetic", gr_auto=False, gr_clean=20, gr_shale=130, vsh_cut=0.3))
++    assert 1.5 < fit["m"] < 2.5
++    with pytest.raises(ValueError, match="water_base"):
++        workflow.pickett(2400, 2300, example="synthetic")
++    with pytest.raises(ValueError, match="fewer than 10"):
++        workflow.pickett(2000, 2001, example="synthetic")
++
++
++def test_blind_well_streams_progress_and_a_summary():
++    rows = collect(workflow.blind_well(task="facies", dataset="synthetic", seeds=1, n_estimators=10, synthetic_wells=3))
++    assert typed("blind_well", rows)
++    assert rows[0][0] == "start" and rows[0][1] == 3 * 3 and rows[0][2] == 3
++    assert [r[1] for r in rows if r[0] == "well"] == list(range(1, 10))
++    summary = {r[4]: r for r in rows if r[0] == "summary"}
++    assert summary["random_forest"][5] > summary["majority_class"][5]
++    with pytest.raises(ValueError, match="dataset"):
++        collect(workflow.blind_well(dataset="volve"))
+diff --git a/wellqc.py b/wellqc.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..9c6aa50e8f52cfb21dad012941874a24e319b1e7
+--- /dev/null
++++ b/wellqc.py
+@@ -0,0 +1,418 @@
++"""Well log quality control, cleaning, petrophysics and blind-well learning.
++
++This module wraps the ``welllog`` package of Michele Vittorio's well-log-toolkit
++(in ``src/welllog``) for the PERD workflow. It reads LAS files from bytes,
++reports the quality of the curves, cleans them, interprets shale volume,
++porosity, water saturation and net pay, and scores the machine-learning models
++of the toolkit on wells that the models have never seen, next to simple
++benchmarks. It imports without PERD.
++"""
++
++from __future__ import annotations
++
++import json
++import math
++import sys
++import tempfile
++from dataclasses import asdict, dataclass, fields
++from pathlib import Path
++from typing import Iterator
++
++ROOT = Path(__file__).resolve().parent
++_SRC = ROOT / "src"
++if str(_SRC) not in sys.path:
++    sys.path.insert(0, str(_SRC))
++
++import numpy as np  # noqa: E402
++import pandas as pd  # noqa: E402
++
++from welllog import Params, Well, clean, interpret, pickett_fit, qc_report, read_las, write_las, zone_summary  # noqa: E402
++from welllog import ml, synthetic  # noqa: E402
++from welllog.qc import bad_hole  # noqa: E402
++
++REAL_DIR = ROOT / "data" / "real" / "force2020_balder_grane"
++SYNTHETIC = "synthetic"
++DEFAULT_WELL = "25_11-15"
++MAX_LAS_BYTES = 32 * 2**20
++LITHOLOGY_LABEL = "FORCE_2020_LITHOFACIES_LITHOLOGY"
++REAL_FACIES_CURVES = ["GR", "RHOB", "NPHI", "RT"]
++DATASETS = ("force2020", "synthetic")
++TASKS = ("facies", "sonic")
++MODEL = "random_forest"
++BENCHMARKS = {"facies": ("majority_class", "logistic_regression"), "sonic": ("training_mean", "linear_regression")}
++VSH_METHODS = ("linear", "larionov_tertiary", "larionov_older")
++
++#: FORCE 2020 lithology codes and their names, from the competition's key.
++LITHOLOGY = {
++    30000: "Sandstone",
++    65030: "Sandstone/Shale",
++    65000: "Shale",
++    80000: "Marl",
++    74000: "Dolomite",
++    70000: "Limestone",
++    70032: "Chalk",
++    88000: "Halite",
++    86000: "Anhydrite",
++    99000: "Tuff",
++    90000: "Coal",
++    93000: "Basement",
++}
++
++ATTRIBUTION = (
++    "Contains data from the FORCE 2020 well log and lithofacies dataset (Bormann et al. 2020, CC BY 4.0), "
++    "originally from the Norwegian Offshore Directorate (NLOD 2.0); subset prepared by well-log-toolkit."
++)
++
++
++# ------------------------------------------------------------------- wells
++def example_names() -> list[str]:
++    """The names of the bundled real wells, as file stems, and ``synthetic``."""
++    return sorted(p.stem for p in REAL_DIR.glob("*.las")) + [SYNTHETIC]
++
++
++def example_las(name: str = DEFAULT_WELL, seed: int = 0) -> bytes:
++    """The LAS file of a bundled real well, or of a synthetic well drawn with ``seed``."""
++    if name == SYNTHETIC:
++        well, _ = synthetic.make_well("SYN-1", seed=int(seed))
++        with tempfile.TemporaryDirectory() as folder:
++            path = Path(folder) / "synthetic.las"
++            write_las(well, path)
++            return path.read_bytes()
++    names = example_names()
++    if name not in names:
++        raise ValueError(f"The example well {name!r} does not exist. Choose one of {', '.join(names)}.")
++    return (REAL_DIR / f"{name}.las").read_bytes()
++
++
++def read_las_bytes(data: bytes) -> Well:
++    """Read a LAS 2.0 file from bytes, with the curve names mapped to the standard set."""
++    if not data:
++        raise ValueError("The LAS file is empty. Upload a LAS 2.0 file or choose an example well.")
++    if len(data) > MAX_LAS_BYTES:
++        raise ValueError(f"The LAS file has {len(data) / 2**20:.1f} MB. Trim it below 32 MB.")
++    with tempfile.TemporaryDirectory() as folder:
++        path = Path(folder) / "upload.las"
++        path.write_bytes(data)
++        try:
++            well = read_las(path)
++        except Exception as error:  # lasio raises many kinds of errors on bad files
++            raise ValueError(f"The file does not read as LAS 2.0 ({type(error).__name__}: {error}). Check its format.") from None
++    well.path = None
++    if well.data.empty or not well.data.index.is_monotonic_increasing and not well.data.index.is_monotonic_decreasing:
++        raise ValueError("The LAS file has no depth samples in order. Check its ~A section.")
++    well.data = well.data.sort_index()
++    well.data = well.data.apply(pd.to_numeric, errors="coerce")
++    return well
++
++
++def well_of(las_file: bytes, example: str = DEFAULT_WELL, seed: int = 0) -> Well:
++    """The uploaded well, or the example well when no file comes with the call."""
++    return read_las_bytes(las_file if las_file else example_las(example, seed))
++
++
++def _number(value: object) -> float | None:
++    try:
++        value = float(value)
++    except (TypeError, ValueError):
++        return None
++    return value if math.isfinite(value) else None
++
++
++# ----------------------------------------------------------------- quality
++def quality(well: Well, washout_in: float = 1.0) -> dict:
++    """The quality report of a well, as a dictionary ready for JSON."""
++    report = qc_report(well.data)
++    hole = bad_hole(well.data, washout_in)
++    depth = well.data.index
++    curves = [
++        {
++            "curve": str(name),
++            "source": well.mapping.get(str(name), str(name)),
++            "coverage": round(float(row.coverage), 4),
++            "out_of_range": int(row.out_of_range),
++            "spikes": int(row.spikes),
++            "min": _number(row["min"]),
++            "max": _number(row["max"]),
++        }
++        for name, row in report.iterrows()
++    ]
++    return {
++        "well": well.name,
++        "uwi": well.uwi,
++        "depth_unit": well.depth_unit,
++        "top": float(depth.min()),
++        "base": float(depth.max()),
++        "samples": int(len(depth)),
++        "lat": _number(well.lat),
++        "lon": _number(well.lon),
++        "bad_hole_fraction": round(float(hole.mean()), 4),
++        "has_caliper": bool("CALI" in well.data and "BS" in well.data),
++        "curves": curves,
++    }
++
++
++def cleaned(well: Well, despike: bool = True) -> tuple[Well, dict]:
++    """The well with impossible values and spikes set to missing, and the counts of removed samples."""
++    before = well.data
++    after = clean(before, despike=despike)
++    removed = {str(c): int((before[c].notna() & after[c].isna()).sum()) for c in before.columns}
++    result = Well(**{f.name: getattr(well, f.name) for f in fields(Well)})
++    result.data = after
++    return result, {name: count for name, count in removed.items() if count}
++
++
++def cleaned_las(well: Well, despike: bool = True) -> bytes:
++    """The cleaned well as a LAS 2.0 file."""
++    result, _ = cleaned(well, despike)
++    with tempfile.TemporaryDirectory() as folder:
++        path = Path(folder) / "clean.las"
++        write_las(result, path)
++        return path.read_bytes()
++
++
++# ----------------------------------------------------------- petrophysics
++@dataclass
++class Settings:
++    """The interpretation choices. The defaults follow ``params.json`` of the bundled real wells."""
++
++    gr_clean: float = 20.0
++    gr_shale: float = 120.0
++    gr_auto: bool = True
++    vsh_method: str = "linear"
++    rho_ma: float = 2.65
++    rho_fl: float = 1.0
++    rw: float = 0.05
++    a: float = 1.0
++    m: float = 2.0
++    n: float = 2.0
++    vsh_cut: float = 0.4
++    phi_cut: float = 0.10
++    sw_cut: float = 0.6
++
++    def check(self) -> None:
++        if self.vsh_method not in VSH_METHODS:
++            raise ValueError(f"vsh_method must be one of {', '.join(VSH_METHODS)}, not {self.vsh_method!r}.")
++        if not self.gr_auto and not self.gr_shale > self.gr_clean:
++            raise ValueError("gr_shale must be greater than gr_clean. Raise gr_shale or turn on gr_auto.")
++        limits = {
++            "gr_clean": (-50, 500), "gr_shale": (-50, 1000), "rho_ma": (2.0, 3.2), "rho_fl": (0.5, 1.5),
++            "rw": (0.001, 10), "a": (0.3, 3), "m": (1.0, 4), "n": (1.0, 4),
++            "vsh_cut": (0, 1), "phi_cut": (0, 0.5), "sw_cut": (0, 1),
++        }
++        for name, (low, high) in limits.items():
++            value = getattr(self, name)
++            if not (math.isfinite(value) and low <= value <= high):
++                raise ValueError(f"{name} must lie between {low} and {high}, not {value}.")
++        if not self.rho_ma > self.rho_fl:
++            raise ValueError("rho_ma must be greater than rho_fl. Check the matrix and fluid densities.")
++
++    def params(self) -> Params:
++        values = {k: v for k, v in asdict(self).items() if k != "gr_auto"}
++        return Params(**values, gr_pct=(5, 95) if self.gr_auto else None)
++
++
++def _interval(well: Well, top: float, base: float) -> pd.DataFrame:
++    data = well.data
++    if top or base:
++        low = top if top else data.index.min()
++        high = base if base else data.index.max()
++        if not high > low:
++            raise ValueError(f"The base ({high}) must lie below the top ({low}). Set base to 0 for the deepest sample.")
++        data = data.loc[(data.index >= low) & (data.index <= high)]
++        if len(data) < 10:
++            raise ValueError(f"The interval {low} to {high} holds {len(data)} samples. Widen it to at least 10 samples.")
++    return data
++
++
++def interpretation(well: Well, settings: Settings, top: float = 0.0, base: float = 0.0, despike: bool = True) -> tuple[pd.DataFrame, dict]:
++    """Clean and interpret a well. Returns the samples and the zone summary with the parameters used."""
++    settings.check()
++    data = _interval(well, top, base)
++    missing = [c for c in ("GR", "RHOB", "RT") if c not in data or not data[c].notna().any()]
++    if missing:
++        raise ValueError(f"The well lacks the curves {', '.join(missing)}, which the interpretation needs. Upload a file with them.")
++    result = interpret(clean(data, despike=despike), settings.params())
++    summary = zone_summary(result).loc["all"]
++    usable = result[["VSH", "PHIE", "SW"]].notna().all(axis=1)
++    out = {
++        "top": float(summary.top),
++        "base": float(summary.base),
++        "gross": float(summary.gross),
++        "net_reservoir": float(summary.net_reservoir),
++        "net_pay": float(summary.net_pay),
++        "ntg": _number(summary.ntg),
++        "phi_pay": _number(summary.phi_pay),
++        "sw_pay": _number(summary.sw_pay),
++        "hphih": float(summary.hphih),
++        "usable_fraction": round(float(usable.mean()), 4),
++        "params": {k: (list(v) if isinstance(v, tuple) else v) for k, v in result.attrs["params"].items()},
++    }
++    return result, out
++
++
++def pickett(well: Well, settings: Settings, water_top: float, water_base: float, despike: bool = True) -> dict:
++    r"""Fit :math:`m` and :math:`a R_w` on a Pickett plot from reservoir samples in a water-bearing interval.
++
++    In water-bearing rock Archie's law gives
++
++    .. math:: \log R_t = \log (a R_w) - m \log \phi
++
++    where:
++
++    - :math:`R_t` is the deep resistivity, in ohm m
++    - :math:`\phi` is the effective porosity
++    - :math:`a` is the tortuosity factor and :math:`R_w` the water resistivity
++    - :math:`m` is the cementation exponent
++    """
++    if not water_base > water_top:
++        raise ValueError("water_base must lie below water_top. Give the depths of a known water-bearing interval.")
++    result, _ = interpretation(well, settings, despike=despike)
++    depth = result.index
++    water = (depth >= water_top) & (depth <= water_base) & (result["VSH"] <= settings.vsh_cut).to_numpy()
++    m, arw = pickett_fit(result["RT"], result["PHIE"], water)
++    used = int((water & (result["RT"] > 0) & (result["PHIE"] > 0.02)).sum())
++    return {"m": m, "a_rw": arw, "samples": used}
++
++
++# ------------------------------------------------------- blind-well models
++def _real_wells() -> list[Well]:
++    return [read_las(p) for p in sorted(REAL_DIR.glob("*.las"))]
++
++
++def tables(task: str, dataset: str, wells: int = 5, seed: int = 0) -> pd.DataFrame:
++    """The stacked feature table of the toolkit for one task and one dataset.
++
++    ``force2020`` follows TECHNICAL_NOTES.md of the original: GR, RHOB, NPHI
++    and RT with the FORCE lithology as the facies target. ``synthetic`` follows
++    examples/demo.py, with ``wells`` synthetic wells from ``seed``.
++    """
++    if task not in TASKS:
++        raise ValueError(f"task must be one of {', '.join(TASKS)}, not {task!r}.")
++    if dataset not in DATASETS:
++        raise ValueError(f"dataset must be one of {', '.join(DATASETS)}, not {dataset!r}.")
++    target = "FACIES" if task == "facies" else "DT"
++    frames = {}
++    if dataset == "synthetic":
++        for well, truth in synthetic.field(wells, seed=seed):
++            df = well.data.copy()
++            if task == "facies":
++                df["FACIES"] = truth.FACIES
++            frames[well.name] = df
++    else:
++        for well in _real_wells():
++            curves = REAL_FACIES_CURVES + ([LITHOLOGY_LABEL] if task == "facies" else ["DT"])
++            if not set(curves) <= set(well.data):
++                continue
++            df = well.data[curves].rename(columns={LITHOLOGY_LABEL: "FACIES"})
++            frames[well.name] = df
++    table = ml.stack(frames, target)
++    counts = table["WELL"].value_counts()
++    table = table[table["WELL"].isin(counts[counts >= 50].index)]
++    if task == "facies" and dataset == "force2020":
++        table["FACIES"] = table["FACIES"].astype(int).map(lambda c: LITHOLOGY.get(c, str(c)))
++    if table["WELL"].nunique() < 3:
++        raise ValueError("Fewer than three wells have the curves for this task. Use more wells.")
++    return table
++
++
++@dataclass
++class Score:
++    """One score of one model on one blind well, or a summary over wells and seeds."""
++
++    kind: str  # "well", "model", "random_split" or "summary"
++    step: int
++    seed: int
++    well: str
++    model: str
++    score: float  # accuracy for facies, R2 for sonic
++    second: float  # macro F1 for facies, MAE in us/ft for sonic
++    low: float
++    high: float
++
++    def row(self) -> tuple:
++        return (self.kind, self.step, self.seed, self.well, self.model, float(self.score), float(self.second), float(self.low), float(self.high))
++
++
++def _model(task: str, name: str, seed: int, n_estimators: int):
++    from sklearn.dummy import DummyClassifier, DummyRegressor
++    from sklearn.ensemble import RandomForestClassifier, RandomForestRegressor
++    from sklearn.linear_model import LinearRegression, LogisticRegression
++    from sklearn.pipeline import make_pipeline
++    from sklearn.preprocessing import StandardScaler
++
++    if name == MODEL and task == "facies":
++        return RandomForestClassifier(n_estimators=n_estimators, random_state=seed, n_jobs=-1, class_weight="balanced")
++    if name == MODEL:
++        return RandomForestRegressor(n_estimators=n_estimators, random_state=seed, n_jobs=-1)
++    return {
++        "majority_class": lambda: DummyClassifier(strategy="most_frequent"),
++        "logistic_regression": lambda: make_pipeline(StandardScaler(), LogisticRegression(max_iter=2000, class_weight="balanced")),
++        "training_mean": lambda: DummyRegressor(strategy="mean"),
++        "linear_regression": lambda: make_pipeline(StandardScaler(), LinearRegression()),
++    }[name]()
++
++
++def _features(table: pd.DataFrame, task: str) -> list[str]:
++    target = "FACIES" if task == "facies" else "DT"
++    # The same choice as ml.blind_well_facies and ml.blind_well_curve.
++    return [c for c in table.columns if c not in (target, "WELL") and not (task == "sonic" and c.endswith(target))]
++
++
++def _scores(task: str, truth, guess) -> tuple[float, float]:
++    from sklearn.metrics import accuracy_score, f1_score, mean_absolute_error, r2_score
++
++    if task == "facies":
++        return float(accuracy_score(truth, guess)), float(f1_score(truth, guess, average="macro"))
++    return float(r2_score(truth, guess)), float(mean_absolute_error(truth, guess))
++
++
++def blind_well(table: pd.DataFrame, task: str, seeds: int = 3, n_estimators: int = 100, random_split: bool = False) -> Iterator[Score]:
++    """Leave-one-well-out scores of the random forest over ``seeds`` seeds, and of the benchmarks.
++
++    The scores of a model are the means over the blind wells, as in the
++    original. With ``random_split`` a random five-fold split of the samples is
++    scored too, the optimistic procedure that the original warns against.
++    """
++    from sklearn.model_selection import KFold, cross_val_score
++
++    if not 1 <= seeds <= 10:
++        raise ValueError(f"seeds must lie between 1 and 10, not {seeds}.")
++    if not 10 <= n_estimators <= 1000:
++        raise ValueError(f"n_estimators must lie between 10 and 1000, not {n_estimators}.")
++    target = "FACIES" if task == "facies" else "DT"
++    feats = _features(table, task)
++    wells = list(table["WELL"].unique())
++    runs = [(MODEL, s) for s in range(seeds)] + [(name, 0) for name in BENCHMARKS[task]]
++    step = 0
++    means: dict[str, list[tuple[float, float]]] = {}
++    for name, seed in runs:
++        per_well = []
++        for well in wells:
++            train, test = table[table.WELL != well], table[table.WELL == well]
++            model = _model(task, name, seed, n_estimators).fit(train[feats], train[target])
++            score, second = _scores(task, test[target], model.predict(test[feats]))
++            per_well.append((score, second))
++            step += 1
++            yield Score("well", step, seed, str(well), name, score, second, score, score)
++        score, second = (float(np.mean(v)) for v in zip(*per_well))
++        means.setdefault(name, []).append((score, second))
++        yield Score("model", step, seed, "", name, score, second, min(p[0] for p in per_well), max(p[0] for p in per_well))
++    if random_split:
++        for seed in range(seeds):
++            model = _model(task, MODEL, seed, n_estimators)
++            folds = KFold(5, shuffle=True, random_state=seed)
++            values = cross_val_score(model, table[feats], table[target], cv=folds, scoring="accuracy" if task == "facies" else "r2")
++            step += 1
++            yield Score("random_split", step, seed, "", MODEL, float(values.mean()), 0.0, float(values.min()), float(values.max()))
++    for name, values in means.items():
++        scores = [v[0] for v in values]
++        yield Score("summary", step, len(values), "", name, float(np.mean(scores)), float(np.mean([v[1] for v in values])), min(scores), max(scores))
++
++
++def total_steps(table: pd.DataFrame, task: str, seeds: int, random_split: bool) -> int:
++    """The number of fits in :func:`blind_well`, for a progress bar."""
++    return table["WELL"].nunique() * (seeds + len(BENCHMARKS[task])) + (seeds if random_split else 0)
++
++
++def to_json(value: object) -> str:
++    return json.dumps(value, allow_nan=False, default=float)
+diff --git a/workflow.py b/workflow.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..338e84bc549abfebebb98a89c03de9620837a1cd
+--- /dev/null
++++ b/workflow.py
+@@ -0,0 +1,261 @@
++"""Well log quality control as a PERD workflow.
++
++The operations serve the well-log-toolkit of Michele Vittorio. ``qc`` reports
++the quality of the curves of a LAS file, ``clean_las`` returns the cleaned
++file, ``interpret`` computes shale volume, porosity, water saturation and net
++pay, ``pickett`` fits Archie's parameters from a water-bearing interval and
++``blind_well`` scores the facies and sonic models of the toolkit on unseen
++wells beside simple benchmarks. ``example_las`` hands out the bundled wells.
++The method itself lives in ``wellqc.py`` and ``src/welllog``.
++"""
++
++from __future__ import annotations
++
++import asyncio
++import json
++import math
++import threading
++from typing import Any, AsyncIterator, Iterator
++
++from perd_worker import WorkflowStreamOutput, workflow
++
++DEFAULT_WELL = "25_11-15"
++
++
++def _check(name: str, value: float, low: float, high: float) -> None:
++    if not (math.isfinite(value) and low <= value <= high):
++        raise ValueError(f"{name} must lie between {low} and {high}, not {value}.")
++
++
++async def _from_thread(items: Iterator[Any]) -> AsyncIterator[Any]:
++    """Run a blocking iterator in a thread, so the worker stays responsive.
++
++    The thread stops at its next item after the caller cancels the job.
++    """
++    loop = asyncio.get_running_loop()
++    queue: asyncio.Queue[Any] = asyncio.Queue()
++    cancelled = threading.Event()
++    finished = object()
++
++    def work() -> None:
++        try:
++            for item in items:
++                if cancelled.is_set():
++                    return
++                loop.call_soon_threadsafe(queue.put_nowait, item)
++        finally:
++            if not cancelled.is_set():
++                loop.call_soon_threadsafe(queue.put_nowait, finished)
++
++    task = asyncio.ensure_future(asyncio.to_thread(work))
++    try:
++        while (item := await queue.get()) is not finished:
++            yield item
++        await task  # raises the error of the thread, if any
++    finally:
++        cancelled.set()
++
++
++def _well(las_file: bytes, example: str, seed: int):
++    import wellqc
++
++    _check("seed", seed, 0, 2**31 - 1)
++    return wellqc.well_of(las_file, example, seed)
++
++
++def _settings(**values: Any):
++    import wellqc
++
++    settings = wellqc.Settings(**values)
++    settings.check()
++    return settings
++
++
++@workflow.unary
++def example_las(example: str = DEFAULT_WELL, seed: int = 0) -> bytes:
++    """Return the LAS file of a bundled well.
++
++    ``example`` names one of the ten FORCE 2020 wells by its file stem, such as
++    ``25_11-15``, or ``synthetic`` for a forward-modelled well with known
++    porosity, saturation and facies, drawn with ``seed``.
++    """
++    import wellqc
++
++    _check("seed", seed, 0, 2**31 - 1)
++    return wellqc.example_las(example, seed)
++
++
++@workflow.unary
++def qc(las_file: bytes = b"", example: str = DEFAULT_WELL, seed: int = 0, washout_in: float = 1.0) -> str:
++    """Report the quality of the curves of a LAS file, as JSON text.
++
++    Without ``las_file`` the report covers the example well. The report holds
++    the well header, the depth range, the fraction of bad hole (caliper more
++    than ``washout_in`` inches above bit size) and, per curve, the coverage,
++    the impossible values, the spikes and the range.
++    """
++    import wellqc
++
++    _check("washout_in", washout_in, 0.1, 10)
++    well = _well(las_file, example, seed)
++    report = wellqc.quality(well, washout_in)
++    _, removed = wellqc.cleaned(well)
++    report["removed_by_cleaning"] = removed
++    return wellqc.to_json(report)
++
++
++@workflow.unary
++def clean_las(las_file: bytes = b"", example: str = DEFAULT_WELL, seed: int = 0, despike: bool = True) -> bytes:
++    """Return the LAS file with impossible values, and spikes if ``despike`` is on, set to missing.
++
++    The cleaning never invents values. The curves keep their standard names,
++    such as RT for deep resistivity.
++    """
++    import wellqc
++
++    return wellqc.cleaned_las(_well(las_file, example, seed), despike)
++
++
++@workflow.output_stream
++async def interpret(
++    las_file: bytes = b"",
++    example: str = DEFAULT_WELL,
++    seed: int = 0,
++    top: float = 0.0,
++    base: float = 0.0,
++    gr_auto: bool = True,
++    gr_clean: float = 20.0,
++    gr_shale: float = 120.0,
++    vsh_method: str = "linear",
++    rho_ma: float = 2.65,
++    rho_fl: float = 1.0,
++    rw: float = 0.05,
++    a: float = 1.0,
++    m: float = 2.0,
++    n: float = 2.0,
++    vsh_cut: float = 0.4,
++    phi_cut: float = 0.10,
++    sw_cut: float = 0.6,
++    despike: bool = True,
++) -> WorkflowStreamOutput[str, float, float, float, float, float, float, int, str]:
++    """Clean a well and compute shale volume, effective porosity, Archie water saturation and net pay.
++
++    ``top`` and ``base`` limit the interval, and 0 stands for the end of the
++    log. With ``gr_auto`` the gamma-ray baselines are the 5th and 95th
++    percentiles of the interval, else ``gr_clean`` and ``gr_shale``. The
++    defaults follow ``params.json`` of the bundled wells, which are
++    placeholders and not calibrated to core or water samples.
++
++    The answers are rows of nine fields, and field 0 names their kind.
++
++    - ``("sample", depth, GR, RT, VSH, PHIE, SW, flag, "")`` with flag 0 for non-reservoir, 1 for net reservoir and 2 for net pay, and -1 for missing values
++    - ``("summary", top, base, net reservoir, net pay, net-to-gross, HPHIH, samples, JSON)`` with the full summary and the parameters used
++    """
++    import wellqc
++
++    settings = _settings(
++        gr_clean=gr_clean, gr_shale=gr_shale, gr_auto=gr_auto, vsh_method=vsh_method, rho_ma=rho_ma,
++        rho_fl=rho_fl, rw=rw, a=a, m=m, n=n, vsh_cut=vsh_cut, phi_cut=phi_cut, sw_cut=sw_cut,
++    )
++    _check("top", top, 0, 20000)
++    _check("base", base, 0, 20000)
++
++    def rows() -> Iterator[tuple]:
++        well = _well(las_file, example, seed)
++        result, summary = wellqc.interpretation(well, settings, top, base, despike)
++        summary["well"] = well.name
++        nan = float("nan")
++        for depth, row in result.iterrows():
++            values = [row.get(c, nan) for c in ("GR", "RT", "VSH", "PHIE", "SW")]
++            values = [float(v) if v is not None and math.isfinite(float(v)) else nan for v in values]
++            flag = -1 if any(math.isnan(v) for v in values[2:]) else 2 if row["PAY"] else 1 if row["RES"] else 0
++            yield ("sample", float(depth), *values, flag, "")
++        yield (
++            "summary", summary["top"], summary["base"], summary["net_reservoir"], summary["net_pay"],
++            summary["ntg"] if summary["ntg"] is not None else nan, summary["hphih"], len(result),
++            wellqc.to_json(summary),
++        )
++
++    async for row in _from_thread(rows()):
++        yield row
++
++
++@workflow.unary
++def pickett(
++    water_top: float,
++    water_base: float,
++    las_file: bytes = b"",
++    example: str = DEFAULT_WELL,
++    seed: int = 0,
++    gr_auto: bool = True,
++    gr_clean: float = 20.0,
++    gr_shale: float = 120.0,
++    vsh_method: str = "linear",
++    rho_ma: float = 2.65,
++    rho_fl: float = 1.0,
++    vsh_cut: float = 0.4,
++) -> str:
++    """Fit the cementation exponent m and the product a times Rw on a Pickett plot, as JSON text.
++
++    The fit uses the clean samples (shale volume at most ``vsh_cut``) between
++    ``water_top`` and ``water_base``, which must be a water-bearing interval
++    known from tests or pressures. Log noise biases the fit, so check m against
++    core where available.
++    """
++    import wellqc
++
++    settings = _settings(
++        gr_clean=gr_clean, gr_shale=gr_shale, gr_auto=gr_auto, vsh_method=vsh_method, rho_ma=rho_ma,
++        rho_fl=rho_fl, vsh_cut=vsh_cut,
++    )
++    well = _well(las_file, example, seed)
++    try:
++        fit = wellqc.pickett(well, settings, water_top, water_base)
++    except ValueError as error:
++        if "10 water-bearing samples" in str(error):
++            raise ValueError("The interval holds fewer than 10 clean samples with porosity. Widen it or raise vsh_cut.") from None
++        raise
++    return json.dumps(fit)
++
++
++@workflow.output_stream
++async def blind_well(
++    task: str = "facies",
++    dataset: str = "force2020",
++    seeds: int = 3,
++    n_estimators: int = 100,
++    synthetic_wells: int = 5,
++    random_split: bool = False,
++) -> WorkflowStreamOutput[str, int, int, str, str, float, float, float, float]:
++    """Score the random forests of the toolkit on wells they have never seen, beside two benchmarks.
++
++    ``task`` is ``facies`` (lithology from GR, RHOB, NPHI and resistivity) or
++    ``sonic`` (DT from the other curves). ``dataset`` is ``force2020``, the
++    nine bundled North Sea wells with the curves, or ``synthetic``. Each well
++    in turn is held out, the models train on the others and predict it. The
++    random forest runs with ``seeds`` seeds. The benchmarks are the majority
++    class and a logistic regression for facies, and the training mean and a
++    linear regression for sonic. ``random_split`` adds a random five-fold split
++    of the samples, which leaks neighbouring samples into training and
++    overstates the score.
++
++    The answers are ``(kind, step, seed, well, model, score, second, low, high)``,
++    where the score is the accuracy for facies and R2 for sonic, and the second
++    value is the macro F1 for facies and the MAE in us/ft for sonic. The kinds
++    are ``well`` (one blind well), ``model`` (the mean over the wells for one
++    seed, with the lowest and highest well), ``random_split`` and ``summary``
++    (the mean over the seeds, with the lowest and highest seed).
++    """
++    import wellqc
++
++    if task not in wellqc.TASKS:
++        raise ValueError(f"task must be 'facies' or 'sonic', not {task!r}.")
++    if dataset not in wellqc.DATASETS:
++        raise ValueError(f"dataset must be 'force2020' or 'synthetic', not {dataset!r}.")
++    _check("seeds", seeds, 1, 10)
++    _check("n_estimators", n_estimators, 10, 1000)
++    _check("synthetic_wells", synthetic_wells, 3, 12)
++    table = await asyncio.to_thread(wellqc.tables, task, dataset, synthetic_wells)
++    yield ("start", wellqc.total_steps(table, task, seeds, random_split), table["WELL"].nunique(), "", "", float(len(table)), 0.0, 0.0, 0.0)
++    async for score in _from_thread(wellqc.blind_well(table, task, seeds, n_estimators, random_split)):
++        yield score.row()
