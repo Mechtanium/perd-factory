@@ -102,15 +102,15 @@
       "area": 8,
       "title": "Scenario evaluation and economic optimization",
       "status": "ready",
-      "repo": "MatinShahin/petrokit",
-      "commit": "98a9deb4df2800c669b14985eb7b21e6c5b349f8",
+      "repo": "meilantiago/vaca-muerta-dca",
+      "commit": "ce445a2df25a858497d5cd7569084cc36576a1fd",
       "licence": "MIT",
       "licence_file": "LICENSE",
-      "fork": "perd-well-economics",
-      "name": "Well Economics",
-      "task": "Compute the cash flow, NPV, breakeven price and tornado sensitivity of a well from its decline parameters.",
-      "data": "Synthetic data from the code of the repository.",
-      "notes": "Use the economics and decline modules only. The repository has 234 tests against published values."
+      "fork": "perd-analog-type-curve-economics",
+      "name": "Analog Type Curve Economics",
+      "task": "Build type curves for analog groups of unconventional wells and turn each into well economics (NPV, payout, economic limit), so scenarios for proposed wells can be compared by area.",
+      "data": "Monthly production of Vaca Muerta shale wells from the Argentine Secretaria de Energia (SESCO, Capitulo IV), processed into data/processed/vaca_muerta_prod.parquet, which is in the repository (about 6 MB).",
+      "notes": "Reproduce the README's numbers with python -m src.pipeline: 1,590 wells; median EUR 828 kbbl; median NPV10 14.5 MUSD; modified Arps 12-month hindcast median absolute error 26% (910 wells). The 30 tests must pass. Merge area names that are variants of one area (for example LOMA CAMPANA and LOMA CAMPANA-LLL) before grouping. Add analog type curves by area and by operator, and economics per analog curve. Report how well each predicts a well's first 24 producing months against one field-wide curve, leave-one-well-out and on a temporal split (train on older start years, predict newer), with median absolute error, median bias and share within 20%. Use the processed file in the repository; do not download. Accept an uploaded production table with the same columns."
     },
     {
       "area": 9,
