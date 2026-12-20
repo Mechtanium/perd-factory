@@ -44,6 +44,12 @@ Workflows stay private until a person makes them public. Read the report in the 
 
 To repeat a failed area, run the workflow `publish` by hand with the area number. To rework it from the start, delete its `claude/` branch and its ledger entry.
 
+## Changes to main
+
+The code on `main` handles the keys, so the branch is locked. The ruleset "main is locked" refuses all updates, merges by the owner included, because the cloud sessions act under the owner's account. To change `main`, open a pull request, set the ruleset to "Disabled" under Settings, Rules, Rulesets, merge, and set it back to "Active".
+
+Decisions about the `review` areas are such changes. Set the `status` in `queue.json` to `ready`, write limits such as files to leave out into `notes`, and run `python3 scripts/queue_table.py`. Sessions read the notes with the queue item.
+
 ## Tests
 
 ```bash
