@@ -1,0 +1,1903 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..7ccc7f1456bd71751e716039ec0f2524e4efeff1
+--- /dev/null
++++ b/CHANGELOG.md
+@@ -0,0 +1,10 @@
++# Changelog
++
++## 0.1.0
++
++- First version as a PERD workflow, ported from PINN-Darcy-Flow by the GitHub user Mahdiizadi1998.
++- The network, the three test cases, the loss weighting and the training loop follow the original, and the port reproduces its losses exactly for the same seed.
++- Fresh collocation points are drawn at every epoch by default, instead of every 500 epochs. An option restores the original schedule.
++- A smooth permeability option makes the layered and log-normal fields differentiable, so the residual includes the gradient of the permeability. It is the default, and the original reading remains an option.
++- The reference solution comes from a 398 by 398 finite-difference grid instead of 98 by 98, and a coarse finite-difference grid serves as the benchmark.
++- The finite-difference solver uses a sparse matrix, and the random field draws from its own generator, so the seed of the network now takes effect in the log-normal case.
+diff --git a/README.md b/README.md
+index b61fcc3e6a46dbefb162e8312714b53da18a2dd5..5be2490c1ee72c610d33bae9093eec99504e81a2 100644
+--- a/README.md
++++ b/README.md
+@@ -1,259 +1,82 @@
+-# Physics-Informed Neural Network for Darcy Flow in Porous Media
++# PINN Darcy Flow
+ 
+-A from-scratch PyTorch implementation of a Physics-Informed Neural Network (PINN) for solving the steady-state Darcy flow equation — the fundamental PDE governing pressure distribution in subsurface reservoir systems.
++A physics-informed neural network (PINN) for the steady pressure in a square of porous rock, with three test cases and a finite-difference benchmark. The workflow is a port of [PINN-Darcy-Flow](https://github.com/Mahdiizadi1998/PINN-Darcy-Flow) by the GitHub user Mahdiizadi1998, under the MIT licence. The README of the original is kept in `docs/UPSTREAM_README.md`.
+ 
+-This project demonstrates how neural networks can solve PDEs without any labeled simulation data by embedding the governing physics directly into the loss function.
++## The problem
+ 
+----
++The pressure $p(x, y)$ on the unit square satisfies the steady Darcy equation with zero pressure on the edges.
+ 
+-## Problem Formulation
+-
+-### Governing PDE
+-
+-Darcy's law combined with mass conservation gives the **steady-state pressure equation** in a heterogeneous porous medium:
+-
+-$$-\nabla \cdot \bigl(K(\mathbf{x})\,\nabla p(\mathbf{x})\bigr) = f(\mathbf{x}), \qquad \mathbf{x} \in \Omega = [0, 1]^2$$
+-
+-with Dirichlet boundary conditions:
+-
+-$$p(\mathbf{x}) = 0, \qquad \mathbf{x} \in \partial\Omega$$
++$$-\nabla \cdot \left(K(x, y)\,\nabla p(x, y)\right) = f(x, y), \qquad p = 0 \text{ on the boundary}$$
+ 
+ where:
+-- $p(\mathbf{x})$ is the **pressure field** (the unknown we solve for)
+-- $K(\mathbf{x})$ is the **permeability field** (given, heterogeneous)
+-- $f(\mathbf{x})$ is a **source/sink term** (e.g., injection/production wells)
+-
+-Expanding the divergence operator:
+-
+-$$-\left[\frac{\partial K}{\partial x}\frac{\partial p}{\partial x} + K\frac{\partial^2 p}{\partial x^2} + \frac{\partial K}{\partial y}\frac{\partial p}{\partial y} + K\frac{\partial^2 p}{\partial y^2}\right] = f(x, y)$$
+-
+-This is the equation the PINN learns to satisfy at every collocation point in the domain.
+-
+-### Why This PDE Matters
+-
+-The Darcy flow equation is the backbone of reservoir simulation. Every commercial simulator (Eclipse, CMG, MRST) solves some variant of this equation millions of times. A fast and accurate surrogate for this PDE has direct applications in:
+-
+-- **Well placement optimization** — evaluating thousands of candidate configurations
+-- **History matching** — calibrating reservoir models to match observed data
+-- **Uncertainty quantification** — propagating geological uncertainty through the model
+-
+----
+-
+-## Method
+-
+-### PINN Architecture
+-
+-The network takes spatial coordinates $(x, y)$ as input and predicts pressure $p(x, y)$:
+-
+-```
+-Input: (x, y) ∈ [0, 1]²
+-   │
+-   ▼
+-┌──────────────────────────────────┐
+-│  Fourier Feature Embedding       │
+-│  γ(x,y) = [sin(2πBx), cos(2πBx)]│  ← helps learn high-frequency details
+-│  B ~ N(0, σ²)                    │
+-└──────────────┬───────────────────┘
+-               │ dim: 2 → 2 × n_frequencies
+-               ▼
+-┌──────────────────────────────────┐
+-│  Fully Connected Block            │
+-│  Linear(d_in, 128) → Tanh        │
+-│  ── Residual Block ×4 ──         │
+-│  │ Linear(128, 128) → Tanh  │    │
+-│  │ Linear(128, 128) → Tanh  │    │
+-│  │ + skip connection         │    │
+-│  Linear(128, 1)                   │
+-└──────────────┬───────────────────┘
+-               │
+-               ▼
+-         Output: p̂(x, y)
+-```
+-
+-Key architectural choices:
+-- **Fourier feature embedding**: raw $(x, y)$ inputs cause spectral bias — the network learns low frequencies first and struggles with fine spatial details. Random Fourier features ([Tancik et al., 2020](https://arxiv.org/abs/2006.10739)) mitigate this.
+-- **Tanh activation**: smooth and infinitely differentiable, which matters because we compute second-order derivatives through the network via automatic differentiation.
+-- **Residual connections**: stabilize training in deeper networks and improve gradient flow.
+-
+-### Loss Function
+-
+-The total loss has three components — no labeled data required:
+-
+-$$\mathcal{L}_{\text{total}} = \lambda_{\text{pde}} \cdot \mathcal{L}_{\text{pde}} + \lambda_{\text{bc}} \cdot \mathcal{L}_{\text{bc}} + \lambda_{\text{data}} \cdot \mathcal{L}_{\text{data}}$$
+-
+-**PDE residual loss** (enforced at $N_r$ collocation points sampled in the interior):
+-
+-$$\mathcal{L}_{\text{pde}} = \frac{1}{N_r}\sum_{i=1}^{N_r}\left|\nabla\cdot\bigl(K(\mathbf{x}_i)\nabla\hat{p}(\mathbf{x}_i)\bigr) + f(\mathbf{x}_i)\right|^2$$
+-
+-The gradients $\nabla\hat{p}$ and $\nabla^2\hat{p}$ are computed exactly via PyTorch's automatic differentiation — no finite differences, no discretization error.
+-
+-**Boundary condition loss** (enforced at $N_b$ points on $\partial\Omega$):
+ 
+-$$\mathcal{L}_{\text{bc}} = \frac{1}{N_b}\sum_{j=1}^{N_b}\left|\hat{p}(\mathbf{x}_j)\right|^2$$
++- $K$ is the permeability field,
++- $f$ is the source term, positive at an injector and negative at a producer,
++- $p$ is the pressure.
+ 
+-**Sparse data loss** (optional — for the inverse/data-assimilation scenario):
++The three test cases come from the original.
+ 
+-$$\mathcal{L}_{\text{data}} = \frac{1}{N_d}\sum_{k=1}^{N_d}\left|\hat{p}(\mathbf{x}_k) - p_{\text{obs}}(\mathbf{x}_k)\right|^2$$
++| Case | Permeability | Source | Reference |
++| --- | --- | --- | --- |
++| Homogeneous | $K = 1$ | $2\pi^2 \sin(\pi x)\sin(\pi y)$ | Exact solution $\sin(\pi x)\sin(\pi y)$ |
++| Layered | $K = 5$ in the channel $0.3 \le y \le 0.7$, otherwise $K = 1$ | Gaussian source at the centre | Finite differences |
++| Log-normal | $K = \exp(0.5\,G)$ with $G$ a Gaussian random field on a 64 by 64 grid | Injector at (0.2, 0.2), producer at (0.8, 0.8) | Finite differences |
+ 
+-### Training Strategy
++## The method
+ 
+-- **Optimizer**: Adam (lr=1e-3) with cosine annealing to 1e-6
+-- **Collocation resampling**: fresh random interior points every 500 epochs to avoid overfitting to a fixed point set
+-- **Loss balancing**: adaptive weighting using the gradient normalization scheme from [Wang et al., 2021](https://arxiv.org/abs/2001.04536)
+-- **Convergence**: early stopping based on PDE residual plateau
++The network maps the coordinates through 64 random Fourier features into four residual blocks of width 128, and it predicts the pressure. Its loss is the mean squared residual of the equation at random collocation points, computed by automatic differentiation, plus the mean squared pressure on the boundary. The weights of the two terms adapt during training by gradient normalisation. Adam with a cosine learning-rate schedule trains the network. No simulated pressure enters the training.
+ 
+----
++The reference for the layered and log-normal cases is a five-point finite-difference solution with harmonic averages of the permeability. The benchmark is the same solver on a coarse grid, by default 16 by 16 interior nodes, interpolated to the evaluation grid.
+ 
+-## Project Structure
++## Operations
+ 
+-```
+-pinn-darcy-flow/
+-├── README.md
+-├── requirements.txt
+-├── .gitignore
+-├── LICENSE
+-├── configs/
+-│   └── default.yaml              # All hyperparameters in one place
+-├── src/
+-│   ├── __init__.py
+-│   ├── model.py                  # PINN architecture + Fourier features
+-│   ├── physics.py                # Darcy PDE residual via autograd
+-│   ├── data.py                   # Reference solution (finite difference)
+-│   ├── train.py                  # Training loop with adaptive weighting
+-│   ├── evaluate.py               # Metrics, visualization, comparison
+-│   └── utils.py                  # Reproducibility, logging, device setup
+-├── notebooks/
+-│   └── walkthrough.ipynb         # End-to-end demo with commentary
+-├── tests/
+-│   └── test_physics.py           # Verify PDE residual on known solutions
+-├── figures/                      # Generated during training/evaluation
+-│   ├── prediction_vs_reference.png
+-│   ├── pointwise_error.png
+-│   ├── loss_history.png
+-│   └── permeability_field.png
+-└── main.py                       # Single entry point: train + evaluate
+-```
++- `solve` trains the network on one case and streams the losses. It then returns the scores of the network, the benchmark and a zero-pressure guess against the reference, the pressure along the lines $x = 0.5$ and $y = 0.5$, and maps of the permeability, the reference, the prediction and the error. The default run takes about 6 minutes on 2 cores.
++- `reference` returns the finite-difference solution of a case as CSV text with the columns x, y, K, f and p.
+ 
+----
+-
+-## Test Cases
+-
+-The implementation includes three test cases of increasing complexity:
+-
+-| Case | Permeability $K(x,y)$ | Source $f(x,y)$ | Challenge |
+-|------|----------------------|-----------------|-----------|
+-| **Homogeneous** | $K = 1$ (constant) | $2\pi^2\sin(\pi x)\sin(\pi y)$ | Smooth, has analytical solution |
+-| **Layered** | $K(x,y) = 1 + 4\cdot\mathbb{1}_{[0.3, 0.7]}(y)$ | Point source | Discontinuous permeability |
+-| **Log-normal** | $K = \exp(G)$, $G \sim \text{GRF}$ | Multi-well pattern | Realistic heterogeneous field |
+-
+-Case 1 has a known analytical solution $p(x,y) = \sin(\pi x)\sin(\pi y)$, which allows exact error quantification.
+-
+----
++All data are synthetic and come from the code, so a first run needs no upload.
+ 
+ ## Results
+ 
+-### Case 1: Homogeneous — Validation Against Analytical Solution
+-
+-| Metric | Value |
+-|--------|-------|
+-| Relative L² error | < 0.5% |
+-| Max pointwise error | < 1.5% |
+-| PDE residual (mean) | O(10⁻⁵) |
+-| Training time | ~3 min (GPU) |
+-
+-### Case 3: Log-Normal Permeability — Realistic Scenario
+-
+-| Metric | Value |
+-|--------|-------|
+-| Relative L² error vs FD reference | < 3% |
+-| Training time | ~8 min (GPU) |
+-
+-Figures are generated automatically by `main.py` and saved to `figures/`.
+-
+----
+-
+-## Quick Start
+-
+-```bash
+-# Clone and install
+-git clone https://github.com/YOUR_USERNAME/pinn-darcy-flow.git
+-cd pinn-darcy-flow
+-pip install -r requirements.txt
+-
+-# Run full pipeline (train + evaluate + generate figures)
+-python main.py
+-
+-# Run a specific test case
+-python main.py --case homogeneous
+-python main.py --case layered
+-python main.py --case lognormal
+-
+-# Run with custom config
+-python main.py --config configs/default.yaml --epochs 20000
+-```
+-
+----
+-
+-## Key Implementation Details
+-
+-### Automatic Differentiation for PDE Residual
+-
+-The core advantage of PINNs is computing exact derivatives through the network. Here's how the Darcy residual works:
+-
+-```python
+-# p = network(x, y)  — predicted pressure
+-# K = permeability(x, y) — given field
+-
+-# First derivatives via autograd
+-dp_dx = torch.autograd.grad(p, x, grad_outputs=torch.ones_like(p), create_graph=True)[0]
+-dp_dy = torch.autograd.grad(p, y, grad_outputs=torch.ones_like(p), create_graph=True)[0]
+-
+-# Flux: q = K * grad(p)
+-qx = K * dp_dx
+-qy = K * dp_dy
+-
+-# Divergence: div(K * grad(p))
+-dqx_dx = torch.autograd.grad(qx, x, grad_outputs=torch.ones_like(qx), create_graph=True)[0]
+-dqy_dy = torch.autograd.grad(qy, y, grad_outputs=torch.ones_like(qy), create_graph=True)[0]
+-
+-# PDE residual: should be zero everywhere
+-residual = -(dqx_dx + dqy_dy) - f
+-```
++The scores are relative $L^2$ errors on a 100 by 100 grid of nodes. The reference is the exact solution for the homogeneous case and a 398 by 398 finite-difference solution for the other two.
+ 
+-### Fourier Feature Embedding
++**Reproduction of the original.** The original publishes figures from 15,000 epochs with 4,000 collocation points. A run of its procedure with 3,000 epochs, the most that fitted the time limit of the port, gave these errors against the original 98 by 98 reference.
+ 
+-To overcome spectral bias, input coordinates are mapped through random Fourier features before entering the network:
++| Case | Published | Reproduced (3,000 epochs) |
++| --- | --- | --- |
++| Homogeneous | $2.7 \times 10^{-5}$ | $2.0 \times 10^{-3}$ |
++| Layered | 0.421 | 0.409 |
++| Log-normal | 0.921 | 0.895 |
+ 
+-```python
+-# B is a fixed random matrix sampled once at initialization
+-# σ controls the frequency range (hyperparameter)
+-gamma = torch.cat([torch.sin(2 * π * x @ B), torch.cos(2 * π * x @ B)], dim=-1)
+-```
++The results table of the original README states errors below 3 % for the log-normal case, but its figures and its section on limitations give 92 %, and the reproduction agrees with the figures.
+ 
+----
++**Two causes of the large errors.** The original reads the permeability with a zero derivative, as a step in the layered case and as the nearest grid value in the log-normal case. The residual then lacks the term $\nabla K \cdot \nabla p$ and the network solves a different equation. The original also draws fresh collocation points only every 500 epochs, and a network with 2,000 points overfits them. The PDE loss then falls below 1 on the points in use and rises to several hundred on fresh ones. The workflow therefore draws fresh points at every epoch and offers a smooth permeability, a logistic ramp of width 0.01 for the channel and a bilinear interpolation of $\log K$ for the random field. Both changes are options, and the original behaviour remains available.
+ 
+-## Limitations and Future Work
++**The workflow defaults** (smooth permeability, fresh points at every epoch, 2,000 points, 2,000 epochs) over the seeds 42, 43 and 44.
+ 
+-The homogeneous case achieves excellent accuracy (Rel. L² < 0.01%),
+-but performance degrades on harder cases with discontinuous permeability
+-(layered: 42%) and sharp well sources (log-normal: 92%). These are
+-well-documented PINN challenges:
++| Case | PINN | Finite differences 16 by 16 | Finite differences 32 by 32 |
++| --- | --- | --- | --- |
++| Homogeneous | $2.1$ to $2.8 \times 10^{-4}$ | $3.4 \times 10^{-3}$ | $8.9 \times 10^{-4}$ |
++| Layered | $2.6$ to $4.0 \times 10^{-3}$ | $1.0 \times 10^{-2}$ | $3.3 \times 10^{-3}$ |
++| Log-normal | $6.6$ to $9.2 \times 10^{-4}$ | $4.9 \times 10^{-2}$ | $1.3 \times 10^{-2}$ |
+ 
+-- **Spectral bias** makes it hard to resolve sharp interfaces
+-- **Point sources** create near-singular behavior that smooth networks cannot represent
+-- **Loss landscape** becomes increasingly ill-conditioned with heterogeneous coefficients
++With the original permeability and fresh points at every epoch, the errors stay at 0.43 for the layered case and 0.92 for the log-normal case. The smooth permeability is the change that matters there.
+ 
+-These limitations motivate data-driven neural operators (FNO, DeepONet)
+-that bypass the PDE residual entirely and learn the solution operator
+-from simulation data.
++**Cost.** A training of the network took about 540 s on one CPU core. The 16 by 16 and 32 by 32 finite-difference solves took a few milliseconds, and the 398 by 398 reference about one second. The network beats the coarse grids in accuracy but not a fine grid. The 398 by 398 grid is more accurate and about 500 times faster. The workflow demonstrates the PINN method and its pitfalls. It is not a faster solver for these problems.
+ 
+-## References
++## Limitations
+ 
+-1. Raissi, M., Perdikaris, P., & Karniadakis, G.E. (2019). *Physics-informed neural networks: A deep learning framework for solving forward and inverse problems involving nonlinear partial differential equations.* Journal of Computational Physics, 378, 686-707.
++- The smooth permeability changes the layered problem slightly, since its interfaces become ramps of width 0.01. The reference and the benchmark use the same smoothed field, so the comparison stays fair.
++- The reference of 398 by 398 nodes has its own error. The 98 by 98 grid differs from it by $1.6 \times 10^{-3}$ on the smooth log-normal field, and the second-order convergence of the solver puts the error of the reference near $10^{-4}$.
++- Training is noisy. Short runs, few collocation points or rare resampling can give errors near 1 even for the homogeneous case.
++- The network solves one fixed field per training. A new permeability field needs a new training.
+ 
+-2. Li, Z., Kovachki, N., et al. (2021). *Fourier Neural Operator for Parametric Partial Differential Equations.* ICLR 2021.
++## Credits, licence and data
+ 
+-3. Tancik, M., et al. (2020). *Fourier Features Let Networks Learn High Frequency Functions in Low Dimensional Domains.* NeurIPS 2020.
++The method, the test cases and the original code are by the GitHub user Mahdiizadi1998, published at https://github.com/Mahdiizadi1998/PINN-Darcy-Flow under the MIT licence. The licence file of the original is kept unchanged. The workflow contains no external data. All permeability fields, sources and reference solutions are synthetic and come from the code of the repository.
+ 
+-4. Wang, S., Teng, Y., & Perdikaris, P. (2021). *Understanding and Mitigating Gradient Flow Pathologies in Physics-Informed Neural Networks.* SIAM Journal on Scientific Computing.
++## Files
+ 
++- `darcy_pinn.py` holds the method, importable without PERD.
++- `workflow.py` holds the operations, and `page.py` the page.
++- `src/`, `main.py` and `configs/` are the original code, unchanged.
++- `tests/` holds the tests of the method and the operations, and PERD's checks.
+diff --git a/darcy_pinn.py b/darcy_pinn.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..d5b896898a47cdd8e3cb45704cd2c15a4ddaa05c
+--- /dev/null
++++ b/darcy_pinn.py
+@@ -0,0 +1,546 @@
++r"""Physics-informed neural network for steady Darcy flow, importable without PERD.
++
++The module ports the method of the PINN-Darcy-Flow repository of the GitHub user Mahdiizadi1998
++(https://github.com/Mahdiizadi1998/PINN-Darcy-Flow, MIT licence). The network
++predicts the pressure :math:`p(x, y)` on the unit square from the equation
++
++.. math::
++
++    -\nabla \cdot \left(K(x, y)\,\nabla p(x, y)\right) = f(x, y), \qquad p = 0 \text{ on the boundary}
++
++where:
++
++- :math:`K` is the permeability field,
++- :math:`f` is the source term, positive at injectors and negative at producers,
++- :math:`p` is the pressure.
++
++The network learns from the residual of the equation at random collocation
++points and from the boundary condition, without any simulated pressure. A
++finite-difference solver with harmonic averages of the permeability gives the
++reference solution and the benchmark.
++"""
++
++from __future__ import annotations
++
++import math
++import time
++from dataclasses import asdict, dataclass
++from typing import Callable, Iterator
++
++import numpy as np
++import torch
++import torch.nn as nn
++
++CASES = ("homogeneous", "layered", "lognormal")
++PERMEABILITY_MODES = ("original", "smooth")
++EVAL_GRID = 100
++
++
++# --------------------------------------------------------------------- network
++class FourierFeatureEmbedding(nn.Module):
++    """Random Fourier features of the coordinates, fixed after initialisation."""
++
++    def __init__(self, in_dim: int = 2, n_frequencies: int = 64, sigma: float = 2.0):
++        super().__init__()
++        self.n_frequencies = n_frequencies
++        self.register_buffer("B", torch.randn(in_dim, n_frequencies) * sigma)
++
++    @property
++    def out_dim(self) -> int:
++        return 2 * self.n_frequencies
++
++    def forward(self, coords: torch.Tensor) -> torch.Tensor:
++        projection = 2.0 * math.pi * coords @ self.B
++        return torch.cat([torch.sin(projection), torch.cos(projection)], dim=-1)
++
++
++class ResidualBlock(nn.Module):
++    """Two Tanh layers with a skip connection."""
++
++    def __init__(self, width: int):
++        super().__init__()
++        self.block = nn.Sequential(nn.Tanh(), nn.Linear(width, width), nn.Tanh(), nn.Linear(width, width))
++
++    def forward(self, x: torch.Tensor) -> torch.Tensor:
++        return x + self.block(x)
++
++
++class DarcyPINN(nn.Module):
++    """The network of the original, from the coordinates to the pressure."""
++
++    def __init__(
++        self,
++        n_frequencies: int = 64,
++        sigma: float = 2.0,
++        hidden_width: int = 128,
++        n_residual_blocks: int = 4,
++        use_fourier_features: bool = True,
++    ):
++        super().__init__()
++        self.use_fourier_features = use_fourier_features
++        if use_fourier_features:
++            self.embedding = FourierFeatureEmbedding(2, n_frequencies, sigma)
++            input_dim = self.embedding.out_dim
++        else:
++            self.embedding = None
++            input_dim = 2
++        self.input_layer = nn.Linear(input_dim, hidden_width)
++        self.residual_blocks = nn.Sequential(*[ResidualBlock(hidden_width) for _ in range(n_residual_blocks)])
++        self.output_layer = nn.Sequential(
++            nn.Tanh(), nn.Linear(hidden_width, hidden_width // 2), nn.Tanh(), nn.Linear(hidden_width // 2, 1)
++        )
++        for m in self.modules():
++            if isinstance(m, nn.Linear):
++                nn.init.xavier_normal_(m.weight)
++                if m.bias is not None:
++                    nn.init.zeros_(m.bias)
++
++    def forward(self, x: torch.Tensor, y: torch.Tensor) -> torch.Tensor:
++        h = torch.cat([x, y], dim=-1)
++        if self.use_fourier_features:
++            h = self.embedding(h)
++        return self.output_layer(self.residual_blocks(self.input_layer(h)))
++
++    def count_parameters(self) -> int:
++        return sum(p.numel() for p in self.parameters() if p.requires_grad)
++
++
++class HardBCDarcyPINN(DarcyPINN):
++    """The network times :math:`x(1-x)y(1-y)`, which is zero on the boundary."""
++
++    def forward(self, x: torch.Tensor, y: torch.Tensor) -> torch.Tensor:
++        return x * (1.0 - x) * y * (1.0 - y) * super().forward(x, y)
++
++
++# ----------------------------------------------------------------------- cases
++class HomogeneousCase:
++    """:math:`K = 1` and :math:`f = 2\\pi^2 \\sin(\\pi x)\\sin(\\pi y)`, with the exact solution :math:`\\sin(\\pi x)\\sin(\\pi y)`."""
++
++    name = "homogeneous"
++
++    def permeability(self, x: torch.Tensor, y: torch.Tensor) -> torch.Tensor:
++        return torch.ones_like(x)
++
++    def source(self, x: torch.Tensor, y: torch.Tensor) -> torch.Tensor:
++        return 2.0 * (torch.pi**2) * torch.sin(torch.pi * x) * torch.sin(torch.pi * y)
++
++    def exact_solution(self, x: torch.Tensor, y: torch.Tensor) -> torch.Tensor:
++        return torch.sin(torch.pi * x) * torch.sin(torch.pi * y)
++
++    def has_exact_solution(self) -> bool:
++        return True
++
++
++class LayeredCase:
++    """A channel with :math:`K = 5` for :math:`0.3 \\le y \\le 0.7` in rock with :math:`K = 1`, and a Gaussian source at the centre.
++
++    The ``"original"`` mode uses the sharp step of the original. Its derivative
++    is zero, so the residual of the network carries no flux condition at the
++    two interfaces. The ``"smooth"`` mode replaces the step with a logistic
++    ramp of width ``interface_width``, which autograd can differentiate.
++    """
++
++    name = "layered"
++
++    def __init__(self, mode: str = "original", interface_width: float = 0.01):
++        self.mode = mode
++        self.interface_width = interface_width
++
++    def permeability(self, x: torch.Tensor, y: torch.Tensor) -> torch.Tensor:
++        if self.mode == "smooth":
++            w = self.interface_width
++            channel = torch.sigmoid((y - 0.3) / w) * torch.sigmoid((0.7 - y) / w)
++        else:
++            channel = ((y >= 0.3) & (y <= 0.7)).float()
++        return torch.ones_like(x) + 4.0 * channel
++
++    def source(self, x: torch.Tensor, y: torch.Tensor) -> torch.Tensor:
++        return 10.0 * torch.exp(-50.0 * ((x - 0.5) ** 2 + (y - 0.5) ** 2))
++
++    def has_exact_solution(self) -> bool:
++        return False
++
++
++class LogNormalCase:
++    """A log-normal random permeability on a 64 by 64 grid, with an injector at (0.2, 0.2) and a producer at (0.8, 0.8).
++
++    The ``"original"`` mode reads the nearest grid value, a piecewise constant
++    field whose derivative is zero, as the original does. The ``"smooth"`` mode
++    interpolates :math:`\\log K` bilinearly, so the residual sees the gradient
++    of the permeability.
++    """
++
++    name = "lognormal"
++
++    def __init__(self, grid_size: int = 64, length_scale: float = 0.15, field_seed: int = 42, mode: str = "original"):
++        self.grid_size = grid_size
++        self.mode = mode
++        self.K_field = self._generate_grf(grid_size, length_scale, field_seed)
++        self.log_K = torch.log(self.K_field)
++
++    @staticmethod
++    def _generate_grf(n: int, length_scale: float, seed: int) -> torch.Tensor:
++        """The spectral Gaussian random field of the original, drawn from its own generator."""
++        generator = torch.Generator().manual_seed(seed)
++        k = torch.fft.fftfreq(n, d=1.0 / n)
++        KX, KY = torch.meshgrid(k, k, indexing="ij")
++        S = torch.exp(-2.0 * (torch.pi * length_scale) ** 2 * (KX**2 + KY**2))
++        noise = torch.randn(n, n, generator=generator) + 1j * torch.randn(n, n, generator=generator)
++        field = torch.fft.ifft2(torch.sqrt(S) * noise).real
++        field = (field - field.mean()) / (field.std() + 1e-8)
++        return torch.exp(0.5 * field)
++
++    def permeability(self, x: torch.Tensor, y: torch.Tensor) -> torch.Tensor:
++        n = self.grid_size
++        if self.mode == "smooth":
++            gx = (x * (n - 1)).clamp(0, n - 1)
++            gy = (y * (n - 1)).clamp(0, n - 1)
++            i0 = gx.detach().floor().long().clamp(0, n - 2)
++            j0 = gy.detach().floor().long().clamp(0, n - 2)
++            tx, ty = gx - i0, gy - j0
++            L = self.log_K.to(x.device)
++            i0, j0 = i0.squeeze(-1), j0.squeeze(-1)
++            v00 = L[i0, j0].unsqueeze(-1)
++            v10 = L[i0 + 1, j0].unsqueeze(-1)
++            v01 = L[i0, j0 + 1].unsqueeze(-1)
++            v11 = L[i0 + 1, j0 + 1].unsqueeze(-1)
++            log_k = (1 - tx) * (1 - ty) * v00 + tx * (1 - ty) * v10 + (1 - tx) * ty * v01 + tx * ty * v11
++            return torch.exp(log_k)
++        ix = (x * (n - 1)).long().clamp(0, n - 1).squeeze(-1).cpu()
++        iy = (y * (n - 1)).long().clamp(0, n - 1).squeeze(-1).cpu()
++        return self.K_field[ix, iy].unsqueeze(-1).to(x.device)
++
++    def source(self, x: torch.Tensor, y: torch.Tensor) -> torch.Tensor:
++        r_inj = (x - 0.2) ** 2 + (y - 0.2) ** 2
++        r_prod = (x - 0.8) ** 2 + (y - 0.8) ** 2
++        well_radius = 0.01
++        return 50.0 * torch.exp(-r_inj / (2.0 * well_radius)) - 50.0 * torch.exp(-r_prod / (2.0 * well_radius))
++
++    def has_exact_solution(self) -> bool:
++        return False
++
++
++def make_case(name: str, mode: str = "original", field_seed: int = 42, length_scale: float = 0.15):
++    """The test case ``name`` in the permeability ``mode``."""
++    if name not in CASES:
++        raise ValueError(f"case must be one of {', '.join(CASES)}, not {name!r}.")
++    if mode not in PERMEABILITY_MODES:
++        raise ValueError(f"permeability must be 'original' or 'smooth', not {mode!r}.")
++    if name == "homogeneous":
++        return HomogeneousCase()
++    if name == "layered":
++        return LayeredCase(mode)
++    return LogNormalCase(length_scale=length_scale, field_seed=field_seed, mode=mode)
++
++
++# --------------------------------------------------------------------- physics
++def darcy_residual(model: nn.Module, x: torch.Tensor, y: torch.Tensor, case) -> torch.Tensor:
++    """The residual :math:`-\\nabla\\cdot(K\\nabla p) - f` at the points, by automatic differentiation."""
++    p = model(x, y)
++    K = case.permeability(x, y)
++    f = case.source(x, y)
++    ones = torch.ones_like(p)
++    dp_dx = torch.autograd.grad(p, x, ones, create_graph=True, retain_graph=True)[0]
++    dp_dy = torch.autograd.grad(p, y, ones, create_graph=True, retain_graph=True)[0]
++    qx, qy = K * dp_dx, K * dp_dy
++    dqx = torch.autograd.grad(qx, x, torch.ones_like(qx), create_graph=True, retain_graph=True)[0]
++    dqy = torch.autograd.grad(qy, y, torch.ones_like(qy), create_graph=True, retain_graph=True)[0]
++    return -(dqx + dqy) - f
++
++
++def boundary_points(n_per_edge: int) -> tuple[torch.Tensor, torch.Tensor]:
++    t = torch.linspace(0, 1, n_per_edge).unsqueeze(1)
++    zeros, ones = torch.zeros(n_per_edge, 1), torch.ones(n_per_edge, 1)
++    return torch.cat([t, t, zeros, ones]), torch.cat([zeros, ones, t, t])
++
++
++# -------------------------------------------------------------------- settings
++@dataclass
++class Settings:
++    """The hyperparameters, with the defaults of ``configs/default.yaml`` of the original."""
++
++    epochs: int = 15000
++    learning_rate: float = 1e-3
++    min_learning_rate: float = 1e-6
++    n_interior: int = 4000
++    n_boundary_per_edge: int = 200
++    resample_every: int = 500
++    lambda_pde: float = 1.0
++    lambda_bc: float = 10.0
++    adaptive_weights: bool = True
++    adaptive_alpha: float = 0.9
++    n_frequencies: int = 64
++    sigma: float = 2.0
++    hidden_width: int = 128
++    n_residual_blocks: int = 4
++    use_fourier_features: bool = True
++    hard_bc: bool = False
++    log_every: int = 500
++
++    def check(self) -> None:
++        limits = {
++            "epochs": (1, 100000),
++            "learning_rate": (1e-6, 0.1),
++            "n_interior": (16, 50000),
++            "n_boundary_per_edge": (2, 5000),
++            "resample_every": (1, 100000),
++            "n_frequencies": (1, 1024),
++            "sigma": (0.01, 100.0),
++            "hidden_width": (2, 1024),
++            "n_residual_blocks": (0, 32),
++            "log_every": (1, 100000),
++        }
++        for name, (low, high) in limits.items():
++            value = getattr(self, name)
++            if not (math.isfinite(value) and low <= value <= high):
++                raise ValueError(f"{name} must lie between {low} and {high}, not {value}.")
++        if not 0 < self.min_learning_rate <= self.learning_rate:
++            raise ValueError("min_learning_rate must be positive and at most learning_rate.")
++
++
++@dataclass
++class Progress:
++    epoch: int
++    loss: float
++    loss_pde: float
++    loss_bc: float
++    rel_l2: float  # on the collocation points, -1 without an exact solution
++    learning_rate: float
++    seconds: float
++
++
++# --------------------------------------------------------------------- trainer
++class Trainer:
++    """The training loop of the original, split into steps so it can pause and resume.
++
++    The order of the random draws matches the original. With the same seed and
++    settings, the losses agree with ``src/train.py`` of the original.
++    """
++
++    def __init__(self, case, settings: Settings, seed: int = 42):
++        settings.check()
++        self.case = case
++        self.settings = s = settings
++        torch.manual_seed(seed)
++        np.random.seed(seed)
++        cls = HardBCDarcyPINN if s.hard_bc else DarcyPINN
++        self.model = cls(s.n_frequencies, s.sigma, s.hidden_width, s.n_residual_blocks, s.use_fourier_features)
++        self.optimizer = torch.optim.Adam(self.model.parameters(), lr=s.learning_rate)
++        self.scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(
++            self.optimizer, T_max=s.epochs, eta_min=s.min_learning_rate
++        )
++        self.x_bc, self.y_bc = boundary_points(s.n_boundary_per_edge)
++        self.lambda_pde, self.lambda_bc = s.lambda_pde, s.lambda_bc
++        self.epoch = 0
++        self.seconds = 0.0
++        self.x_int = self.y_int = None
++
++    def _adapt(self, loss_pde: torch.Tensor, loss_bc: torch.Tensor) -> None:
++        params = list(self.model.output_layer.parameters())
++
++        def norm(loss):
++            grads = torch.autograd.grad(loss, params, retain_graph=True, allow_unused=True)
++            grads = [g.abs().mean().item() for g in grads if g is not None]
++            return sum(grads) / max(len(grads), 1)
++
++        n_pde, n_bc = norm(loss_pde), norm(loss_bc)
++        mean = (n_pde + n_bc) / 2.0
++        a = self.settings.adaptive_alpha
++        self.lambda_pde = a * self.lambda_pde + (1 - a) * mean / (n_pde + 1e-8)
++        self.lambda_bc = a * self.lambda_bc + (1 - a) * mean / (n_bc + 1e-8)
++
++    def steps(self, until: int | None = None) -> Iterator[Progress]:
++        """Train to epoch ``until`` (the last epoch by default) and yield the logged epochs."""
++        s = self.settings
++        until = s.epochs if until is None else min(until, s.epochs)
++        self.model.train()
++        while self.epoch < until:
++            start = time.perf_counter()
++            self.epoch += 1
++            epoch = self.epoch
++            if epoch == 1 or epoch % s.resample_every == 0 or self.x_int is None:
++                self.x_int = torch.rand(s.n_interior, 1, requires_grad=True)
++                self.y_int = torch.rand(s.n_interior, 1, requires_grad=True)
++            residual = darcy_residual(self.model, self.x_int, self.y_int, self.case)
++            loss_pde = torch.mean(residual**2)
++            loss_bc = torch.mean(self.model(self.x_bc, self.y_bc) ** 2)
++            if s.adaptive_weights and epoch % 100 == 0 and epoch > 100:
++                self._adapt(loss_pde, loss_bc)
++            loss = self.lambda_pde * loss_pde + self.lambda_bc * loss_bc
++            self.optimizer.zero_grad()
++            loss.backward()
++            torch.nn.utils.clip_grad_norm_(self.model.parameters(), max_norm=1.0)
++            self.optimizer.step()
++            self.scheduler.step()
++            self.seconds += time.perf_counter() - start
++            if epoch % s.log_every == 0 or epoch == 1 or epoch == s.epochs:
++                rel = -1.0
++                if self.case.has_exact_solution():
++                    with torch.no_grad():
++                        xt, yt = self.x_int.detach(), self.y_int.detach()
++                        exact = self.case.exact_solution(xt, yt)
++                        rel = float(torch.norm(self.model(xt, yt) - exact) / torch.norm(exact))
++                yield Progress(
++                    epoch, loss.item(), loss_pde.item(), loss_bc.item(), rel,
++                    self.optimizer.param_groups[0]["lr"], self.seconds,
++                )
++
++    # Pausing between processes. The state holds tensors and plain numbers only,
++    # so it loads with ``torch.load(..., weights_only=True)``.
++    def state_dict(self) -> dict:
++        return {
++            "model": self.model.state_dict(),
++            "optimizer": self.optimizer.state_dict(),
++            "scheduler": self.scheduler.state_dict(),
++            "lambda": [self.lambda_pde, self.lambda_bc],
++            "epoch": self.epoch,
++            "seconds": self.seconds,
++            "x_int": None if self.x_int is None else self.x_int.detach(),
++            "y_int": None if self.y_int is None else self.y_int.detach(),
++            "rng": torch.get_rng_state(),
++        }
++
++    def load_state_dict(self, state: dict) -> None:
++        self.model.load_state_dict(state["model"])
++        self.optimizer.load_state_dict(state["optimizer"])
++        self.scheduler.load_state_dict(state["scheduler"])
++        self.lambda_pde, self.lambda_bc = state["lambda"]
++        self.epoch, self.seconds = state["epoch"], state["seconds"]
++        if state["x_int"] is not None:
++            self.x_int = state["x_int"].clone().requires_grad_(True)
++            self.y_int = state["y_int"].clone().requires_grad_(True)
++        torch.set_rng_state(state["rng"])
++
++
++# ---------------------------------------------------------- finite differences
++def solve_fd(case, n_interior: int) -> np.ndarray:
++    """The five-point finite-difference solution with harmonic averages, on ``n_interior + 2`` nodes per side.
++
++    The discretisation is that of ``solve_darcy_fd`` in the original, solved
++    with a sparse matrix instead of a dense one. The result includes the zero
++    boundary values, indexed ``[i, j]`` for ``x = i h`` and ``y = j h``.
++    """
++    import scipy.sparse as sp
++    from scipy.sparse.linalg import spsolve
++
++    n = int(n_interior)
++    if not 2 <= n <= 1000:
++        raise ValueError(f"The finite-difference grid needs between 2 and 1000 interior nodes per side, not {n}.")
++    h = 1.0 / (n + 1)
++    x1 = np.linspace(h, 1 - h, n)
++    X, Y = np.meshgrid(x1, x1, indexing="ij")
++    with torch.no_grad():
++        xt = torch.tensor(X.reshape(-1, 1), dtype=torch.float32)
++        yt = torch.tensor(Y.reshape(-1, 1), dtype=torch.float32)
++        K = case.permeability(xt, yt).numpy().reshape(n, n).astype(np.float64)
++        f = case.source(xt, yt).numpy().reshape(n, n).astype(np.float64)
++    Kp = np.pad(K, 1, mode="edge")
++
++    def harmonic(a, b):
++        return 2 * a * b / (a + b + 1e-12)
++
++    kxp = harmonic(K, Kp[2:, 1:-1])
++    kxm = harmonic(K, Kp[:-2, 1:-1])
++    kyp = harmonic(K, Kp[1:-1, 2:])
++    kym = harmonic(K, Kp[1:-1, :-2])
++    idx = np.arange(n * n).reshape(n, n)
++    rows = [idx.ravel()]
++    cols = [idx.ravel()]
++    vals = [((kxp + kxm + kyp + kym) / h**2).ravel()]
++    for coef, shift in ((kxm, (-1, 0)), (kxp, (1, 0)), (kym, (0, -1)), (kyp, (0, 1))):
++        di, dj = shift
++        i0, i1 = max(0, -di), n - max(0, di)
++        j0, j1 = max(0, -dj), n - max(0, dj)
++        rows.append(idx[i0:i1, j0:j1].ravel())
++        cols.append(idx[i0 + di : i1 + di, j0 + dj : j1 + dj].ravel())
++        vals.append((-coef[i0:i1, j0:j1] / h**2).ravel())
++    A = sp.csr_matrix((np.concatenate(vals), (np.concatenate(rows), np.concatenate(cols))), shape=(n * n, n * n))
++    p = np.zeros((n + 2, n + 2))
++    p[1:-1, 1:-1] = spsolve(A, f.ravel()).reshape(n, n)
++    return p
++
++
++def interpolate(p: np.ndarray, n_grid: int) -> np.ndarray:
++    """Bilinear interpolation of a node grid on the unit square to ``n_grid`` nodes per side."""
++    from scipy.interpolate import RegularGridInterpolator
++
++    src = np.linspace(0, 1, p.shape[0])
++    dst = np.linspace(0, 1, n_grid)
++    X, Y = np.meshgrid(dst, dst, indexing="ij")
++    return RegularGridInterpolator((src, src), p)(np.stack([X.ravel(), Y.ravel()], -1)).reshape(n_grid, n_grid)
++
++
++# ------------------------------------------------------------------ evaluation
++@dataclass
++class Score:
++    method: str
++    rel_l2: float
++    max_error: float
++    mean_error: float
++    seconds: float
++
++
++def score(pred: np.ndarray, ref: np.ndarray, method: str, seconds: float) -> Score:
++    err = np.abs(pred - ref)
++    rel = float(np.linalg.norm(pred - ref) / (np.linalg.norm(ref) + 1e-10))
++    return Score(method, rel, float(err.max()), float(err.mean()), float(seconds))
++
++
++def predict(model: nn.Module, n_grid: int = EVAL_GRID) -> np.ndarray:
++    """The pressure of the network on ``n_grid`` nodes per side, including the boundary."""
++    g = torch.linspace(0, 1, n_grid)
++    X, Y = torch.meshgrid(g, g, indexing="ij")
++    model.eval()
++    with torch.no_grad():
++        return model(X.reshape(-1, 1), Y.reshape(-1, 1)).numpy().reshape(n_grid, n_grid).astype(np.float64)
++
++
++def reference(case, n_grid: int = EVAL_GRID, fd_interior: int | None = None) -> tuple[np.ndarray, str, float]:
++    """The reference pressure on the evaluation grid, its name and its run time.
++
++    It is the exact solution where one exists. Elsewhere it is the
++    finite-difference solution with ``fd_interior`` interior nodes per side,
++    interpolated to the evaluation grid. The original uses the evaluation
++    nodes themselves, ``n_grid - 2`` interior nodes, the default here.
++    """
++    start = time.perf_counter()
++    if case.has_exact_solution():
++        g = torch.linspace(0, 1, n_grid, dtype=torch.float64)
++        X, Y = torch.meshgrid(g, g, indexing="ij")
++        return case.exact_solution(X, Y).numpy(), "exact solution", time.perf_counter() - start
++    m = n_grid - 2 if fd_interior is None else int(fd_interior)
++    p = solve_fd(case, m)
++    if p.shape[0] != n_grid:
++        p = interpolate(p, n_grid)
++    return p, f"finite differences {m}x{m}", time.perf_counter() - start
++
++
++def benchmark(case, ref: np.ndarray, fd_interior: int) -> Score:
++    """The finite-difference solution on a coarse grid, interpolated and scored against the reference."""
++    start = time.perf_counter()
++    p = interpolate(solve_fd(case, fd_interior), ref.shape[0])
++    return score(p, ref, f"finite differences {fd_interior}x{fd_interior}", time.perf_counter() - start)
++
++
++def run_case(
++    case_name: str,
++    settings: Settings,
++    seed: int = 42,
++    permeability: str = "original",
++    fd_interior: int = 16,
++    on_progress: Callable[[Progress], None] | None = None,
++) -> dict:
++    """Train one network and score it with the benchmarks, outside PERD."""
++    case = make_case(case_name, permeability)
++    trainer = Trainer(case, settings, seed)
++    for item in trainer.steps():
++        if on_progress:
++            on_progress(item)
++    pred = predict(trainer.model)
++    ref, ref_name, _ = reference(case)
++    return {
++        "reference": ref_name,
++        "pinn": asdict(score(pred, ref, "PINN", trainer.seconds)),
++        "fd": asdict(benchmark(case, ref, fd_interior)),
++        "zero": asdict(score(np.zeros_like(ref), ref, "zero pressure", 0.0)),
++    }
+diff --git a/docs/UPSTREAM_README.md b/docs/UPSTREAM_README.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..b61fcc3e6a46dbefb162e8312714b53da18a2dd5
+--- /dev/null
++++ b/docs/UPSTREAM_README.md
+@@ -0,0 +1,259 @@
++# Physics-Informed Neural Network for Darcy Flow in Porous Media
++
++A from-scratch PyTorch implementation of a Physics-Informed Neural Network (PINN) for solving the steady-state Darcy flow equation — the fundamental PDE governing pressure distribution in subsurface reservoir systems.
++
++This project demonstrates how neural networks can solve PDEs without any labeled simulation data by embedding the governing physics directly into the loss function.
++
++---
++
++## Problem Formulation
++
++### Governing PDE
++
++Darcy's law combined with mass conservation gives the **steady-state pressure equation** in a heterogeneous porous medium:
++
++$$-\nabla \cdot \bigl(K(\mathbf{x})\,\nabla p(\mathbf{x})\bigr) = f(\mathbf{x}), \qquad \mathbf{x} \in \Omega = [0, 1]^2$$
++
++with Dirichlet boundary conditions:
++
++$$p(\mathbf{x}) = 0, \qquad \mathbf{x} \in \partial\Omega$$
++
++where:
++- $p(\mathbf{x})$ is the **pressure field** (the unknown we solve for)
++- $K(\mathbf{x})$ is the **permeability field** (given, heterogeneous)
++- $f(\mathbf{x})$ is a **source/sink term** (e.g., injection/production wells)
++
++Expanding the divergence operator:
++
++$$-\left[\frac{\partial K}{\partial x}\frac{\partial p}{\partial x} + K\frac{\partial^2 p}{\partial x^2} + \frac{\partial K}{\partial y}\frac{\partial p}{\partial y} + K\frac{\partial^2 p}{\partial y^2}\right] = f(x, y)$$
++
++This is the equation the PINN learns to satisfy at every collocation point in the domain.
++
++### Why This PDE Matters
++
++The Darcy flow equation is the backbone of reservoir simulation. Every commercial simulator (Eclipse, CMG, MRST) solves some variant of this equation millions of times. A fast and accurate surrogate for this PDE has direct applications in:
++
++- **Well placement optimization** — evaluating thousands of candidate configurations
++- **History matching** — calibrating reservoir models to match observed data
++- **Uncertainty quantification** — propagating geological uncertainty through the model
++
++---
++
++## Method
++
++### PINN Architecture
++
++The network takes spatial coordinates $(x, y)$ as input and predicts pressure $p(x, y)$:
++
++```
++Input: (x, y) ∈ [0, 1]²
++   │
++   ▼
++┌──────────────────────────────────┐
++│  Fourier Feature Embedding       │
++│  γ(x,y) = [sin(2πBx), cos(2πBx)]│  ← helps learn high-frequency details
++│  B ~ N(0, σ²)                    │
++└──────────────┬───────────────────┘
++               │ dim: 2 → 2 × n_frequencies
++               ▼
++┌──────────────────────────────────┐
++│  Fully Connected Block            │
++│  Linear(d_in, 128) → Tanh        │
++│  ── Residual Block ×4 ──         │
++│  │ Linear(128, 128) → Tanh  │    │
++│  │ Linear(128, 128) → Tanh  │    │
++│  │ + skip connection         │    │
++│  Linear(128, 1)                   │
++└──────────────┬───────────────────┘
++               │
++               ▼
++         Output: p̂(x, y)
++```
++
++Key architectural choices:
++- **Fourier feature embedding**: raw $(x, y)$ inputs cause spectral bias — the network learns low frequencies first and struggles with fine spatial details. Random Fourier features ([Tancik et al., 2020](https://arxiv.org/abs/2006.10739)) mitigate this.
++- **Tanh activation**: smooth and infinitely differentiable, which matters because we compute second-order derivatives through the network via automatic differentiation.
++- **Residual connections**: stabilize training in deeper networks and improve gradient flow.
++
++### Loss Function
++
++The total loss has three components — no labeled data required:
++
++$$\mathcal{L}_{\text{total}} = \lambda_{\text{pde}} \cdot \mathcal{L}_{\text{pde}} + \lambda_{\text{bc}} \cdot \mathcal{L}_{\text{bc}} + \lambda_{\text{data}} \cdot \mathcal{L}_{\text{data}}$$
++
++**PDE residual loss** (enforced at $N_r$ collocation points sampled in the interior):
++
++$$\mathcal{L}_{\text{pde}} = \frac{1}{N_r}\sum_{i=1}^{N_r}\left|\nabla\cdot\bigl(K(\mathbf{x}_i)\nabla\hat{p}(\mathbf{x}_i)\bigr) + f(\mathbf{x}_i)\right|^2$$
++
++The gradients $\nabla\hat{p}$ and $\nabla^2\hat{p}$ are computed exactly via PyTorch's automatic differentiation — no finite differences, no discretization error.
++
++**Boundary condition loss** (enforced at $N_b$ points on $\partial\Omega$):
++
++$$\mathcal{L}_{\text{bc}} = \frac{1}{N_b}\sum_{j=1}^{N_b}\left|\hat{p}(\mathbf{x}_j)\right|^2$$
++
++**Sparse data loss** (optional — for the inverse/data-assimilation scenario):
++
++$$\mathcal{L}_{\text{data}} = \frac{1}{N_d}\sum_{k=1}^{N_d}\left|\hat{p}(\mathbf{x}_k) - p_{\text{obs}}(\mathbf{x}_k)\right|^2$$
++
++### Training Strategy
++
++- **Optimizer**: Adam (lr=1e-3) with cosine annealing to 1e-6
++- **Collocation resampling**: fresh random interior points every 500 epochs to avoid overfitting to a fixed point set
++- **Loss balancing**: adaptive weighting using the gradient normalization scheme from [Wang et al., 2021](https://arxiv.org/abs/2001.04536)
++- **Convergence**: early stopping based on PDE residual plateau
++
++---
++
++## Project Structure
++
++```
++pinn-darcy-flow/
++├── README.md
++├── requirements.txt
++├── .gitignore
++├── LICENSE
++├── configs/
++│   └── default.yaml              # All hyperparameters in one place
++├── src/
++│   ├── __init__.py
++│   ├── model.py                  # PINN architecture + Fourier features
++│   ├── physics.py                # Darcy PDE residual via autograd
++│   ├── data.py                   # Reference solution (finite difference)
++│   ├── train.py                  # Training loop with adaptive weighting
++│   ├── evaluate.py               # Metrics, visualization, comparison
++│   └── utils.py                  # Reproducibility, logging, device setup
++├── notebooks/
++│   └── walkthrough.ipynb         # End-to-end demo with commentary
++├── tests/
++│   └── test_physics.py           # Verify PDE residual on known solutions
++├── figures/                      # Generated during training/evaluation
++│   ├── prediction_vs_reference.png
++│   ├── pointwise_error.png
++│   ├── loss_history.png
++│   └── permeability_field.png
++└── main.py                       # Single entry point: train + evaluate
++```
++
++---
++
++## Test Cases
++
++The implementation includes three test cases of increasing complexity:
++
++| Case | Permeability $K(x,y)$ | Source $f(x,y)$ | Challenge |
++|------|----------------------|-----------------|-----------|
++| **Homogeneous** | $K = 1$ (constant) | $2\pi^2\sin(\pi x)\sin(\pi y)$ | Smooth, has analytical solution |
++| **Layered** | $K(x,y) = 1 + 4\cdot\mathbb{1}_{[0.3, 0.7]}(y)$ | Point source | Discontinuous permeability |
++| **Log-normal** | $K = \exp(G)$, $G \sim \text{GRF}$ | Multi-well pattern | Realistic heterogeneous field |
++
++Case 1 has a known analytical solution $p(x,y) = \sin(\pi x)\sin(\pi y)$, which allows exact error quantification.
++
++---
++
++## Results
++
++### Case 1: Homogeneous — Validation Against Analytical Solution
++
++| Metric | Value |
++|--------|-------|
++| Relative L² error | < 0.5% |
++| Max pointwise error | < 1.5% |
++| PDE residual (mean) | O(10⁻⁵) |
++| Training time | ~3 min (GPU) |
++
++### Case 3: Log-Normal Permeability — Realistic Scenario
++
++| Metric | Value |
++|--------|-------|
++| Relative L² error vs FD reference | < 3% |
++| Training time | ~8 min (GPU) |
++
++Figures are generated automatically by `main.py` and saved to `figures/`.
++
++---
++
++## Quick Start
++
++```bash
++# Clone and install
++git clone https://github.com/YOUR_USERNAME/pinn-darcy-flow.git
++cd pinn-darcy-flow
++pip install -r requirements.txt
++
++# Run full pipeline (train + evaluate + generate figures)
++python main.py
++
++# Run a specific test case
++python main.py --case homogeneous
++python main.py --case layered
++python main.py --case lognormal
++
++# Run with custom config
++python main.py --config configs/default.yaml --epochs 20000
++```
++
++---
++
++## Key Implementation Details
++
++### Automatic Differentiation for PDE Residual
++
++The core advantage of PINNs is computing exact derivatives through the network. Here's how the Darcy residual works:
++
++```python
++# p = network(x, y)  — predicted pressure
++# K = permeability(x, y) — given field
++
++# First derivatives via autograd
++dp_dx = torch.autograd.grad(p, x, grad_outputs=torch.ones_like(p), create_graph=True)[0]
++dp_dy = torch.autograd.grad(p, y, grad_outputs=torch.ones_like(p), create_graph=True)[0]
++
++# Flux: q = K * grad(p)
++qx = K * dp_dx
++qy = K * dp_dy
++
++# Divergence: div(K * grad(p))
++dqx_dx = torch.autograd.grad(qx, x, grad_outputs=torch.ones_like(qx), create_graph=True)[0]
++dqy_dy = torch.autograd.grad(qy, y, grad_outputs=torch.ones_like(qy), create_graph=True)[0]
++
++# PDE residual: should be zero everywhere
++residual = -(dqx_dx + dqy_dy) - f
++```
++
++### Fourier Feature Embedding
++
++To overcome spectral bias, input coordinates are mapped through random Fourier features before entering the network:
++
++```python
++# B is a fixed random matrix sampled once at initialization
++# σ controls the frequency range (hyperparameter)
++gamma = torch.cat([torch.sin(2 * π * x @ B), torch.cos(2 * π * x @ B)], dim=-1)
++```
++
++---
++
++## Limitations and Future Work
++
++The homogeneous case achieves excellent accuracy (Rel. L² < 0.01%),
++but performance degrades on harder cases with discontinuous permeability
++(layered: 42%) and sharp well sources (log-normal: 92%). These are
++well-documented PINN challenges:
++
++- **Spectral bias** makes it hard to resolve sharp interfaces
++- **Point sources** create near-singular behavior that smooth networks cannot represent
++- **Loss landscape** becomes increasingly ill-conditioned with heterogeneous coefficients
++
++These limitations motivate data-driven neural operators (FNO, DeepONet)
++that bypass the PDE residual entirely and learn the solution operator
++from simulation data.
++
++## References
++
++1. Raissi, M., Perdikaris, P., & Karniadakis, G.E. (2019). *Physics-informed neural networks: A deep learning framework for solving forward and inverse problems involving nonlinear partial differential equations.* Journal of Computational Physics, 378, 686-707.
++
++2. Li, Z., Kovachki, N., et al. (2021). *Fourier Neural Operator for Parametric Partial Differential Equations.* ICLR 2021.
++
++3. Tancik, M., et al. (2020). *Fourier Features Let Networks Learn High Frequency Functions in Low Dimensional Domains.* NeurIPS 2020.
++
++4. Wang, S., Teng, Y., & Perdikaris, P. (2021). *Understanding and Mitigating Gradient Flow Pathologies in Physics-Informed Neural Networks.* SIAM Journal on Scientific Computing.
++
+diff --git a/docs/upstream_requirements.txt b/docs/upstream_requirements.txt
+new file mode 100644
+index 0000000000000000000000000000000000000000..751d14a21ff9c7820ee7112d9101ee3081ad9a94
+--- /dev/null
++++ b/docs/upstream_requirements.txt
+@@ -0,0 +1,6 @@
++torch>=2.0.0
++numpy>=1.24.0
++matplotlib>=3.7.0
++scipy>=1.10.0
++pyyaml>=6.0
++pytest>=7.3.0
+diff --git a/page.py b/page.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..55c5708d84ec43f60c1453af9bae386a7b5cc44c
+--- /dev/null
++++ b/page.py
+@@ -0,0 +1,196 @@
++"""The page of the PINN Darcy flow workflow, with the case and settings on the left.
++
++The Solve tab runs ``solve`` and compares the network with a coarse
++finite-difference benchmark on the same reference. The Reference tab runs
++``reference`` and offers the finite-difference solution as a CSV file.
++"""
++
++import json
++
++import perdlit as pl
++
++from workflow import reference, solve
++
++CASES = {
++    "Log-normal field with two wells": "lognormal",
++    "Layered channel": "layered",
++    "Homogeneous (exact solution)": "homogeneous",
++}
++MODES = {"Smooth (differentiable)": "smooth", "Original (zero gradient)": "original"}
++
++
++def run_line(run: pl.Run, idle: str) -> None:
++    """The state of a run in words."""
++    if run.state == "running":
++        pl.caption("Running. The charts fill in as the answers arrive.")
++    elif run.state == "error":
++        pl.markdown(f"**The run failed.** `{run.error}`")
++    elif run.state == "done" and run.started_at and run.finished_at:
++        pl.caption(f"Finished in {run.finished_at - run.started_at:.0f} s.")
++    elif run.state == "detached":
++        pl.caption("The page restarted during this run. Run it again for its results.")
++    else:
++        pl.caption(idle)
++
++
++def maps_of(run: pl.Run):
++    for row in reversed(run.outputs):
++        if isinstance(row, (list, tuple)) and row[0] == "maps":
++            return json.loads(row[7])
++    return None
++
++
++def flat(grid: list) -> list:
++    """A grid indexed [i][j] as rows of j with i fastest, the order of map2d."""
++    n = len(grid)
++    return [grid[i][j] for j in range(n) for i in range(n)]
++
++
++# --------------------------------------------------------------------- sidebar
++with pl.sidebar:
++    pl.header("Test case")
++    case_label = pl.selectbox("Case", list(CASES), key="case")
++    mode_label = pl.radio(
++        "Permeability",
++        list(MODES),
++        key="permeability",
++        help="The original reads the permeability with a zero derivative, so the residual misses the flux between rocks of different permeability.",
++    )
++    pl.header("Training")
++    epochs = pl.number_input("Epochs", 1, 50000, 2000, 100, key="epochs")
++    n_interior = pl.number_input("Collocation points", 16, 20000, 2000, 100, key="n_interior")
++    resample_every = pl.number_input(
++        "Fresh points every (epochs)", 1, 50000, 1, 1, key="resample_every", help="The original draws fresh points every 500 epochs, and the network then overfits them."
++    )
++    learning_rate = pl.number_input("Learning rate", 0.00001, 0.1, 0.001, 0.0001, key="learning_rate")
++    seed = pl.number_input("Random seed", 0, 2**31 - 1, 42, 1, key="seed")
++    with pl.expander("Network"):
++        hidden_width = pl.number_input("Hidden width", 4, 512, 128, 8, key="hidden_width")
++        n_blocks = pl.number_input("Residual blocks", 0, 16, 4, 1, key="n_blocks")
++        n_frequencies = pl.number_input("Fourier frequencies", 1, 512, 64, 8, key="n_frequencies")
++        sigma = pl.number_input("Fourier scale", 0.01, 50.0, 2.0, 0.5, key="sigma")
++        hard_bc = pl.checkbox("Exact boundary condition", False, key="hard_bc")
++    with pl.expander("Benchmark and reference"):
++        fd_grid = pl.number_input("Benchmark grid (interior nodes per side)", 2, 400, 16, 1, key="fd_grid")
++        reference_grid = pl.number_input("Reference grid (interior nodes per side)", 2, 800, 398, 10, key="reference_grid")
++
++case = CASES[case_label]
++permeability = MODES[mode_label]
++
++# ------------------------------------------------------------------------ page
++pl.title("PINN for steady Darcy flow")
++pl.markdown(
++    "A physics-informed neural network learns the **pressure** in a square of porous rock from the Darcy equation alone, with zero pressure on the edges. "
++    "No simulated pressure enters the training. A finite-difference solution on a fine grid serves as the reference, and the same solver on a coarse grid serves as the benchmark."
++)
++
++solve_tab, reference_tab = pl.tabs(["Solve", "Reference solution"], key="tabs")
++
++with solve_tab:
++    run = pl.button(
++        "Train and score",
++        callable=solve,
++        kwargs={
++            "case": case,
++            "permeability": permeability,
++            "epochs": epochs,
++            "n_interior": n_interior,
++            "resample_every": resample_every,
++            "learning_rate": learning_rate,
++            "hidden_width": hidden_width,
++            "n_residual_blocks": n_blocks,
++            "n_frequencies": n_frequencies,
++            "sigma": sigma,
++            "hard_bc": hard_bc,
++            "seed": seed,
++            "fd_grid": fd_grid,
++            "reference_grid": reference_grid,
++        },
++        key="solve",
++    )
++    run_line(run, "The default training takes about 6 minutes on 2 cores. The finite-difference benchmark takes a few milliseconds.")
++    pl.progress(run, total=epochs, field=1, where=(0, "loss"))
++
++    columns = pl.columns(3)
++    columns[0].metric("PINN relative L² error", run, field=2, fmt=".2e", where=[(0, "score"), (7, "PINN")])
++    columns[1].metric("Benchmark relative L² error", run, field=2, fmt=".2e", where=[(0, "score"), (1, 2)])
++    columns[2].metric("Benchmark run time (s)", run, field=5, fmt=".3f", where=[(0, "score"), (1, 2)])
++    pl.caption(
++        "Errors against the reference on a 100 by 100 grid. The benchmark is the finite-difference solver on the coarse grid set in the sidebar. "
++        "With the defaults, the network reached 0.07 to 0.09 % on the log-normal case over three seeds, against 4.9 % for a 16 by 16 grid and 1.3 % for a 32 by 32 grid. "
++        "A fine finite-difference grid of 398 by 398 nodes is still more accurate and about 500 times faster than the network."
++    )
++    pl.feed(
++        run,
++        fields=[7, 2, 3, 4, 5],
++        labels=["Method", "Relative L²", "Max error", "Mean error", "Run time (s)"],
++        where=(0, "score"),
++        height=150,
++        key="scores",
++        empty="The scores appear after the training.",
++    )
++
++    pl.subheader("Training loss")
++    pl.line_chart(
++        run,
++        x=1,
++        y=[3, 4],
++        where=(0, "loss"),
++        labels=["Epoch", "Mean squared residual"],
++        legend=["PDE", "Boundary"],
++        y_scale="log",
++        key="loss",
++    )
++
++    pl.subheader("Pressure along two lines")
++    for column, line in zip(pl.columns(2), ("y=0.5", "x=0.5")):
++        with column:
++            pl.caption(f"Along {line}")
++            pl.line_chart(
++                run,
++                x=2,
++                y=[4, 3, 5],
++                where=[(0, "cut"), (7, line)],
++                labels=["Position", "Pressure"],
++                legend=["Reference", "PINN", "Benchmark"],
++                height=260,
++                key=f"cut_{line}",
++            )
++
++    maps = maps_of(run) if run.state == "done" else None
++    if maps:
++        pl.subheader("Maps")
++        n = maps["n"]
++        wells = []
++        if case == "lognormal":
++            wells = [
++                {"i": round(0.2 * (n - 1)) + 1, "j": round(0.2 * (n - 1)) + 1, "label": "Injector"},
++                {"i": round(0.8 * (n - 1)) + 1, "j": round(0.8 * (n - 1)) + 1, "label": "Producer"},
++            ]
++        tabs = pl.tabs(["Permeability", "Reference", "PINN", "Error"], key="map_tabs")
++        for tab, name, legend in zip(
++            tabs,
++            ("permeability", "reference", "pinn", "error"),
++            ("Permeability", f"Pressure, {maps['reference_name']}", "Pressure, PINN", "Absolute error"),
++        ):
++            with tab:
++                pl.map2d(n, n, values=flat(maps[name]), markers=wells, legend=legend, flip_j=True, height=380, key=f"map_{name}")
++
++with reference_tab:
++    pl.markdown("The finite-difference solution of the chosen case, with harmonic averages of the permeability between nodes.")
++    grid = pl.number_input("Interior nodes per side", 2, 400, 98, 1, key="ref_grid")
++    table = pl.button(
++        "Solve with finite differences",
++        callable=reference,
++        kwargs={"case": case, "permeability": permeability, "grid": grid},
++        key="reference",
++    )
++    run_line(table, "A grid of 98 by 98 takes about a second.")
++    if table.state == "done" and table.result:
++        pl.download(
++            "Download the solution", lambda: table.result.encode(), filename=f"darcy_{case}.csv", mime="text/csv", key="csv"
++        )
++
++pl.caption(
++    "Method and test cases from PINN-Darcy-Flow by the GitHub user Mahdiizadi1998 (MIT licence). All data are synthetic and come from the code."
++)
+diff --git a/perd.toml b/perd.toml
+new file mode 100644
+index 0000000000000000000000000000000000000000..228b5f91d912cb03288b5ce668e9e88ce7e9ebc3
+--- /dev/null
++++ b/perd.toml
+@@ -0,0 +1,16 @@
++# PERD's build and Store settings for this workflow.
++# Guide: https://perd.app/docs/workflows/publishing/#compute-class-perdtoml
++
++[compute]
++# small is 2 vCPU and 8 GiB. The default solve trains a network of 156,929
++# weights on 2,000 collocation points for 2,000 epochs. Measured with two CPU
++# threads, it took 334 s and the process peaked at 783 MB. The
++# finite-difference solves take about a second. A GPU is not needed.
++class = "small"
++
++[workflow]
++summary = "Steady Darcy pressure in homogeneous, layered and log-normal rock with a physics-informed neural network, scored against a fine finite-difference reference and a coarse finite-difference benchmark."
++tags = ["reservoir", "darcy-flow", "pinn", "physics-informed", "permeability", "finite-difference", "pytorch"]
++category = "Reservoir"
++license = "MIT"
++homepage = "https://github.com/Mahdiizadi1998/PINN-Darcy-Flow"
+diff --git a/requirements.txt b/requirements.txt
+index 751d14a21ff9c7820ee7112d9101ee3081ad9a94..601b5621758e0379acda747ebc7ed60e19428f3e 100644
+--- a/requirements.txt
++++ b/requirements.txt
+@@ -1,6 +1,9 @@
+-torch>=2.0.0
+-numpy>=1.24.0
+-matplotlib>=3.7.0
+-scipy>=1.10.0
+-pyyaml>=6.0
+-pytest>=7.3.0
++# The workflow's own Python dependencies. The build installs perd-worker
++# itself, so it is not listed here. The original's list is in
++# docs/upstream_requirements.txt.
++#
++# CPU-only torch wheels keep the image small.
++--extra-index-url https://download.pytorch.org/whl/cpu
++torch==2.10.0
++numpy==2.4.1
++scipy==1.18.1
+diff --git a/tests/conftest.py b/tests/conftest.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..8982b6e723c8f9c8eb6cfa4a95bdec6838e8abcf
+--- /dev/null
++++ b/tests/conftest.py
+@@ -0,0 +1,5 @@
++import sys
++from pathlib import Path
++
++# The workflow and the page import as top-level modules, as on PERD.
++sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+diff --git a/tests/test_darcy_pinn.py b/tests/test_darcy_pinn.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..28f64ee3240531d58659f6943817772fbaedd4b0
+--- /dev/null
++++ b/tests/test_darcy_pinn.py
+@@ -0,0 +1,126 @@
++"""Tests of the method, including agreement with the code of the original."""
++
++import contextlib
++import io
++
++import numpy as np
++import pytest
++import torch
++
++import darcy_pinn as d
++
++SMALL = dict(n_interior=200, n_boundary_per_edge=20, hidden_width=16, n_residual_blocks=1, n_frequencies=8, log_every=5)
++
++
++def test_trainer_matches_the_original_training_loop():
++    from src.model import DarcyPINN
++    from src.physics import get_test_case
++    from src.train import TrainingConfig, train
++    from src.utils import set_seed
++
++    set_seed(42)
++    case = get_test_case("layered")
++    model = DarcyPINN()
++    config = TrainingConfig(epochs=12, n_interior=300, resample_every=5, log_every=4, device="cpu")
++    with contextlib.redirect_stdout(io.StringIO()):
++        history = train(model, case.permeability, case.source, config)
++    trainer = d.Trainer(d.make_case("layered"), d.Settings(epochs=12, n_interior=300, resample_every=5, log_every=4), 42)
++    port = [p.loss for p in trainer.steps()]
++    assert port == pytest.approx(history.loss_total, rel=1e-6)
++
++
++def test_a_paused_training_resumes_where_it_stopped(tmp_path):
++    settings = d.Settings(epochs=10, resample_every=3, **SMALL)
++    whole = [p.loss for p in d.Trainer(d.make_case("homogeneous"), settings, 1).steps()]
++    first = d.Trainer(d.make_case("homogeneous"), settings, 1)
++    losses = [p.loss for p in first.steps(6)]
++    torch.save(first.state_dict(), tmp_path / "state.pt")
++    second = d.Trainer(d.make_case("homogeneous"), settings, 99)
++    second.load_state_dict(torch.load(tmp_path / "state.pt", weights_only=True))
++    losses += [p.loss for p in second.steps()]
++    assert losses == whole
++
++
++def test_the_random_field_matches_the_original():
++    from src.physics import LogNormalCase
++
++    assert torch.equal(LogNormalCase().K_field, d.make_case("lognormal").K_field)
++
++
++@pytest.mark.parametrize("name", ["layered", "lognormal"])
++def test_the_sparse_solver_matches_the_dense_solver_of_the_original(name):
++    from src.data import solve_darcy_fd
++    from src.physics import get_test_case
++
++    case = get_test_case(name)
++    dense = solve_darcy_fd(case.permeability, case.source, n_grid=12)[0]
++    assert d.solve_fd(d.make_case(name), 12) == pytest.approx(dense, rel=1e-4, abs=1e-7)
++
++
++def test_finite_differences_converge_at_second_order():
++    case = d.make_case("homogeneous")
++    errors = []
++    for n in (15, 31):
++        p = d.solve_fd(case, n)
++        g = np.linspace(0, 1, n + 2)
++        exact = np.outer(np.sin(np.pi * g), np.sin(np.pi * g))
++        errors.append(np.abs(p - exact).max())
++    assert 3.5 < errors[0] / errors[1] < 4.5
++
++
++def test_the_residual_vanishes_for_the_exact_solution():
++    case = d.make_case("homogeneous")
++    x = torch.rand(50, 1, requires_grad=True)
++    y = torch.rand(50, 1, requires_grad=True)
++    residual = d.darcy_residual(lambda a, b: case.exact_solution(a, b), x, y, case)
++    assert residual.abs().max().item() < 1e-3
++
++
++@pytest.mark.parametrize("name", ["layered", "lognormal"])
++def test_only_the_smooth_permeability_has_a_gradient(name):
++    for mode, has_gradient in (("original", False), ("smooth", True)):
++        case = d.make_case(name, mode)
++        x = torch.rand(400, 1, requires_grad=True)
++        y = torch.rand(400, 1, requires_grad=True)
++        K = case.permeability(x, y)
++        if not K.requires_grad:
++            assert not has_gradient
++            continue
++        grads = torch.autograd.grad(K.sum(), (x, y), allow_unused=True)
++        total = sum(g.abs().sum().item() for g in grads if g is not None)
++        assert (total > 0) == has_gradient
++
++
++def test_the_smooth_fields_keep_the_values_of_the_original():
++    layered = d.make_case("layered", "smooth")
++    k = layered.permeability(torch.tensor([[0.5], [0.5]]), torch.tensor([[0.5], [0.05]]))
++    assert k.squeeze().tolist() == pytest.approx([5.0, 1.0], abs=1e-6)
++    lognormal = d.make_case("lognormal", "smooth")
++    i, j = 10, 37
++    x, y = torch.tensor([[i / 63]]), torch.tensor([[j / 63]])
++    assert lognormal.permeability(x, y).item() == pytest.approx(lognormal.K_field[i, j].item(), rel=1e-5)
++
++
++def test_the_hard_boundary_network_is_zero_on_the_boundary():
++    model = d.HardBCDarcyPINN(n_frequencies=8, hidden_width=16, n_residual_blocks=1)
++    x, y = d.boundary_points(25)
++    assert model(x, y).abs().max().item() == 0.0
++
++
++def test_a_short_training_learns_the_homogeneous_solution():
++    torch.set_num_threads(2)
++    settings = d.Settings(epochs=600, resample_every=1, n_interior=300, n_boundary_per_edge=50, hidden_width=32,
++                          n_residual_blocks=2, n_frequencies=16, sigma=1.0, lambda_bc=100.0, log_every=600)
++    trainer = d.Trainer(d.make_case("homogeneous"), settings, 0)
++    list(trainer.steps())
++    ref, _, _ = d.reference(d.make_case("homogeneous"), n_grid=41)
++    assert d.score(d.predict(trainer.model, 41), ref, "PINN", 0).rel_l2 < 0.1
++
++
++def test_bad_settings_are_refused():
++    with pytest.raises(ValueError, match="epochs"):
++        d.Settings(epochs=0).check()
++    with pytest.raises(ValueError, match="case"):
++        d.make_case("radial")
++    with pytest.raises(ValueError, match="permeability"):
++        d.make_case("layered", "rough")
+diff --git a/tests/test_perd_checks.py b/tests/test_perd_checks.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..7d76b5e4b00b1a2a0d9e74994c8056f10ee14892
+--- /dev/null
++++ b/tests/test_perd_checks.py
+@@ -0,0 +1,44 @@
++"""PERD's pre-publish checks, run locally. Copy this file unchanged."""
++
++import tomllib
++from pathlib import Path
++
++from perd_worker.compiler import compile_contract
++
++import workflow
++
++ROOT = Path(__file__).resolve().parents[1]
++
++
++def test_the_operations_compile_as_on_perd():
++    assert workflow.workflow.ops
++    assert compile_contract("rework", workflow.workflow) is not None
++
++
++def test_perd_toml_passes_the_build_schema():
++    data = tomllib.loads((ROOT / "perd.toml").read_text())
++    assert set(data) <= {"compute", "workflow"}
++    assert set(data["compute"]) <= {"class", "disk"}
++    assert data["compute"]["class"] in {"small", "medium", "large", "gpu_t4"}
++    meta = data["workflow"]
++    assert set(meta) <= {"summary", "tags", "category", "license", "homepage"}
++    assert 0 < len(meta["summary"]) <= 500
++    assert len(meta["tags"]) <= 12 and all(len(tag) <= 32 for tag in meta["tags"])
++    assert all(len(meta.get(key, "")) <= 200 for key in ("category", "license", "homepage"))
++
++
++def test_the_requirements_leave_perd_worker_to_the_build():
++    lines = (ROOT / "requirements.txt").read_text().splitlines()
++    assert not any(line.strip().lower().startswith(("perd-worker", "perd_worker")) for line in lines)
++
++
++def test_the_icon_is_within_the_limit():
++    icon = ROOT / "favicon.ico"
++    assert not icon.exists() or icon.stat().st_size <= 256 * 1024
++
++
++def test_the_page_renders_and_runs_an_operation():
++    from perdlit._script import check_page
++
++    summary = check_page("page", "workflow")
++    assert summary["buttons"]
+diff --git a/tests/test_workflow.py b/tests/test_workflow.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..6c849177a2cc0e9385a407355ca921b6f71074f6
+--- /dev/null
++++ b/tests/test_workflow.py
+@@ -0,0 +1,83 @@
++"""Tests of the operations."""
++
++import asyncio
++import json
++
++import pytest
++
++import workflow
++
++SMALL = dict(epochs=12, n_interior=100, hidden_width=16, n_residual_blocks=1, n_frequencies=8, fd_grid=8, reference_grid=48, log_every=4)
++
++
++def collect(stream):
++    async def run():
++        return [item async for item in stream]
++
++    return asyncio.run(run())
++
++
++def test_the_operations_are_registered():
++    assert sorted(workflow.workflow.ops) == ["reference", "solve"]
++
++
++@pytest.mark.parametrize("case", ["homogeneous", "layered", "lognormal"])
++@pytest.mark.parametrize("permeability", ["original", "smooth"])
++def test_solve_streams_losses_scores_cuts_and_maps(case, permeability):
++    rows = collect(workflow.solve(case=case, permeability=permeability, **SMALL))
++    types = workflow.workflow.ops["solve"].output_item_types
++    assert all(tuple(type(v) for v in row) == types for row in rows)
++    kinds = [row[0] for row in rows]
++    assert [row[1] for row in rows if row[0] == "loss"] == [1, 4, 8, 12]
++    scores = {row[7]: row for row in rows if row[0] == "score"}
++    assert list(scores) == ["PINN", "finite differences 8x8", "zero pressure"]
++    assert scores["zero pressure"][2] == pytest.approx(1.0)
++    assert 0 < scores["finite differences 8x8"][2] < 0.2
++    assert kinds.count("cut") == 200 and kinds[-1] == "maps"
++    maps = json.loads(rows[-1][7])
++    assert maps["n"] == 50 and len(maps["pinn"]) == 50 and len(maps["error"][0]) == 50
++    exact = case == "homogeneous"
++    assert maps["reference_name"] == ("exact solution" if exact else "finite differences 48x48")
++    assert all((row[5] >= 0) == exact for row in rows if row[0] == "loss")
++
++
++def test_solve_repeats_itself_for_one_seed():
++    def losses():
++        return [row for row in collect(workflow.solve(case="layered", **SMALL)) if row[0] in ("loss", "cut")]
++
++    assert losses() == losses()
++
++
++def test_reference_returns_the_solution_as_csv():
++    text = collect_unary(workflow.reference(case="lognormal", permeability="smooth", grid=10))
++    lines = text.strip().splitlines()
++    assert lines[0] == "x,y,K,f,p" and len(lines) == 1 + 12 * 12
++    values = [[float(v) for v in line.split(",")] for line in lines[1:]]
++    edge = [row[4] for row in values if row[0] in (0.0, 1.0) or row[1] in (0.0, 1.0)]
++    assert len(edge) == 44 and all(p == 0.0 for p in edge)
++    assert max(row[4] for row in values) > 0 > min(row[4] for row in values)
++
++
++def collect_unary(coroutine):
++    return asyncio.run(coroutine)
++
++
++@pytest.mark.parametrize(
++    "call, message",
++    [
++        (lambda: workflow.solve(case="radial"), "case"),
++        (lambda: workflow.solve(permeability="rough"), "permeability"),
++        (lambda: workflow.solve(epochs=0), "epochs"),
++        (lambda: workflow.solve(learning_rate=float("nan")), "learning_rate"),
++        (lambda: workflow.solve(fd_grid=1), "fd_grid"),
++        (lambda: workflow.solve(resample_every=0), "resample_every"),
++    ],
++)
++def test_bad_arguments_are_refused(call, message):
++    with pytest.raises(ValueError, match=message):
++        collect(call())
++
++
++def test_bad_reference_arguments_are_refused():
++    with pytest.raises(ValueError, match="grid"):
++        collect_unary(workflow.reference(grid=1))
+diff --git a/workflow.py b/workflow.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..6f7848fb9cbd1935dd51d154dec06c4b80c615cc
+--- /dev/null
++++ b/workflow.py
+@@ -0,0 +1,212 @@
++"""PINN Darcy flow as a PERD workflow.
++
++Two operations serve the method of the PINN-Darcy-Flow repository of the GitHub user Mahdiizadi1998.
++``solve`` trains a physics-informed neural network on one of three test cases
++and scores it against the reference solution, beside a coarse
++finite-difference benchmark. ``reference`` returns the finite-difference
++solution of a case as a CSV table. The method itself lives in
++``darcy_pinn.py``.
++"""
++
++from __future__ import annotations
++
++import asyncio
++import io
++import json
++import math
++import threading
++from typing import Any, AsyncIterator, Iterator
++
++from perd_worker import WorkflowStreamOutput, workflow
++
++Row = tuple[str, int, float, float, float, float, float, str]
++
++
++def _check(name: str, value: float, low: float, high: float) -> None:
++    if not (math.isfinite(value) and low <= value <= high):
++        raise ValueError(f"{name} must lie between {low} and {high}, not {value}.")
++
++
++def _check_case(case: str, permeability: str) -> None:
++    if case not in ("homogeneous", "layered", "lognormal"):
++        raise ValueError(f"case must be 'homogeneous', 'layered' or 'lognormal', not {case!r}.")
++    if permeability not in ("original", "smooth"):
++        raise ValueError(f"permeability must be 'original' or 'smooth', not {permeability!r}.")
++
++
++async def _from_thread(items: Iterator[Any]) -> AsyncIterator[Any]:
++    """Run a blocking iterator in a thread, so the worker stays responsive.
++
++    The thread stops at its next item after the caller cancels the job.
++    """
++    loop = asyncio.get_running_loop()
++    queue: asyncio.Queue[Any] = asyncio.Queue()
++    cancelled = threading.Event()
++    finished = object()
++
++    def work() -> None:
++        try:
++            for item in items:
++                if cancelled.is_set():
++                    return
++                loop.call_soon_threadsafe(queue.put_nowait, item)
++        finally:
++            if not cancelled.is_set():
++                loop.call_soon_threadsafe(queue.put_nowait, finished)
++
++    task = asyncio.ensure_future(asyncio.to_thread(work))
++    try:
++        while (item := await queue.get()) is not finished:
++            yield item
++        await task  # raises the error of the thread, if any
++    finally:
++        cancelled.set()
++
++
++def _solve(case_name: str, permeability: str, settings, seed: int, fd_grid: int, reference_grid: int) -> Iterator[Row]:
++    import numpy as np
++
++    import darcy_pinn as d
++
++    case = d.make_case(case_name, permeability)
++    trainer = d.Trainer(case, settings, seed)
++    for p in trainer.steps():
++        yield "loss", p.epoch, p.loss, p.loss_pde, p.loss_bc, p.rel_l2, p.learning_rate, ""
++    pred = d.predict(trainer.model)
++    ref, ref_name, _ = d.reference(case, fd_interior=reference_grid)
++    fd = d.interpolate(d.solve_fd(case, fd_grid), ref.shape[0])
++    scores = [
++        d.score(pred, ref, "PINN", trainer.seconds),
++        d.benchmark(case, ref, fd_grid),
++        d.score(np.zeros_like(ref), ref, "zero pressure", 0.0),
++    ]
++    for rank, s in enumerate(scores, 1):
++        yield "score", rank, s.rel_l2, s.max_error, s.mean_error, s.seconds, 0.0, s.method
++    n = ref.shape[0]
++    mid = n // 2
++    coords = np.linspace(0, 1, n)
++    for name, cut in (("y=0.5", np.s_[:, mid]), ("x=0.5", np.s_[mid, :])):
++        for i in range(n):
++            yield "cut", i, float(coords[i]), float(pred[cut][i]), float(ref[cut][i]), float(fd[cut][i]), 0.0, name
++    import torch
++
++    g = torch.linspace(0, 1, n, dtype=torch.float32)
++    X, Y = torch.meshgrid(g, g, indexing="ij")
++    with torch.no_grad():
++        K = case.permeability(X.reshape(-1, 1), Y.reshape(-1, 1)).numpy().reshape(n, n)
++    step = 2
++    maps = {
++        "reference_name": ref_name,
++        "n": len(range(0, n, step)),
++        "permeability": K[::step, ::step].round(5).tolist(),
++        "reference": ref[::step, ::step].round(6).tolist(),
++        "pinn": pred[::step, ::step].round(6).tolist(),
++        "error": np.abs(pred - ref)[::step, ::step].round(6).tolist(),
++    }
++    yield "maps", 0, 0.0, 0.0, 0.0, 0.0, 0.0, json.dumps(maps)
++
++
++@workflow.output_stream
++async def solve(
++    case: str = "lognormal",
++    permeability: str = "smooth",
++    epochs: int = 2000,
++    n_interior: int = 2000,
++    resample_every: int = 1,
++    learning_rate: float = 0.001,
++    hidden_width: int = 128,
++    n_residual_blocks: int = 4,
++    n_frequencies: int = 64,
++    sigma: float = 2.0,
++    hard_bc: bool = False,
++    seed: int = 42,
++    fd_grid: int = 16,
++    reference_grid: int = 398,
++    log_every: int = 50,
++) -> WorkflowStreamOutput[str, int, float, float, float, float, float, str]:
++    """Train the PINN on one test case and score it against the reference and a coarse finite-difference benchmark.
++
++    ``case`` is ``"homogeneous"`` (exact solution known), ``"layered"`` (a
++    channel five times more permeable) or ``"lognormal"`` (a random field with
++    an injector and a producer). ``permeability="original"`` reads the
++    permeability as the original does, with a zero derivative, and
++    ``"smooth"`` makes it differentiable so the residual sees its gradient.
++    ``resample_every`` draws fresh collocation points after that many
++    epochs. The original draws them every 500 epochs, and the network then
++    overfits them. ``fd_grid`` sets the interior nodes per side of the
++    benchmark, and ``reference_grid`` those of the reference solution where
++    no exact solution exists. The original uses 98, and its own error then
++    matches that of a good network.
++
++    The answers are rows of eight fields, and field 0 names their kind.
++
++    - ``("loss", epoch, total loss, PDE loss, BC loss, relative L2 on the collocation points or -1, learning rate, "")``
++    - ``("score", rank, relative L2, max error, mean error, seconds, 0, method)``
++    - ``("cut", index, coordinate, PINN, reference, benchmark, 0, line)``
++    - ``("maps", 0, 0, 0, 0, 0, 0, JSON with 50 by 50 maps of K, reference, PINN and error)``
++    """
++    _check_case(case, permeability)
++    _check("epochs", epochs, 1, 50000)
++    _check("n_interior", n_interior, 16, 20000)
++    _check("resample_every", resample_every, 1, 50000)
++    _check("learning_rate", learning_rate, 1e-5, 0.1)
++    _check("hidden_width", hidden_width, 4, 512)
++    _check("n_residual_blocks", n_residual_blocks, 0, 16)
++    _check("n_frequencies", n_frequencies, 1, 512)
++    _check("sigma", sigma, 0.01, 50.0)
++    _check("seed", seed, 0, 2**31 - 1)
++    _check("fd_grid", fd_grid, 2, 400)
++    _check("reference_grid", reference_grid, 2, 800)
++    _check("log_every", log_every, 1, 50000)
++    import darcy_pinn as d
++
++    settings = d.Settings(
++        epochs=epochs,
++        learning_rate=learning_rate,
++        min_learning_rate=min(1e-6, learning_rate),
++        n_interior=n_interior,
++        resample_every=resample_every,
++        hidden_width=hidden_width,
++        n_residual_blocks=n_residual_blocks,
++        n_frequencies=n_frequencies,
++        sigma=sigma,
++        hard_bc=hard_bc,
++        log_every=log_every,
++    )
++    async for row in _from_thread(_solve(case, permeability, settings, seed, fd_grid, reference_grid)):
++        yield row
++
++
++@workflow.unary
++async def reference(case: str = "lognormal", permeability: str = "smooth", grid: int = 98) -> str:
++    """The finite-difference solution of a test case as CSV text with the columns x, y, K, f and p.
++
++    ``grid`` is the number of interior nodes per side, and the table includes
++    the boundary nodes, where the pressure is zero.
++    """
++    _check_case(case, permeability)
++    _check("grid", grid, 2, 400)
++
++    def work() -> str:
++        import numpy as np
++        import torch
++
++        import darcy_pinn as d
++
++        c = d.make_case(case, permeability)
++        p = d.solve_fd(c, grid)
++        n = p.shape[0]
++        g = np.linspace(0, 1, n)
++        X, Y = np.meshgrid(g, g, indexing="ij")
++        xt = torch.tensor(X.reshape(-1, 1), dtype=torch.float32)
++        yt = torch.tensor(Y.reshape(-1, 1), dtype=torch.float32)
++        with torch.no_grad():
++            K = c.permeability(xt, yt).numpy().ravel()
++            f = c.source(xt, yt).numpy().ravel()
++        out = io.StringIO()
++        out.write("x,y,K,f,p\n")
++        for row in zip(X.ravel(), Y.ravel(), K, f, p.ravel()):
++            out.write(",".join(f"{v:.6g}" for v in row) + "\n")
++        return out.getvalue()
++
++    return await asyncio.to_thread(work)
