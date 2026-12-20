@@ -267,3 +267,11 @@ def test_the_real_queue_is_consistent():
 def test_the_readable_queue_is_current():
     items = json.loads((ROOT / "queue.json").read_text())["items"]
     assert (ROOT / "QUEUE.md").read_text() == load("queue_table").render(items), "run python3 scripts/queue_table.py"
+
+
+def test_a_push_starts_the_publisher_without_handing_it_keys():
+    pushed, publish = ((ROOT / ".github/workflows" / name).read_text() for name in ("pushed.yml", "publish.yml"))
+    assert "\nname: pushed\n" in pushed and "workflows: [pushed]" in publish, "the two workflows must share the name"
+    assert 'branches: ["claude/**"]' in pushed
+    assert "permissions: {}" in pushed and "secrets." not in pushed and "environment:" not in pushed
+    assert "push" not in publish.split("\non:\n")[1].split("\npermissions:")[0].split(), "a push must not start it directly"

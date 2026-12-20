@@ -8,7 +8,7 @@ This repository turns open-source oil and gas AI repositories into [PERD](https:
 
 1. A session reads [CLAUDE.md](CLAUDE.md), takes the next free area and reworks the original at its pinned commit.
 2. It pushes `jobs/NN/report.json` and `jobs/NN/change.patch` to a `claude/` branch. It holds no keys, and it cannot fork or publish.
-3. The [publisher](.github/workflows/publish.yml) runs twice an hour. It applies the patch to the original and runs the tests in the Python image of PERD, without access to the keys.
+3. The push starts the [publisher](.github/workflows/publish.yml) through a [small workflow without keys](.github/workflows/pushed.yml). The publisher always runs from `main`, and a daily timer starts it as well, in case a push was missed. It applies the patch to the original and runs the tests in the Python image of PERD, without access to the keys.
 4. A second job with the keys creates the fork, pushes the rework to its branch `perd` and publishes the workflow privately.
 5. The outcome goes to the ledger branch. A failed job stays out of the queue until a person starts it again.
 

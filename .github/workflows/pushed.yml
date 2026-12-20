@@ -1,0 +1,18 @@
+# Starts the publisher after a session has pushed its branch.
+#
+# GitHub runs this file as the pushed branch has it, so it holds no keys and
+# does no work. Its completion starts publish.yml, which always runs from main.
+name: pushed
+
+on:
+  push:
+    branches: ["claude/**"]
+
+permissions: {}
+
+jobs:
+  pushed:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - run: echo "The publisher looks for a new job now."

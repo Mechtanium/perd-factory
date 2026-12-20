@@ -2,11 +2,17 @@
 #
 # A session's branch is only ever read as data. The code here comes from main,
 # and the secrets live in the environment "publish", limited to main.
+#
+# A push to a claude/ branch runs pushed.yml, and its completion starts this
+# workflow. The daily timer picks up a job that such a start has missed.
 name: publish
 
 on:
+  workflow_run:
+    workflows: [pushed]
+    types: [completed]
   schedule:
-    - cron: "13,43 * * * *"
+    - cron: "43 5 * * *"
   workflow_dispatch:
     inputs:
       area:
