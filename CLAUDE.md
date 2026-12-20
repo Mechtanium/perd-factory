@@ -91,7 +91,7 @@ Set `ready` to `false` if the original does not run, if its result cannot be rep
 
 ## Licence and data
 
-`queue.json` names the licence of the original. Keep the licence file and the copyright line, credit the authors in the README and link to the original repository. Data often has terms of its own, apart from the licence of the code. The `data` field of the queue item says what is known. Repeat it in the README, and leave data out of the rework if its terms are unclear. Generate synthetic data in that case.
+`queue.json` names the licence of the original. Keep the licence file and the copyright line, credit the authors in the README and link to the original repository. Data often has terms of its own, apart from the licence of the code. The `data` field of the queue item says what is known. Repeat it in the README, and leave data out of the rework if its terms are unclear. Generate synthetic data in that case. Follow a decision of the owner in the `notes` of the queue item, if it keeps such data in the rework. The rules under "Trust" hold in all cases.
 
 ## The report
 

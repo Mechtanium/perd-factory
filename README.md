@@ -35,7 +35,7 @@ The check of a repository covers the wording of its licence file against the off
    ```
 
 3. Give the Claude GitHub app access to this repository.
-4. Create a cloud environment named "PERD pipeline" with limited network access, the default package managers, the extra hosts `download.pytorch.org` and `download-r2.pytorch.org`, and [setup.sh](setup.sh) as its setup script. Put no keys in it.
+4. Create a cloud environment named "PERD pipeline" with limited network access, the default package managers, the extra hosts `download.pytorch.org`, `download-r2.pytorch.org`, `gdr.openei.org`, `zenodo.org`, `huggingface.co` and `*.hf.co`, and [setup.sh](setup.sh) as its setup script. Put no keys in it.
 5. Create a scheduled task with this repository, that environment, no connectors and the text in [prompt.md](prompt.md).
 
 ## Review

@@ -219,7 +219,7 @@
     {
       "area": 17,
       "title": "Cluster spacing and perforation placement",
-      "status": "review",
+      "status": "ready",
       "repo": "warexxoft-alt/Perforation-Optimization",
       "commit": "a4dbdad8a25c2cb1b643e631c2f2072ab5324e93",
       "licence": "GPL-2.0",
@@ -228,21 +228,21 @@
       "name": "Perforation Optimizer",
       "task": "Optimize perforation and fracture parameters with surrogate models and NSGA-II.",
       "data": "Synthetic data from the code of the repository.",
-      "reason": "The licence is GPL-2.0. The fork and the workflow must stay under the GPL, so a person decides about this area."
+      "notes": "Decision of the owner: the workflow runs as a hosted service under GPL-2.0. Keep the whole rework under GPL-2.0, name that licence in perd.toml and the README, and link to the public source in the fork."
     },
     {
       "area": 18,
-      "title": "Proppant transport and pumping schedule design",
-      "status": "review",
+      "title": "Hydraulic fracturing simulation",
+      "status": "ready",
       "repo": "DennisWayo/Nordgren-FracSim",
       "commit": "01e11d1fac28c592af2f42a761bc20e12d6b23da",
       "licence": "MIT",
       "licence_file": "LICENSE",
-      "fork": "perd-nordgren-fracture",
-      "name": "Nordgren Fracture Growth",
-      "task": "Solve the Nordgren equation for fracture width with a physics-informed network and an implicit scheme.",
+      "fork": "perd-hydraulic-fracturing-simulation",
+      "name": "Hydraulic Fracturing Simulation",
+      "task": "Simulate the growth of a hydraulic fracture with the Nordgren equation, solved by a physics-informed network and by an implicit scheme.",
       "data": "Synthetic data from the code of the repository.",
-      "reason": "It covers fracture growth during pumping and has no proppant transport. The README gives no error values."
+      "notes": "Decision of the owner: present it as hydraulic fracturing simulation, not as proppant transport. The README reports training losses of 3.17e-9 and 7.06e-8 after about 750 s, but no error against a reference. Measure the error of the network against the implicit scheme. The part on quantum computing needs Qiskit and may stay out."
     },
     {
       "area": 19,
@@ -267,7 +267,7 @@
     {
       "area": 21,
       "title": "Autonomous production optimization",
-      "status": "review",
+      "status": "ready",
       "repo": "rahulpaul-07/autonomous-choke-controller",
       "commit": "ea5ccfa99443360211de62bf1e43e901c43cac05",
       "licence": "MIT",
@@ -275,8 +275,8 @@
       "fork": "perd-choke-controller",
       "name": "Autonomous Choke Control",
       "task": "Drive the production choke to a target rate with constrained model predictive control.",
-      "data": "Simulated by the code, plus one dataset from a company hackathon.",
-      "reason": "The dataset and slides of the hackathon carry no terms. Clear their use first, or leave them out."
+      "data": "Simulated by the code, plus one dataset and slides from a company hackathon, without separate terms.",
+      "notes": "Decision of the owner: keep the dataset and the slides of the hackathon, and use the dataset in the workflow. State in the README and in data_terms that no separate terms are given."
     },
     {
       "area": 22,
@@ -421,7 +421,7 @@
     {
       "area": 32,
       "title": "Digital mining of legacy records",
-      "status": "review",
+      "status": "ready",
       "repo": "mhnajafi7/pdf-report-table-extractor",
       "commit": "fb1a0b863cb31f8768bdebdc809c23ff5482a8cf",
       "licence": "Apache-2.0",
@@ -430,26 +430,26 @@
       "name": "Report Table Extractor",
       "task": "Find and crop the tables in daily drilling report PDFs.",
       "data": "One Utah FORGE report, CC BY 4.0, and reports of Australian operators without stated terms.",
-      "reason": "Decide about the operator reports in the repository first. The Utah FORGE report is safe to use."
+      "notes": "Decision of the owner: keep all reports and offer them as examples. Name the source of each group of reports, and state that the operator reports carry no terms."
     },
     {
       "area": 33,
       "title": "Semantic search for lessons learned",
-      "status": "review",
+      "status": "ready",
       "repo": "NRCan/geoscience_language_models",
       "commit": "e7bea27c949ac62f0fc6d8b6baa264716091a2da",
       "licence": "MIT",
       "licence_file": "LICENSE.md",
       "fork": "perd-geoscience-search",
       "name": "Geoscience Search",
-      "task": "Search geoscience text with word vectors trained on geological survey publications.",
-      "data": "Word vectors for mineral names only. The full vectors are on an external server.",
-      "reason": "Saved notebook outputs quote documents with non-commercial or confidential markings. The code and the vectors are MIT."
+      "task": "Search the documents that a user attaches by meaning and quote the matching passages, with word vectors trained on geological survey publications.",
+      "data": "Word vectors for mineral names, MIT. The full vectors are on an external server. Users attach their own documents.",
+      "notes": "Decision of the owner: users attach their own library, as PDF or text files. The workflow parses the files and quotes the matching passages with file name and page. The page and the examples must not quote the documents in the saved notebook outputs of the original. The bundled vectors cover mineral names only, so combine them with a text index such as BM25 and report the search quality against that index alone. Write synthetic documents for the example and the tests."
     },
     {
       "area": 34,
       "title": "Automated operational reporting",
-      "status": "review",
+      "status": "ready",
       "repo": "djimrastephane/DDR_UTAH_FORGE",
       "commit": "092fa7c7890d4a41f34ff8bd2cc7b2b938578edd",
       "licence": "MIT",
@@ -458,21 +458,21 @@
       "name": "Drilling Report Dashboard",
       "task": "Turn scanned daily drilling reports into a table of operations, lost time and progress.",
       "data": "Utah FORGE reports, CC BY 4.0, not in the repository.",
-      "reason": "The reports come from gdr.openei.org. Allow that host in the cloud environment, then set the status to ready."
+      "notes": "The reports come from gdr.openei.org. Bundle the reports that the example and the tests need, with credit to the Utah FORGE project. The original is tuned to the report template of well 16A(78)-32, so state that limit on the page."
     },
     {
       "area": 35,
       "title": "Methane leak detection with computer vision",
-      "status": "review",
-      "repo": "Kavin-Hanzo/Ch4_Plume-detection",
-      "commit": "39ac6463aabb106459daba314bd4dbf73159ed58",
+      "status": "ready",
+      "repo": "spaceml-org/plume-hunter",
+      "commit": "6d3d4cad09190b0acc6480525a7e899e96bc5fa3",
       "licence": "MIT",
       "licence_file": "LICENSE",
-      "fork": "perd-plume-segmentation",
+      "fork": "perd-plume-hunter",
       "name": "Methane Plume Segmentation",
-      "task": "Segment methane plumes in Sentinel-2 images.",
-      "data": "Three prepared samples in the repository.",
-      "reason": "The repository has weights, but no training code and no published score, so no result can be reproduced."
+      "task": "Outline methane plumes in hyperspectral images of the EMIT satellite sensor with a U-Net.",
+      "data": "UnorthoDOS tiles on Hugging Face, MIT, made from EMIT images of NASA. Only tiles with plumes are published.",
+      "notes": "The tiles come from huggingface.co, dataset SpaceML/UnorthoDOS, revision 7f7047221bf7ebc3ae059ffcbffd1ee8988e8720, with 5.6 MB per tile. The paper (arXiv 2509.00626) reports an IoU of 18.47% on orthorectified and 16.91% on unorthorectified held-out images, against 4.76% for the mag1c filter. The test split is not published and cannot be rebuilt, because it depends on unpublished tiles. The ONNX models of the repository reach 45% and 60% per tile on samples of 40 published tiles, but they were trained on most of them. Use them to check the pipeline only. Train on a subset of the tiles with an own split by scene for a held-out score, and compare with a simple filter."
     },
     {
       "area": 36,
@@ -533,7 +533,7 @@
     {
       "area": 40,
       "title": "Induced seismicity detection",
-      "status": "review",
+      "status": "ready",
       "repo": "sachalapins/U-GPD",
       "commit": "f6eb9b4f740f5d6bbebf977024d160f563c3e9c9",
       "licence": "MIT",
@@ -541,8 +541,8 @@
       "fork": "perd-seismic-phase-picker",
       "name": "Seismic Phase Picker",
       "task": "Detect P and S arrivals of small earthquakes with transfer learning.",
-      "data": "Nabro volcano records on Zenodo.",
-      "reason": "The records come from zenodo.org. Allow that host in the cloud environment, then set the status to ready. CapsPhase was rejected, because its sample records look like Hi-net data."
+      "data": "Nabro volcano records on Zenodo, record 4498549, CC BY 4.0, about 1 GB.",
+      "notes": "The records come from zenodo.org. The tables with the extension .pkl are pickle files, so do not unpickle them. Read the .h5 files, or extract the tables with a reader that runs no code. Bundle a small sample for the example and the tests."
     },
     {
       "area": 41,
@@ -627,7 +627,7 @@
     {
       "area": 49,
       "title": "Behavioural safety and near-miss analytics",
-      "status": "review",
+      "status": "ready",
       "repo": "Ppoloju/SIH-SIF-Precursor-Detection",
       "commit": "a8893b9e4dc24c148a8ca28118e34e1159b7cf19",
       "licence": "MIT",
@@ -636,7 +636,7 @@
       "name": "Serious Injury Precursors",
       "task": "Find precursors of serious injuries and fatalities in safety reports.",
       "data": "Reports of OSHA, MSHA and BSEE, public records of the United States, and synthetic reports.",
-      "reason": "The files take 882 MB after checkout, and all of them would enter the PERD image. Test one build by hand first."
+      "notes": "Decision of the owner: keep the folder docs with its 919 MB of raw files. Do not move, copy or rewrite those files, so that the patch stays small. Load only the files that an operation needs."
     },
     {
       "area": 50,
