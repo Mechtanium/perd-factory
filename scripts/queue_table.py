@@ -19,19 +19,21 @@ def render(items: list) -> str:
     ready = [(str(i["area"]), i["title"], link(i), i["licence"], i["data"]) for i in chosen["ready"]]
     review = [(str(i["area"]), i["title"], link(i), i["licence"], i["reason"]) for i in chosen["review"]]
     none = [(str(i["area"]), i["title"], i["reason"]) for i in chosen["none"]]
-    return "\n\n".join(
-        [
-            "# Queue",
-            "Made from `queue.json` by `python3 scripts/queue_table.py`. Edit `queue.json`, not this file.",
-            f"## Ready ({len(ready)})",
-            table(("Area", "Title", "Repository", "Licence", "Data"), ready),
+    parts = [
+        "# Queue",
+        "Made from `queue.json` by `python3 scripts/queue_table.py`. Edit `queue.json`, not this file.",
+        f"## Ready ({len(ready)})",
+        table(("Area", "Title", "Repository", "Licence", "Data"), ready),
+    ]
+    if review:
+        parts += [
             f"## For review ({len(review)})",
             "Sessions skip these areas until a person sets the status to `ready`.",
             table(("Area", "Title", "Repository", "Licence", "Open point"), review),
-            f"## No suitable repository ({len(none)})",
-            table(("Area", "Title", "Finding"), none),
         ]
-    ) + "\n"
+    if none:
+        parts += [f"## No suitable repository ({len(none)})", table(("Area", "Title", "Finding"), none)]
+    return "\n\n".join(parts) + "\n"
 
 
 if __name__ == "__main__":
