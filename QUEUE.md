@@ -2,7 +2,7 @@
 
 Made from `queue.json` by `python3 scripts/queue_table.py`. Edit `queue.json`, not this file.
 
-## Ready (44)
+## Ready (45)
 
 | Area | Title | Repository | Licence | Data |
 | --- | --- | --- | --- | --- |
@@ -13,7 +13,8 @@ Made from `queue.json` by `python3 scripts/queue_table.py`. Edit `queue.json`, n
 | 5 | Production forecasting | [ashrafalaghbari/GA-TCN-LSTM](https://github.com/ashrafalaghbari/GA-TCN-LSTM/tree/59ab38069bd7eb82b11b63a7e97f7f191bd1213d) | MIT | History of Volve well 15/9-F-14, in the repository. The terms of Equinor for the Volve data apply apart from the MIT licence. |
 | 6 | Type curve generation | [dorukalp/TypeWell_MCS_2023-2024](https://github.com/dorukalp/TypeWell_MCS_2023-2024/tree/8d99a8c176c13d5df1dd3aae32beca8e20251767) | MIT | Synthetic data from the code of the repository. |
 | 7 | Production performance driver analysis | [dpinero14/vaca-muerta-lab](https://github.com/dpinero14/vaca-muerta-lab/tree/92f0ebb7a53ae45cebdb73130d7126c32a265ccd) | MIT | Monthly production per well (Capitulo IV) and fracture data (Adjunto IV) of the Argentine Secretaria de Energia, CC BY 4.0, downloaded by scripts/download_data.py (about 150 MB). |
-| 8 | Scenario evaluation and economic optimization | [MatinShahin/petrokit](https://github.com/MatinShahin/petrokit/tree/98a9deb4df2800c669b14985eb7b21e6c5b349f8) | MIT | Synthetic data from the code of the repository. |
+| 8 | Scenario evaluation and economic optimization | [meilantiago/vaca-muerta-dca](https://github.com/meilantiago/vaca-muerta-dca/tree/ce445a2df25a858497d5cd7569084cc36576a1fd) | MIT | Monthly production of Vaca Muerta shale wells from the Argentine Secretaria de Energia (SESCO, Capitulo IV), processed into data/processed/vaca_muerta_prod.parquet, which is in the repository (about 6 MB). |
+| 9 | Field development concept generation | [patnr/MiniRes](https://github.com/patnr/MiniRes/tree/274bcdeafd7fc79aa81089efbaf481ed8fae5d1d) | MIT | The Egg benchmark model (Jansen et al., 2014), realization 1, flattened to 2D, in examples/egg.npz (73 KB) with the ECLIPSE 100 reference solution. It comes from JutulDarcy's copy of the TU Delft deck, under the 4TU General Terms of Use. The optional OPM mode uses the SPE9 deck (SPE9_REF.DATA, SPE9_REF.GRDECL and PERMVALUES.DATA, about 1 MB) and its stored ECLIPSE summary (eclipse-simulation/SPE9_CP.SMSPEC and .UNSMRY) from OPM/opm-tests at commit bc64864783c491308028488f47325c6895eeb9b4, to be copied into the rework. The decks of the sister repository OPM/opm-data are under the ODbL. |
 | 10 | Real-time drilling parameter optimization | [Blessing-Ekeh/Explainable-ROP-Prediction-FORGE](https://github.com/Blessing-Ekeh/Explainable-ROP-Prediction-FORGE/tree/882787be754c3ec93ae58f33cde1a03be740298a) | MIT | Well 58-32, in the repository. Utah FORGE data of the U.S. Department of Energy, CC BY 4.0. |
 | 11 | Drilling dysfunction detection | [hhuseynali/DrillSense](https://github.com/hhuseynali/DrillSense/tree/0839c001e5acc7f776146856a46c425e25f5185a) | MIT | Sample of well 16B(78)-32, in the repository. Utah FORGE data of the U.S. Department of Energy, CC BY 4.0. |
 | 12 | Kick detection and well control | [Greybeard00007/wellcontrol](https://github.com/Greybeard00007/wellcontrol/tree/3373a71a3fbf998cda481023594643ab75f9e5e9) | MIT | Synthetic data from the code of the repository. |
@@ -51,11 +52,10 @@ Made from `queue.json` by `python3 scripts/queue_table.py`. Edit `queue.json`, n
 | 49 | Behavioural safety and near-miss analytics | [Ppoloju/SIH-SIF-Precursor-Detection](https://github.com/Ppoloju/SIH-SIF-Precursor-Detection/tree/a8893b9e4dc24c148a8ca28118e34e1159b7cf19) | MIT | Reports of OSHA, MSHA and BSEE, public records of the United States, and synthetic reports. |
 | 50 | Uncertainty quantification for high-stakes decisions | [NatLabRockies/Value_of_Information_App](https://github.com/NatLabRockies/Value_of_Information_App/tree/8987c8935effb920ca33d5978a2669900ab2779e) | BSD-3-Clause | Geothermal templates of the INGENIOUS project, in the repository. No separate terms are stated. |
 
-## No suitable repository (6)
+## No suitable repository (5)
 
 | Area | Title | Finding |
 | --- | --- | --- |
-| 9 | Field development concept generation | Both candidates, arturfb/eda-psop and tabatabaei-mosi/SSA-WP, need a commercial reservoir simulator. |
 | 20 | Closed-loop autonomous fracturing | The search found no repository for closed-loop fracturing control. |
 | 41 | CO2 plume migration forecasting | The MIT surrogates keep their simulations private, and the remaining candidates are AGPL-3.0 without data. |
 | 43 | Regulatory compliance automation | The candidates cover finance, data protection and building codes. None covers petroleum regulation. |
