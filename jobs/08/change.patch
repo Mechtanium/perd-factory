@@ -1,0 +1,1983 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..0595ea7b9ee350998cbe3ae2b9728533367b350f
+--- /dev/null
++++ b/CHANGELOG.md
+@@ -0,0 +1,9 @@
++# Changelog
++
++## 0.1.0
++
++- First version as a PERD workflow, built on vaca-muerta-dca by Tiago Meilan.
++- New analog type curves by area and by operator, with merged area and operator names, and their economics (EUR, NPV10, payout and economic limit).
++- New backtest of the analog curves against one field-wide curve on the oil of the first 24 producing months, leave-one-well-out and on a temporal split.
++- The per-well decline fits, economics and modified Arps hindcast of the original serve as the operations decline_portfolio and well_forecast.
++- An uploaded production table with the columns of the bundled file replaces the bundled data.
+diff --git a/README.md b/README.md
+index f99b54a7c3c29a1d624f04dbfee6653400af606a..1ba13e2aedaf0f0870b802df5c44793b2b04bc70 100644
+--- a/README.md
++++ b/README.md
+@@ -1,219 +1,95 @@
+-# Vaca Muerta DCA & Economics
++# Analog Type Curve Economics
+ 
+-[![Tests](https://github.com/meilantiago/vaca-muerta-dca/actions/workflows/tests.yml/badge.svg)](https://github.com/meilantiago/vaca-muerta-dca/actions/workflows/tests.yml)
+-[![Python 3.10+](https://img.shields.io/badge/python-3.10+-3776AB.svg?style=flat&logo=python&logoColor=white)](https://www.python.org/)
+-[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
++Type curves for analog groups of Vaca Muerta shale oil wells, with the well economics of each curve (EUR, NPV10, payout and economic limit). Analog groups are areas or operators. A backtest shows whether a group curve predicts the oil of a new well better than one field-wide curve.
+ 
+-Decline curve analysis (DCA) and single-well economics for **Vaca Muerta horizontal oil
+-wells**, built on the public well-level production data of Argentina's Secretaría de
+-Energía (SESCO, Capítulo IV, unconventional wells).
++This workflow is a rework of [vaca-muerta-dca](https://github.com/meilantiago/vaca-muerta-dca) by Tiago Meilan, under the MIT licence. The decline models, the robust fitting, the well selection and the cash-flow model come from that repository and stay in `src/`. The README of the original is in `docs/UPSTREAM_README.md`.
+ 
+-What the code does:
++## Operations
+ 
+-1. Downloads the full monthly history of every unconventional well (2006 to the latest
+-   reported month) and keeps Neuquén-basin Vaca Muerta **shale** records.
+-2. Converts monthly volumes to **rates per producing day** (`prod_pet / tef`) and flags
+-   horizontal wells (from the well name) and wells with left-truncated history.
+-3. Fits Arps (exponential, hyperbolic, hyperbolic with terminal decline) and stretched
+-   exponential models by **robust least squares on log-rates**, returning a convergence
+-   flag, residual error and approximate parameter uncertainties.
+-4. Computes **EUR to the economic limit** and a **pre-income-tax NPV** and payout with
+-   explicit, illustrative cost and price assumptions.
+-5. Measures forecast accuracy with a **hindcast**: fit the first months after peak, predict
+-   the next 24 months, compare with what the well actually produced.
++| Operation | Purpose | Run time on the bundled data |
++| --- | --- | --- |
++| `type_curves` | Median type curves by area, by operator or for the field, extended with a modified Arps decline and valued | About 1 s |
++| `backtest` | Prediction of the oil of the first 24 producing months by the group curve and by the field-wide curve, leave-one-well-out or on a temporal split | About 1 s |
++| `decline_portfolio` | The per-well decline fits, EUR, NPV and 12-month hindcast of the original repository | About 75 s |
++| `well_forecast` | The decline fit and economics of one well, as JSON text | About 1 s |
+ 
+----
++All operations take an optional `table`, CSV text with one row per well and month and the columns `idpozo`, `sigla`, `empresa`, `areayacimiento`, `fecha_data`, `prod_pet` (m³) and `tef` (producing days). An empty table stands for the bundled file `data/processed/vaca_muerta_prod.parquet`, so a first run needs no upload. The other columns of the bundled file are derived when an upload lacks them.
+ 
+-## Results
++## Method
+ 
+-All numbers below come from `python -m src.pipeline` on the SESCO file downloaded on
+-2026-11-07 (data from 2006-01 to 2026-09).
++**Wells.** The population is the one of the original, horizontal oil wells (from the well name and the well type) whose history starts after the first month of the data set. The bundled file holds 2,075 such wells.
+ 
+-**Dataset.** 215,022 monthly records from 3,402 Vaca Muerta shale wells; 2,081 of them are
+-horizontal oil wells by name; 99 wells (all types) start in the first month of the data and
+-are treated as left-truncated. **1,590 wells** pass the selection (see Method).
++**Groups.** Area names that are variants of one area are merged before grouping. LOMA CAMPANA-LLL becomes LOMA CAMPANA, AGUADA PICHANA ESTE VACA MUERTA becomes AGUADA PICHANA ESTE, SAN ROQUE VACA MUERTA becomes SAN ROQUE and PUESTO PARADA NC becomes PUESTO PARADA. Operators that report under several legal entities are merged as well, for example the three Vista entities, the two Pan American Energy entities and the two Pluspetrol entities. A well belongs to the operator of its first producing month.
+ 
+-**Decline fits** (modified Arps, full post-peak history, 1,590 wells):
++**Type curve.** Month $k$ counts calendar months from the first producing month of a well, and months without a record count as zero. The type curve of a group is the median monthly oil volume over the wells of the group at each month $k$, kept while at least `min_wells` wells (10 by default) have reached that month. A modified Arps decline, fitted to the kept months from the peak on with the robust log-rate method of the original, extends the curve until the monthly cash flow turns negative or for 50 years at most. A group needs 12 kept months for a curve.
+ 
+-| | 10th pct | Median | 90th pct |
+-|---|---|---|---|
+-| qi (m3 per producing day) | 75 | 168 | 272 |
+-| Di (nominal, 1/month) | 0.044 | 0.180 | 0.567 |
+-| b | 0.00 | 1.27 | 2.00 |
+-| EUR (thousand m3) | 54 | 132 | 267 |
+-| EUR (thousand bbl) | 341 | 828 | 1,682 |
+-| Pre-income-tax NPV10 (MUSD) | -0.7 | 14.5 | 36.6 |
++**Economics.** The cash-flow model of the original values the curve as a new well, with CAPEX at month 0 and monthly cash flows discounted at 10 % per year. The default assumptions are illustrative round numbers, not quoted market data.
+ 
+-All fits report convergence; median log-RMSE is 0.33 (typical monthly scatter of a factor
+-of about 1.4 around the curve; the full history includes late-life interventions). 21 % of wells sit at the upper bound b = 2. Under the illustrative
+-assumptions below, 89 % of wells have a positive NPV, 6.6 % never pay out, and the median
+-payout of those that do is 14 months.
++| Assumption | Default |
++| --- | --- |
++| Oil price | 70 USD/bbl |
++| Royalty on wellhead value | 12 % |
++| Gross income tax on sales | 3 % |
++| Variable OPEX | 6 USD/bbl |
++| Fixed OPEX | 10,000 USD/month |
++| CAPEX | 13 MUSD |
++| Discount rate | 10 % per year |
+ 
+-**Hindcast** (fit the first N months after the peak, predict cumulative oil over the next
+-24 months; error = predicted / actual - 1):
++**Backtest.** The target is the oil of a well's first 24 producing months. Only wells with at least 24 months on record take part, 1,324 in the bundled file. The prediction is the sum of the first 24 months of the median curve, and the error of a well is
+ 
+-| Model | N = 6 (1,002 wells): median error | median abs. error | N = 12 (910 wells): median error | median abs. error | within ±20 % (N = 12) |
+-|---|---|---|---|---|---|
+-| Modified Arps | -19 % | 33 % | -11 % | 26 % | 40 % |
+-| Hyperbolic Arps | -19 % | 33 % | -11 % | 26 % | 40 % |
+-| Stretched exponential | -33 % | 43 % | -23 % | 32 % | 30 % |
+-| Stretched exp. + random forest on residuals | -33 % | 44 % | -19 % | 33 % | 32 % |
+-| Exponential | -52 % | 53 % | -46 % | 48 % | 13 % |
++$$e = \frac{\hat{V}}{V} - 1$$
+ 
+-Arps models are the most accurate of those tested, but **all models under-predict on
+-median** and single-well errors are wide (10th-90th percentile for modified Arps with
+-N = 12: -60 % to +41 %). The random-forest residual model, which uses time as its only
+-feature, is not better than plain Arps and is not part of the pipeline (notebook 04).
++where:
+ 
+-![DCA results](assets/dca_results.png)
++- $\hat{V}$ is the cumulative oil of the type curve over the first 24 months,
++- $V$ is the oil the well produced over the same months.
+ 
+-*Top and bottom-left: among wells with at least 4 years on record, the ones closest to the
+-10th / 50th / 90th EUR percentile of the portfolio (labelled P90 / P50 / P10, industry
+-convention), with the fitted modified Arps curve, forecast (first 20 years shown) and
+-economic limit. The top-left well shows a typical failure mode: shut-ins and later
+-interventions break the single-decline assumption, and a full-history fit is a poor
+-description of it. Bottom-right: hindcast error distribution per model.*
++The leave-one-well-out split predicts each well from curves built without it. The temporal split builds the curves from wells that started in 2021 or earlier (605 wells) and predicts the wells that started from 2022 to 2024 (719 wells). A group with fewer than 10 training wells falls back to the field-wide curve. The field-wide curve is the benchmark.
+ 
+----
++## Results
+ 
+-## Method
++**Reproduction of the original.** `python -m src.pipeline` and the operation `decline_portfolio` give the numbers of the original README on the bundled file.
+ 
+-**Data.** `src/data/download_sesco.py` fetches the SESCO "Producción de Pozos de Gas y
+-Petróleo No Convencional" CSV (~150 MB) from datos.gob.ar. `src/data/preprocessor.py`
+-filters basin = Neuquina, formation = Vaca Muerta, resource subtype = SHALE, and writes
+-`data/processed/vaca_muerta_prod.parquet` (included in the repo, ~6 MB).
+-
+-**Well selection** (`src.pipeline.eligible_wells`, used everywhere): horizontal wells by
+-naming convention (`(h)` / trailing `h`), oil wells (`tipopozo = Petrolífero`), first
+-record later than the first month of the dataset (otherwise the history may be
+-left-truncated), and at least 12 usable months after the peak. A month is usable if it has
+-at least 7 producing days.
+-
+-**Rates.** `q = monthly volume / producing days`. Months with zero producing days and zero
+-volume are shut-ins (rate 0); months with volume but zero producing days are inconsistent
+-records and are excluded. `t = 0` is the peak-rate month within the first six producing
+-months.
+-
+-**Fitting** (`src/models/arps.py`). `scipy.optimize.least_squares` on
+-`ln(q_obs) - ln(q_model)` with a `soft_l1` loss and `f_scale = 0.25`, from several starting
+-points. Log space weights every month by its relative misfit instead of letting the
+-high-rate early months dominate; the robust loss limits the pull of residual downtime
+-months. Bounds: `0 <= b <= 2` (b = 2 corresponds to transient linear flow). The same model
+-is used to fit and to forecast. Each fit reports `converged`, log-RMSE, RMSE and
+-Gauss-Newton 1-sigma parameter uncertainties.
+-
+-**Terminal decline.** The modified Arps model switches from hyperbolic to exponential when
+-the instantaneous decline reaches 8 %/yr *effective*, i.e. a nominal
+-`-ln(1 - 0.08) / 12 = 0.00695` per month.
+-
+-**EUR.** Cumulative production to date plus the forecast from the month after the last
+-report until the rate reaches the economic limit (or 50 years). The forecast is scaled by
+-the well's historical uptime (median producing days / calendar days).
+-
+-**Economics** (`src/models/economics.py`). Oil only. Monthly cash flow = volume x
+-(wellhead price - royalty on wellhead value - gross income tax on sales - variable OPEX)
+-- fixed OPEX. NPV = -CAPEX + discounted monthly cash flows (end-of-month, 10 %/yr
+-effective). The economic limit is the volume at which monthly cash flow is zero.
+-
+-| Assumption (illustrative, change in `EconomicEvaluator`) | Default |
+-|---|---|
+-| Realised oil price | 70 USD/bbl |
+-| Transport / treatment to wellhead | 0 USD/bbl |
+-| Royalty (on wellhead value) | 12 % |
+-| Gross income tax (IIBB, on sales) | 3 % |
+-| Variable OPEX | 6 USD/bbl |
+-| Fixed OPEX | 10,000 USD/month |
+-| CAPEX (drilling + completion) | 13 MUSD |
+-| Discount rate | 10 %/yr |
++| Quantity | Original README | Reproduced |
++| --- | --- | --- |
++| Wells passing the selection | 1,590 | 1,590 |
++| Median EUR | 828 kbbl | 828 kbbl |
++| Median NPV10 | 14.5 MUSD | 14.5 MUSD |
++| 12-month hindcast, modified Arps, median absolute error | 26 % (910 wells) | 25.8 % (910 wells) |
++| 12-month hindcast, median error | -11 % | -11.1 % |
++| 6-month hindcast, median absolute error | 33 % (1,002 wells) | 32.9 % (1,002 wells) |
+ 
+-These are round-number assumptions for illustration, not quoted market data. Every well is
+-valued as if drilled today under the same assumptions, regardless of its actual vintage.
++**Backtest of the analog curves** (first 24 months, all test wells, median absolute error, median error and share within 20 %).
+ 
+----
++| Grouping and split | Wells | Field-wide curve | Analog curve |
++| --- | --- | --- | --- |
++| Area, leave-one-well-out | 1,324 | 29.7 %, -4.2 %, 34 % | 27.5 %, -1.1 %, 38 % |
++| Area, temporal | 719 | 32.1 %, -25.4 %, 27 % | 28.7 %, -12.0 %, 34 % |
++| Operator, leave-one-well-out | 1,324 | 29.7 %, -4.2 %, 34 % | 28.4 %, -3.1 %, 35 % |
++| Operator, temporal | 719 | 32.1 %, -25.4 %, 27 % | 31.8 %, -19.3 %, 30 % |
+ 
+-## Limitations
++Area curves beat the field-wide curve on both splits, and operator curves beat it by a small margin. The gain is modest. Single-well errors stay wide, with a median absolute error near 28 %, and the 10th to 90th percentile range of the area curve on the temporal split runs from -51 % to +53 %. On the temporal split all curves under-predict newer wells, because completions improved over time and the curves come from older wells. The method has no random initial weights, so seeds do not change the results.
+ 
+-What was fixed in this version and what remains open:
+-
+-- **Fixed:** left truncation (full history is now loaded and wells starting in the first
+-  month of the dataset are excluded), rates normalised by producing days, robust loss with
+-  an explicit scale, consistent fit/forecast model, convergence flag and uncertainties,
+-  EUR to an economic limit, effective-to-nominal terminal decline, NPV with CAPEX and
+-  royalties on the wellhead value, conventional/tight records excluded.
+-- **Systematic under-prediction.** In the hindcast every model under-predicts the next
+-  24 months on median (-11 % for Arps with 12 months of history). EURs from short histories
+-  are therefore more likely low than high. The cause was not isolated (candidates: choke
+-  management, the b <= 2 bound, later interventions).
+-- **b is poorly constrained** for many wells: 21 % of fits sit at b = 2 and 13 % at b = 0.
+-- **One decline segment per well.** Wells with long shut-ins, refracs or artificial-lift
+-  changes are fitted with a single curve over their whole post-peak history; there is no
+-  segmentation, so those fits (high log-RMSE) should not be trusted.
+-- **Horizontality** is inferred from the well name. Wells named without the `h` suffix
+-  are excluded even if horizontal.
+-- **No completion data** (lateral length, proppant, stages, spacing). Forecasts are per
+-  well, not normalised by lateral length, and there are no cross-well predictors.
+-- **Single-phase economics.** Gas revenue, income tax, export duties, price decks and
+-  inflation are not modelled; the NPV is a screening number, not a valuation.
+-- **One terminal decline** (8 %/yr) for every well; it is an assumption, not fitted.
+-- **Uncertainties** are local (Gauss-Newton) approximations; they are not a P10-P90 range.
+-
+----
+-
+-## Repository layout
+-
+-```text
+-vaca-muerta-dca/
+-├── assets/dca_results.png          # README figure (python -m src.visualization.plots)
+-├── data/
+-│   ├── processed/vaca_muerta_prod.parquet
+-│   └── raw/                        # ignored; SESCO CSV download
+-├── notebooks/
+-│   ├── 02_decline_models.ipynb     # model comparison on top wells, portfolio distributions
+-│   ├── 03_robust_fitting.ipynb     # rate normalisation, loss choice (synthetic + real hindcast)
+-│   └── 04_hindcast.ipynb           # out-of-sample accuracy of every model
+-├── src/
+-│   ├── data/download_sesco.py      # dataset download
+-│   ├── data/preprocessor.py        # filtering, rates, flags -> parquet
+-│   ├── models/arps.py              # decline models, fitting, EUR
+-│   ├── models/economics.py         # cash flow, NPV, payout, economic limit
+-│   ├── pipeline.py                 # well selection, per-well evaluation, hindcast, CLI summary
+-│   └── visualization/plots.py      # figures
+-└── tests/                          # pytest suite
+-```
++## Limitations
+ 
+----
++- The median of a month comes from the wells that reached it. The late months of a curve rest on the oldest wells, which had shorter laterals and smaller completions, so the long tail and the EUR of a curve are conservative for new wells. The field-wide curve has an EUR of 559 kbbl, below the median well EUR of 828 kbbl from the per-well fits.
++- Groups with short histories, such as LA ANGOSTURA SUR II with 12 months, carry most of their EUR in the Arps extension. Values of b near 2 give large EURs, for example EL TRAPIAL ESTE.
++- The curves do not normalize by lateral length, proppant or spacing, because the public data have no completion data.
++- The economics value oil only, before income tax, with one price and no inflation. The NPV is a screening number, not a valuation.
++- The limitations of the original, listed in `docs/UPSTREAM_README.md`, still hold for `decline_portfolio` and `well_forecast`.
+ 
+-## Quickstart
++## Data
+ 
+-```bash
+-git clone https://github.com/meilantiago/vaca-muerta-dca.git
+-cd vaca-muerta-dca
+-python -m venv .venv
+-source .venv/bin/activate            # Windows: .venv\Scripts\activate
+-pip install -e ".[dev]"              # add ,notebooks for Jupyter
+-
+-python -m pytest -q                  # unit tests
+-python -m src.pipeline               # portfolio summary + hindcast (several minutes)
+-python -m src.visualization.plots    # regenerate assets/dca_results.png
+-```
++The bundled file `data/processed/vaca_muerta_prod.parquet` (about 6 MB) holds the monthly production of 3,402 Vaca Muerta shale wells from 2006-01 to 2026-09. It comes from the data set "Producción de Pozos de Gas y Petróleo No Convencional" of the Secretaría de Energía de Argentina (SESCO, Capítulo IV), published on datos.gob.ar and processed by Tiago Meilan with `src/data/preprocessor.py`. Credit the Secretaría de Energía when using the data, and check the terms of the data set on datos.gob.ar before reuse. The workflow never downloads data at run time.
+ 
+-To rebuild the processed dataset from the source:
++## Running locally
+ 
+ ```bash
+-python -m src.data.download_sesco
+-python -m src.data.preprocessor
++pip install -r requirements.txt perd-worker pytest
++python -m pytest -q
++python -m src.pipeline   # the original summary, about 5 minutes
+ ```
+ 
+----
+-
+-## Author
+-
+-**Tiago Meilan** - Physics student (UBA), Buenos Aires, Argentina
+-
+-- [LinkedIn](https://www.linkedin.com/in/tiago-meilan-6a723a260/)
+-- [GitHub](https://github.com/meilantiago)
+-- [meilantiago@gmail.com](mailto:meilantiago@gmail.com)
+-
+-## License
++## Credits
+ 
+-MIT, see [LICENSE](LICENSE).
++Decline curve analysis, robust fitting, economics and data processing by Tiago Meilan, [vaca-muerta-dca](https://github.com/meilantiago/vaca-muerta-dca), MIT licence, copyright line in `LICENSE`. Production data by the Secretaría de Energía de la Nación, Argentina.
+diff --git a/analog_economics.py b/analog_economics.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..585efb002a1479839379113fac4b20aa2a451dca
+--- /dev/null
++++ b/analog_economics.py
+@@ -0,0 +1,453 @@
++"""Analog type curves and their well economics for Vaca Muerta shale oil wells.
++
++This module adds analog grouping to the decline curve and economics code of Tiago Meilan's
++``vaca-muerta-dca`` (``src/``). It groups horizontal oil wells by area or by operator, builds
++a median type curve for each group, extends it with a modified Arps decline, and values it
++with the cash-flow model of ``src.models.economics``. It also measures how well a group curve
++predicts the oil of a well's first producing months, against one field-wide curve.
++
++The module imports without PERD. ``workflow.py`` serves it as PERD operations.
++
++The definitions below hold throughout the module.
++
++* A month index :math:`k = 1, 2, \\dots` counts calendar months from the first producing month of a well (``mes_relativo`` in the data). Months without a record count as zero volume.
++* A type curve is the median, over the wells of a group, of the monthly oil volume at each month index. It is kept while at least ``min_wells`` wells have reached that month, and a modified Arps decline fitted to the kept months extends it until the economic limit.
++* The prediction error of a well is :math:`e = \\hat{V} / V - 1`, where :math:`\\hat{V}` is the cumulative oil of the type curve over the first ``months`` months and :math:`V` is the oil that the well produced over the same months.
++"""
++
++from __future__ import annotations
++
++import io
++import math
++import re
++from collections.abc import Callable, Iterator
++from dataclasses import dataclass, field
++from functools import lru_cache
++from pathlib import Path
++
++import numpy as np
++import pandas as pd
++
++from src.models.arps import DAYS_PER_MONTH, ArpsModeler
++from src.models.economics import M3_TO_BBL, EconomicEvaluator
++
++DATA_FILE = Path(__file__).resolve().parent / "data" / "processed" / "vaca_muerta_prod.parquet"
++
++GROUPINGS = ("area", "operator", "field")
++SPLITS = ("loo", "temporal")
++FIELD = "FIELD-WIDE"
++D_TERM_ANNUAL = 0.08
++T_MAX_MONTHS = 600
++PEAK_WINDOW = 6
++MIN_CURVE_MONTHS = 12  # median months needed before a decline can extend a curve
++
++BASE_COLUMNS = ("idpozo", "sigla", "empresa", "areayacimiento", "fecha_data", "prod_pet", "tef")
++
++# Suffixes that name the same area in a second way in the SESCO records.
++AREA_SUFFIXES = ("-LLL", " VACA MUERTA", " NC")
++
++# Operators that report under several legal entities.
++OPERATOR_PREFIXES = {
++    "VISTA ": "VISTA",
++    "PAN AMERICAN ": "PAN AMERICAN ENERGY",
++    "PLUSPETROL ": "PLUSPETROL",
++    "GEOPARK ": "GEOPARK",
++    "WINTERSHALL ": "WINTERSHALL",
++}
++LEGAL_FORMS = re.compile(
++    r"\s*\((SUCURSAL ARGENTINA)\)|\s+(S\.?A\.?U?\.?|SAU\.?|S\.?R\.?L\.?|LLC|LTD\.?|SL|INC)$"
++)
++
++
++# ---------------------------------------------------------------------------
++# Names
++# ---------------------------------------------------------------------------
++
++def normalize_area(name: str) -> str:
++    """Area name in capitals, with variant suffixes such as "-LLL" removed.
++
++    For example, LOMA CAMPANA-LLL becomes LOMA CAMPANA and AGUADA PICHANA ESTE VACA MUERTA becomes AGUADA PICHANA ESTE.
++    """
++    text = " ".join(str(name).upper().split())
++    changed = True
++    while changed:
++        changed = False
++        for suffix in AREA_SUFFIXES:
++            if text.endswith(suffix) and len(text) > len(suffix):
++                text = text[: -len(suffix)].strip()
++                changed = True
++    return text
++
++
++def normalize_operator(name: str) -> str:
++    """Operator name in capitals, with legal forms removed and known entities merged.
++
++    For example, VISTA OIL & GAS ARGENTINA SAU and VISTA ENERGY ARGENTINA SAU both become VISTA.
++    """
++    text = " ".join(str(name).upper().split())
++    for prefix, merged in OPERATOR_PREFIXES.items():
++        if text.startswith(prefix):
++            return merged
++    previous = None
++    while previous != text:
++        previous = text
++        text = LEGAL_FORMS.sub("", text).strip(" .,")
++    return text
++
++
++# ---------------------------------------------------------------------------
++# Data
++# ---------------------------------------------------------------------------
++
++@lru_cache(maxsize=1)
++def _bundled() -> pd.DataFrame:
++    return pd.read_parquet(DATA_FILE)
++
++
++def load_production(table: str = "") -> pd.DataFrame:
++    """The monthly production table, from CSV text or, if empty, from the bundled SESCO file.
++
++    The CSV text needs the columns idpozo, sigla, empresa, areayacimiento, fecha_data, prod_pet and tef, one row per well and month, with volumes in cubic metres and producing days in days. The other columns of the bundled file (is_oil_well or well_type, is_horizontal, left_truncated, fecha_inicio, mes_relativo, q_oil_m3d) are derived when they are missing.
++    """
++    if not table.strip():
++        return _bundled().copy()
++    try:
++        raw = pd.read_csv(io.StringIO(table))
++    except (pd.errors.ParserError, pd.errors.EmptyDataError, UnicodeDecodeError) as error:
++        raise ValueError(f"The table is not readable CSV text ({error}). Upload a comma-separated file with a header row.") from None
++    return prepare_production(raw)
++
++
++def _as_bool(values: pd.Series) -> pd.Series:
++    if values.dtype == bool:
++        return values
++    text = values.astype(str).str.strip().str.lower()
++    return text.isin(("true", "1", "yes", "t", "y"))
++
++
++def prepare_production(raw: pd.DataFrame) -> pd.DataFrame:
++    """Check an uploaded table and derive the columns of the bundled file."""
++    missing = [c for c in BASE_COLUMNS if c not in raw.columns]
++    if missing:
++        raise ValueError(f"The table has no column {', '.join(missing)}. It needs {', '.join(BASE_COLUMNS)}, as in the bundled SESCO file.")
++    df = raw.copy()
++    df["fecha_data"] = pd.to_datetime(df["fecha_data"], errors="coerce")
++    for name in ("prod_pet", "tef"):
++        df[name] = pd.to_numeric(df[name], errors="coerce")
++    df = df.dropna(subset=["idpozo", "fecha_data", "prod_pet", "tef"])
++    df = df[(df["prod_pet"] >= 0) & (df["tef"] >= 0)]
++    if df.empty:
++        raise ValueError("The table has no usable rows. Check that fecha_data holds dates and that prod_pet and tef hold non-negative numbers.")
++    df["fecha_data"] = df["fecha_data"].dt.to_period("M").dt.to_timestamp()
++    df = df.drop_duplicates(["idpozo", "fecha_data"], keep="last").sort_values(["idpozo", "fecha_data"])
++    days = df["fecha_data"].dt.days_in_month
++    df["tef"] = np.minimum(df["tef"], days)
++    with np.errstate(divide="ignore", invalid="ignore"):
++        df["q_oil_m3d"] = np.where(df["tef"] > 0, df["prod_pet"] / df["tef"], np.where(df["prod_pet"] > 0, np.nan, 0.0))
++
++    if "is_horizontal" in df.columns:
++        df["is_horizontal"] = _as_bool(df["is_horizontal"])
++    else:
++        from src.data.preprocessor import is_horizontal_name
++
++        df["is_horizontal"] = df["sigla"].map(is_horizontal_name)
++    if "is_oil_well" in df.columns:
++        df["is_oil_well"] = _as_bool(df["is_oil_well"])
++    else:
++        kind = next((c for c in ("well_type", "tipopozo") if c in df.columns), None)
++        if kind is None:
++            df["is_oil_well"] = True
++        else:
++            df["is_oil_well"] = df[kind].fillna("").astype(str).str.lower().str.startswith("petrol")
++    if "left_truncated" in df.columns:
++        df["left_truncated"] = _as_bool(df["left_truncated"])
++    else:
++        first = df.groupby("idpozo")["fecha_data"].transform("min")
++        df["left_truncated"] = first == df["fecha_data"].min()
++
++    if "fecha_inicio" in df.columns and "mes_relativo" in df.columns:
++        df["fecha_inicio"] = pd.to_datetime(df["fecha_inicio"], errors="coerce")
++        df["mes_relativo"] = pd.to_numeric(df["mes_relativo"], errors="coerce")
++        df = df.dropna(subset=["fecha_inicio", "mes_relativo"])
++    else:
++        active = (df["tef"] > 0) | (df["prod_pet"] > 0)
++        start = df[active].groupby("idpozo")["fecha_data"].min().rename("fecha_inicio")
++        df = df.drop(columns=[c for c in ("fecha_inicio", "mes_relativo") if c in df.columns])
++        df = df.merge(start, on="idpozo", how="inner")
++        df = df[df["fecha_data"] >= df["fecha_inicio"]].copy()
++        df["mes_relativo"] = (
++            (df["fecha_data"].dt.year - df["fecha_inicio"].dt.year) * 12
++            + (df["fecha_data"].dt.month - df["fecha_inicio"].dt.month) + 1
++        )
++    df["mes_relativo"] = df["mes_relativo"].astype("int32")
++    if df.empty:
++        raise ValueError("No well in the table has a producing month. Check the columns prod_pet and tef.")
++    return df.reset_index(drop=True)
++
++
++@dataclass
++class Well:
++    """The monthly oil volumes of one well from its first producing month."""
++
++    idpozo: int
++    sigla: str
++    area: str
++    operator: str
++    start: pd.Timestamp
++    volumes: np.ndarray  # m3 per calendar month, index 0 is month 1
++
++    @property
++    def start_year(self) -> int:
++        return int(self.start.year)
++
++    def group(self, by: str) -> str:
++        return {"area": self.area, "operator": self.operator, "field": FIELD}[by]
++
++    def cumulative(self, months: int) -> float:
++        return float(self.volumes[:months].sum())
++
++
++def analog_wells(df: pd.DataFrame) -> list[Well]:
++    """Horizontal oil wells with untruncated history, the population of ``src.pipeline``.
++
++    The area is normalized with :func:`normalize_area`, and the operator is the normalized operator of the first producing month.
++    """
++    first = df.sort_values(["idpozo", "mes_relativo"]).groupby("idpozo").first()
++    keep = first[first["is_horizontal"] & first["is_oil_well"] & ~first["left_truncated"]].index
++    wells = []
++    for idpozo, g in df[df["idpozo"].isin(keep)].groupby("idpozo"):
++        months = g["mes_relativo"].to_numpy(dtype=int)
++        volumes = np.zeros(int(months.max()))
++        volumes[months - 1] = g["prod_pet"].to_numpy(dtype=float)
++        row = first.loc[idpozo]
++        wells.append(Well(
++            idpozo=int(idpozo), sigla=str(row["sigla"]), area=normalize_area(row["areayacimiento"]),
++            operator=normalize_operator(row["empresa"]), start=pd.Timestamp(row["fecha_inicio"]), volumes=volumes,
++        ))
++    return wells
++
++
++# ---------------------------------------------------------------------------
++# Type curves
++# ---------------------------------------------------------------------------
++
++@dataclass
++class TypeCurve:
++    """A group type curve and its economics."""
++
++    group: str
++    n_wells: int
++    median_volumes: np.ndarray        # m3 per month from the data, months 1..len
++    counts: np.ndarray                # wells behind each median month
++    volumes: np.ndarray               # median months plus the forecast to the economic limit
++    params: dict = field(default_factory=dict)
++    eur_m3: float = math.nan
++    npv_usd: float = math.nan
++    payout_months: int | None = None
++
++    def cumulative(self, months: int) -> float:
++        return float(self.volumes[:months].sum())
++
++    @property
++    def months_from_data(self) -> int:
++        return len(self.median_volumes)
++
++
++def median_curve(volume_rows: list[np.ndarray], min_wells: int, months: int | None = None) -> tuple[np.ndarray, np.ndarray]:
++    """Median monthly volume at each month index, kept while ``min_wells`` wells reach that month."""
++    if not volume_rows:
++        return np.zeros(0), np.zeros(0, dtype=int)
++    length = max(len(v) for v in volume_rows) if months is None else months
++    matrix = np.full((len(volume_rows), length), np.nan)
++    for i, v in enumerate(volume_rows):
++        n = min(len(v), length)
++        matrix[i, :n] = v[:n]
++    counts = np.sum(np.isfinite(matrix), axis=0)
++    kept = int(np.argmax(counts < min_wells)) if np.any(counts < min_wells) else length
++    if kept == 0:
++        return np.zeros(0), np.zeros(0, dtype=int)
++    return np.nanmedian(matrix[:, :kept], axis=0), counts[:kept]
++
++
++def build_type_curve(group: str, volume_rows: list[np.ndarray], economics: EconomicEvaluator,
++                     min_wells: int = 10, d_term_annual: float = D_TERM_ANNUAL) -> TypeCurve | None:
++    """Median type curve of a group, extended with a modified Arps decline and valued.
++
++    The Arps model is fitted by the robust log-rate method of ``src.models.arps`` to the calendar-day rates of the median months from the peak month on. The forecast starts after the last median month and stops at the economic limit or at 50 years.
++
++    Returns ``None`` if fewer than ``min_wells`` wells reach month 12, the shortest curve that carries a decline here, or if the median months after the peak hold fewer than five positive rates.
++    """
++    medians, counts = median_curve(volume_rows, min_wells)
++    if len(medians) < MIN_CURVE_MONTHS:
++        return None
++    rate = medians / DAYS_PER_MONTH
++    peak = int(np.argmax(rate[:PEAK_WINDOW]))
++    t = np.arange(len(rate) - peak, dtype=float)
++    q = rate[peak:]
++    if np.sum(q > 0) < 5:
++        return None
++    model = ArpsModeler("modified", d_term_annual=d_term_annual)
++    model.fit(t, q)
++    params = {k: float(v) for k, v in model.params.items()}
++    n_left = T_MAX_MONTHS - len(medians)
++    t_future = t[-1] + 1 + np.arange(max(n_left, 0))
++    future = economics.truncate_at_economic_limit(model.predict(t_future) * DAYS_PER_MONTH)
++    volumes = np.concatenate([medians, future])
++    return TypeCurve(
++        group=group, n_wells=len(volume_rows), median_volumes=medians, counts=counts, volumes=volumes,
++        params=params, eur_m3=float(volumes.sum()), npv_usd=float(economics.calculate_npv(volumes)),
++        payout_months=economics.calculate_payout_time(volumes),
++    )
++
++
++def type_curves(wells: list[Well], by: str = "area", min_wells: int = 10,
++                economics: EconomicEvaluator | None = None) -> Iterator[TypeCurve]:
++    """Type curves of the field and of the groups with at least ``min_wells`` wells over 12 months, largest groups first."""
++    check_grouping(by)
++    economics = economics or EconomicEvaluator()
++    field_curve = build_type_curve(FIELD, [w.volumes for w in wells], economics, min_wells)
++    if field_curve is not None:
++        yield field_curve
++    if by == "field":
++        return
++    groups: dict[str, list[np.ndarray]] = {}
++    for w in wells:
++        groups.setdefault(w.group(by), []).append(w.volumes)
++    for name, rows in sorted(groups.items(), key=lambda item: (-len(item[1]), item[0])):
++        if len(rows) >= min_wells:
++            curve = build_type_curve(name, rows, economics, min_wells)
++            if curve is not None:
++                yield curve
++
++
++# ---------------------------------------------------------------------------
++# Backtest
++# ---------------------------------------------------------------------------
++
++@dataclass
++class Prediction:
++    """The predicted and actual oil of one well over its first months."""
++
++    idpozo: int
++    sigla: str
++    group: str
++    start_year: int
++    actual_m3: float
++    field_m3: float
++    analog_m3: float
++    analog_used: bool     # False when the group had too few training wells and the field curve stood in
++    n_analogs: int
++
++    @property
++    def field_error(self) -> float:
++        return self.field_m3 / self.actual_m3 - 1.0
++
++    @property
++    def analog_error(self) -> float:
++        return self.analog_m3 / self.actual_m3 - 1.0
++
++
++def _curve_sum(matrix: np.ndarray) -> float:
++    """Cumulative volume of the median curve of complete wells."""
++    return float(np.median(matrix, axis=0).sum())
++
++
++def backtest(wells: list[Well], by: str = "area", split: str = "loo", months: int = 24,
++             min_wells: int = 10, cutoff_year: int = 2021,
++             progress: Callable[[int, int], None] | None = None) -> list[Prediction]:
++    """Predict the oil of a well's first ``months`` months from a group curve and from the field curve.
++
++    Only wells with at least ``months`` months on record take part, as training wells and as test wells, so the median of every month comes from the same wells.
++
++    * ``split="loo"`` leaves one well out. The curves that predict a well come from all other wells.
++    * ``split="temporal"`` trains on wells that started producing in ``cutoff_year`` or earlier and predicts the wells that started later.
++
++    A group with fewer than ``min_wells`` training wells has no analog curve, and the field curve stands in for it.
++    """
++    check_grouping(by)
++    if split not in SPLITS:
++        raise ValueError(f"split must be one of {', '.join(SPLITS)}, not {split!r}.")
++    complete = [w for w in wells if len(w.volumes) >= months and w.cumulative(months) > 0]
++    if split == "loo":
++        train, test = complete, complete
++    else:
++        train = [w for w in complete if w.start_year <= cutoff_year]
++        test = [w for w in complete if w.start_year > cutoff_year]
++    if len(train) < min_wells or not test:
++        raise ValueError(
++            f"The split leaves {len(train)} training wells and {len(test)} test wells with {months} months on record. "
++            "Lower months or min_wells, or move cutoff_year."
++        )
++    matrix = np.array([w.volumes[:months] for w in train])
++    index = {w.idpozo: i for i, w in enumerate(train)}
++    groups: dict[str, list[int]] = {}
++    for i, w in enumerate(train):
++        groups.setdefault(w.group(by), []).append(i)
++    field_all = _curve_sum(matrix)
++    group_all = {g: _curve_sum(matrix[rows]) for g, rows in groups.items()}
++
++    out = []
++    for n, w in enumerate(test):
++        name = w.group(by)
++        rows = groups.get(name, [])
++        mine = index.get(w.idpozo) if split == "loo" else None
++        if mine is None:
++            field_m3 = field_all
++            peers = rows
++            analog_m3 = group_all.get(name, math.nan)
++        else:
++            field_m3 = _curve_sum(np.delete(matrix, mine, axis=0))
++            peers = [r for r in rows if r != mine]
++            analog_m3 = _curve_sum(matrix[peers]) if len(peers) >= min_wells else math.nan
++        used = len(peers) >= min_wells
++        out.append(Prediction(
++            idpozo=w.idpozo, sigla=w.sigla, group=name, start_year=w.start_year, actual_m3=w.cumulative(months),
++            field_m3=field_m3, analog_m3=analog_m3 if used else field_m3, analog_used=used, n_analogs=len(peers),
++        ))
++        if progress is not None and (n + 1) % 50 == 0:
++            progress(n + 1, len(test))
++    return out
++
++
++@dataclass
++class Score:
++    method: str
++    n_wells: int
++    median_abs_error: float
++    median_bias: float
++    within_20pct: float
++    p10_error: float
++    p90_error: float
++
++
++def score(errors: np.ndarray, method: str) -> Score:
++    """Median absolute error, median error (bias), share within 20 percent, and the 10th and 90th percentiles."""
++    e = np.asarray(errors, dtype=float)
++    e = e[np.isfinite(e)]
++    if e.size == 0:
++        return Score(method, 0, math.nan, math.nan, math.nan, math.nan, math.nan)
++    return Score(method, int(e.size), float(np.median(np.abs(e))), float(np.median(e)),
++                 float(np.mean(np.abs(e) <= 0.20)), float(np.quantile(e, 0.1)), float(np.quantile(e, 0.9)))
++
++
++def summarize(predictions: list[Prediction]) -> list[Score]:
++    """Scores of the field curve and of the analog curves, on all test wells and on the wells with an analog curve."""
++    field_e = np.array([p.field_error for p in predictions])
++    analog_e = np.array([p.analog_error for p in predictions])
++    used = np.array([p.analog_used for p in predictions], dtype=bool)
++    return [
++        score(field_e, "field curve, all wells"),
++        score(analog_e, "analog curve, all wells"),
++        score(field_e[used], "field curve, wells with an analog"),
++        score(analog_e[used], "analog curve, wells with an analog"),
++    ]
++
++
++def check_grouping(by: str) -> None:
++    if by not in GROUPINGS:
++        raise ValueError(f"group_by must be one of {', '.join(GROUPINGS)}, not {by!r}.")
++
++
++def kbbl(m3: float) -> float:
++    """Thousand barrels from cubic metres."""
++    return m3 * M3_TO_BBL / 1e3
+diff --git a/docs/UPSTREAM_README.md b/docs/UPSTREAM_README.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..f99b54a7c3c29a1d624f04dbfee6653400af606a
+--- /dev/null
++++ b/docs/UPSTREAM_README.md
+@@ -0,0 +1,219 @@
++# Vaca Muerta DCA & Economics
++
++[![Tests](https://github.com/meilantiago/vaca-muerta-dca/actions/workflows/tests.yml/badge.svg)](https://github.com/meilantiago/vaca-muerta-dca/actions/workflows/tests.yml)
++[![Python 3.10+](https://img.shields.io/badge/python-3.10+-3776AB.svg?style=flat&logo=python&logoColor=white)](https://www.python.org/)
++[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
++
++Decline curve analysis (DCA) and single-well economics for **Vaca Muerta horizontal oil
++wells**, built on the public well-level production data of Argentina's Secretaría de
++Energía (SESCO, Capítulo IV, unconventional wells).
++
++What the code does:
++
++1. Downloads the full monthly history of every unconventional well (2006 to the latest
++   reported month) and keeps Neuquén-basin Vaca Muerta **shale** records.
++2. Converts monthly volumes to **rates per producing day** (`prod_pet / tef`) and flags
++   horizontal wells (from the well name) and wells with left-truncated history.
++3. Fits Arps (exponential, hyperbolic, hyperbolic with terminal decline) and stretched
++   exponential models by **robust least squares on log-rates**, returning a convergence
++   flag, residual error and approximate parameter uncertainties.
++4. Computes **EUR to the economic limit** and a **pre-income-tax NPV** and payout with
++   explicit, illustrative cost and price assumptions.
++5. Measures forecast accuracy with a **hindcast**: fit the first months after peak, predict
++   the next 24 months, compare with what the well actually produced.
++
++---
++
++## Results
++
++All numbers below come from `python -m src.pipeline` on the SESCO file downloaded on
++2026-11-07 (data from 2006-01 to 2026-09).
++
++**Dataset.** 215,022 monthly records from 3,402 Vaca Muerta shale wells; 2,081 of them are
++horizontal oil wells by name; 99 wells (all types) start in the first month of the data and
++are treated as left-truncated. **1,590 wells** pass the selection (see Method).
++
++**Decline fits** (modified Arps, full post-peak history, 1,590 wells):
++
++| | 10th pct | Median | 90th pct |
++|---|---|---|---|
++| qi (m3 per producing day) | 75 | 168 | 272 |
++| Di (nominal, 1/month) | 0.044 | 0.180 | 0.567 |
++| b | 0.00 | 1.27 | 2.00 |
++| EUR (thousand m3) | 54 | 132 | 267 |
++| EUR (thousand bbl) | 341 | 828 | 1,682 |
++| Pre-income-tax NPV10 (MUSD) | -0.7 | 14.5 | 36.6 |
++
++All fits report convergence; median log-RMSE is 0.33 (typical monthly scatter of a factor
++of about 1.4 around the curve; the full history includes late-life interventions). 21 % of wells sit at the upper bound b = 2. Under the illustrative
++assumptions below, 89 % of wells have a positive NPV, 6.6 % never pay out, and the median
++payout of those that do is 14 months.
++
++**Hindcast** (fit the first N months after the peak, predict cumulative oil over the next
++24 months; error = predicted / actual - 1):
++
++| Model | N = 6 (1,002 wells): median error | median abs. error | N = 12 (910 wells): median error | median abs. error | within ±20 % (N = 12) |
++|---|---|---|---|---|---|
++| Modified Arps | -19 % | 33 % | -11 % | 26 % | 40 % |
++| Hyperbolic Arps | -19 % | 33 % | -11 % | 26 % | 40 % |
++| Stretched exponential | -33 % | 43 % | -23 % | 32 % | 30 % |
++| Stretched exp. + random forest on residuals | -33 % | 44 % | -19 % | 33 % | 32 % |
++| Exponential | -52 % | 53 % | -46 % | 48 % | 13 % |
++
++Arps models are the most accurate of those tested, but **all models under-predict on
++median** and single-well errors are wide (10th-90th percentile for modified Arps with
++N = 12: -60 % to +41 %). The random-forest residual model, which uses time as its only
++feature, is not better than plain Arps and is not part of the pipeline (notebook 04).
++
++![DCA results](assets/dca_results.png)
++
++*Top and bottom-left: among wells with at least 4 years on record, the ones closest to the
++10th / 50th / 90th EUR percentile of the portfolio (labelled P90 / P50 / P10, industry
++convention), with the fitted modified Arps curve, forecast (first 20 years shown) and
++economic limit. The top-left well shows a typical failure mode: shut-ins and later
++interventions break the single-decline assumption, and a full-history fit is a poor
++description of it. Bottom-right: hindcast error distribution per model.*
++
++---
++
++## Method
++
++**Data.** `src/data/download_sesco.py` fetches the SESCO "Producción de Pozos de Gas y
++Petróleo No Convencional" CSV (~150 MB) from datos.gob.ar. `src/data/preprocessor.py`
++filters basin = Neuquina, formation = Vaca Muerta, resource subtype = SHALE, and writes
++`data/processed/vaca_muerta_prod.parquet` (included in the repo, ~6 MB).
++
++**Well selection** (`src.pipeline.eligible_wells`, used everywhere): horizontal wells by
++naming convention (`(h)` / trailing `h`), oil wells (`tipopozo = Petrolífero`), first
++record later than the first month of the dataset (otherwise the history may be
++left-truncated), and at least 12 usable months after the peak. A month is usable if it has
++at least 7 producing days.
++
++**Rates.** `q = monthly volume / producing days`. Months with zero producing days and zero
++volume are shut-ins (rate 0); months with volume but zero producing days are inconsistent
++records and are excluded. `t = 0` is the peak-rate month within the first six producing
++months.
++
++**Fitting** (`src/models/arps.py`). `scipy.optimize.least_squares` on
++`ln(q_obs) - ln(q_model)` with a `soft_l1` loss and `f_scale = 0.25`, from several starting
++points. Log space weights every month by its relative misfit instead of letting the
++high-rate early months dominate; the robust loss limits the pull of residual downtime
++months. Bounds: `0 <= b <= 2` (b = 2 corresponds to transient linear flow). The same model
++is used to fit and to forecast. Each fit reports `converged`, log-RMSE, RMSE and
++Gauss-Newton 1-sigma parameter uncertainties.
++
++**Terminal decline.** The modified Arps model switches from hyperbolic to exponential when
++the instantaneous decline reaches 8 %/yr *effective*, i.e. a nominal
++`-ln(1 - 0.08) / 12 = 0.00695` per month.
++
++**EUR.** Cumulative production to date plus the forecast from the month after the last
++report until the rate reaches the economic limit (or 50 years). The forecast is scaled by
++the well's historical uptime (median producing days / calendar days).
++
++**Economics** (`src/models/economics.py`). Oil only. Monthly cash flow = volume x
++(wellhead price - royalty on wellhead value - gross income tax on sales - variable OPEX)
++- fixed OPEX. NPV = -CAPEX + discounted monthly cash flows (end-of-month, 10 %/yr
++effective). The economic limit is the volume at which monthly cash flow is zero.
++
++| Assumption (illustrative, change in `EconomicEvaluator`) | Default |
++|---|---|
++| Realised oil price | 70 USD/bbl |
++| Transport / treatment to wellhead | 0 USD/bbl |
++| Royalty (on wellhead value) | 12 % |
++| Gross income tax (IIBB, on sales) | 3 % |
++| Variable OPEX | 6 USD/bbl |
++| Fixed OPEX | 10,000 USD/month |
++| CAPEX (drilling + completion) | 13 MUSD |
++| Discount rate | 10 %/yr |
++
++These are round-number assumptions for illustration, not quoted market data. Every well is
++valued as if drilled today under the same assumptions, regardless of its actual vintage.
++
++---
++
++## Limitations
++
++What was fixed in this version and what remains open:
++
++- **Fixed:** left truncation (full history is now loaded and wells starting in the first
++  month of the dataset are excluded), rates normalised by producing days, robust loss with
++  an explicit scale, consistent fit/forecast model, convergence flag and uncertainties,
++  EUR to an economic limit, effective-to-nominal terminal decline, NPV with CAPEX and
++  royalties on the wellhead value, conventional/tight records excluded.
++- **Systematic under-prediction.** In the hindcast every model under-predicts the next
++  24 months on median (-11 % for Arps with 12 months of history). EURs from short histories
++  are therefore more likely low than high. The cause was not isolated (candidates: choke
++  management, the b <= 2 bound, later interventions).
++- **b is poorly constrained** for many wells: 21 % of fits sit at b = 2 and 13 % at b = 0.
++- **One decline segment per well.** Wells with long shut-ins, refracs or artificial-lift
++  changes are fitted with a single curve over their whole post-peak history; there is no
++  segmentation, so those fits (high log-RMSE) should not be trusted.
++- **Horizontality** is inferred from the well name. Wells named without the `h` suffix
++  are excluded even if horizontal.
++- **No completion data** (lateral length, proppant, stages, spacing). Forecasts are per
++  well, not normalised by lateral length, and there are no cross-well predictors.
++- **Single-phase economics.** Gas revenue, income tax, export duties, price decks and
++  inflation are not modelled; the NPV is a screening number, not a valuation.
++- **One terminal decline** (8 %/yr) for every well; it is an assumption, not fitted.
++- **Uncertainties** are local (Gauss-Newton) approximations; they are not a P10-P90 range.
++
++---
++
++## Repository layout
++
++```text
++vaca-muerta-dca/
++├── assets/dca_results.png          # README figure (python -m src.visualization.plots)
++├── data/
++│   ├── processed/vaca_muerta_prod.parquet
++│   └── raw/                        # ignored; SESCO CSV download
++├── notebooks/
++│   ├── 02_decline_models.ipynb     # model comparison on top wells, portfolio distributions
++│   ├── 03_robust_fitting.ipynb     # rate normalisation, loss choice (synthetic + real hindcast)
++│   └── 04_hindcast.ipynb           # out-of-sample accuracy of every model
++├── src/
++│   ├── data/download_sesco.py      # dataset download
++│   ├── data/preprocessor.py        # filtering, rates, flags -> parquet
++│   ├── models/arps.py              # decline models, fitting, EUR
++│   ├── models/economics.py         # cash flow, NPV, payout, economic limit
++│   ├── pipeline.py                 # well selection, per-well evaluation, hindcast, CLI summary
++│   └── visualization/plots.py      # figures
++└── tests/                          # pytest suite
++```
++
++---
++
++## Quickstart
++
++```bash
++git clone https://github.com/meilantiago/vaca-muerta-dca.git
++cd vaca-muerta-dca
++python -m venv .venv
++source .venv/bin/activate            # Windows: .venv\Scripts\activate
++pip install -e ".[dev]"              # add ,notebooks for Jupyter
++
++python -m pytest -q                  # unit tests
++python -m src.pipeline               # portfolio summary + hindcast (several minutes)
++python -m src.visualization.plots    # regenerate assets/dca_results.png
++```
++
++To rebuild the processed dataset from the source:
++
++```bash
++python -m src.data.download_sesco
++python -m src.data.preprocessor
++```
++
++---
++
++## Author
++
++**Tiago Meilan** - Physics student (UBA), Buenos Aires, Argentina
++
++- [LinkedIn](https://www.linkedin.com/in/tiago-meilan-6a723a260/)
++- [GitHub](https://github.com/meilantiago)
++- [meilantiago@gmail.com](mailto:meilantiago@gmail.com)
++
++## License
++
++MIT, see [LICENSE](LICENSE).
+diff --git a/docs/UPSTREAM_requirements.txt b/docs/UPSTREAM_requirements.txt
+new file mode 100644
+index 0000000000000000000000000000000000000000..9fa47500da1f752979dddb0b413fcfeed6201415
+--- /dev/null
++++ b/docs/UPSTREAM_requirements.txt
+@@ -0,0 +1,8 @@
++# Runtime dependencies (mirror of [project.dependencies] in pyproject.toml).
++# Development tools: pip install -e ".[dev]"   Notebooks: pip install -e ".[notebooks]"
++numpy>=1.24,<3
++pandas>=2.0,<4
++scipy>=1.10,<2
++pyarrow>=12
++scikit-learn>=1.3,<2
++matplotlib>=3.7,<4
+diff --git a/page.py b/page.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..a07f94acdc46f85afeef2da8e67d3011b9af50f2
+--- /dev/null
++++ b/page.py
+@@ -0,0 +1,236 @@
++"""The page of the analog type curve economics workflow, with the data and assumptions on the left.
++
++The Type curves tab runs ``type_curves`` and shows the curves and economics of the analog groups beside the field-wide curve. The Backtest tab runs ``backtest`` and compares the analog curves with the field-wide curve on wells left out of the training. The Single wells tab repeats the per-well decline analysis of the original repository.
++"""
++
++import json
++
++import perdlit as pl
++
++from workflow import backtest, decline_portfolio, type_curves, well_forecast
++
++FIELD = "FIELD-WIDE"
++
++
++def run_line(run: pl.Run, idle: str) -> None:
++    """The state of a run in words."""
++    if run.state == "running":
++        pl.caption("Running. The results fill in as the answers arrive.")
++    elif run.state == "error":
++        pl.markdown(f"**The run failed.** `{run.error}`")
++    elif run.state == "done" and run.started_at and run.finished_at:
++        pl.caption(f"Finished in {run.finished_at - run.started_at:.0f} s.")
++    elif run.state == "detached":
++        pl.caption("The page restarted during this run. Run it again for its results.")
++    else:
++        pl.caption(idle)
++
++
++def rows_of(run: pl.Run, kind: str) -> list:
++    return [row for row in run.outputs if isinstance(row, (list, tuple)) and row[0] == kind]
++
++
++# --------------------------------------------------------------------- sidebar
++table, problem = "", None
++with pl.sidebar:
++    pl.header("Production data")
++    source = pl.radio("Source", ["Vaca Muerta (SESCO)", "Upload CSV"], key="source")
++    if source == "Upload CSV":
++        uploaded = pl.file_uploader(
++            "Monthly production", type=["csv"], key="upload",
++            help="Columns idpozo, sigla, empresa, areayacimiento, fecha_data, prod_pet (m3) and tef (days), one row per well and month.",
++        )
++        if uploaded is not None:
++            table = uploaded.read().decode("utf-8", errors="replace")
++            if not table.strip():
++                problem = "The file is empty."
++        else:
++            problem = "Upload a CSV file to begin."
++
++    pl.header("Analogs")
++    group_by = pl.selectbox("Group wells by", ["area", "operator", "field"], key="group_by")
++    min_wells = pl.number_input("Minimum wells per curve", 3, 1000, 10, 1, key="min_wells")
++    months = pl.number_input("Months to predict", 6, 60, 24, 1, key="months", help="The first producing months whose oil the curves predict.")
++
++    pl.header("Economics")
++    oil_price = pl.number_input("Oil price (USD/bbl)", 1.0, 500.0, 70.0, 1.0, key="oil_price")
++    capex_musd = pl.number_input("CAPEX (million USD)", 0.0, 500.0, 13.0, 0.5, key="capex_musd")
++    discount_rate = pl.number_input("Discount rate (per year)", 0.0, 1.0, 0.10, 0.01, key="discount_rate")
++    with pl.expander("Costs and royalty"):
++        royalty_rate = pl.number_input("Royalty rate", 0.0, 0.9, 0.12, 0.01, key="royalty_rate")
++        opex_bbl = pl.number_input("Variable OPEX (USD/bbl)", 0.0, 200.0, 6.0, 0.5, key="opex_bbl")
++        fixed_opex_month = pl.number_input("Fixed OPEX (USD/month)", 0.0, 1e7, 10000.0, 1000.0, key="fixed_opex_month")
++    pl.caption("These round-number assumptions are illustrative, not quoted market data.")
++
++economics = {
++    "oil_price": oil_price, "royalty_rate": royalty_rate, "opex_bbl": opex_bbl,
++    "fixed_opex_month": fixed_opex_month, "capex_musd": capex_musd, "discount_rate": discount_rate,
++}
++
++# ------------------------------------------------------------------------ page
++pl.title("Analog type curve economics")
++pl.markdown(
++    "Median **type curves** of horizontal Vaca Muerta oil wells grouped by area or by operator, extended with a modified Arps "
++    "decline and valued with a monthly cash-flow model. A backtest shows whether a group curve predicts a new well's oil better "
++    "than one field-wide curve."
++)
++if problem:
++    pl.markdown(f"**{problem}**")
++
++curves_tab, backtest_tab, wells_tab = pl.tabs(["Type curves", "Backtest", "Single wells"], key="tabs")
++
++with curves_tab:
++    curves = pl.button(
++        "Build type curves",
++        callable=type_curves,
++        kwargs={"table": table, "group_by": group_by, "min_wells": min_wells, "months": months, **economics},
++        key="build",
++        disabled=bool(problem),
++    )
++    run_line(curves, "Building the curves of the bundled data takes about 2 seconds.")
++
++    curve_rows = rows_of(curves, "curve")
++    groups = [row[1] for row in curve_rows] or [FIELD]
++    chosen = pl.selectbox("Group", groups, key="group")
++    found = [row for row in curve_rows if row[1] == chosen]
++    field = [row for row in curve_rows if row[1] == FIELD]
++
++    left, right = pl.columns(2)
++    with left:
++        pl.subheader(chosen)
++        a, b, c = pl.columns(3)
++        a.metric("EUR (kbbl)", found[0][4] if found else "–", fmt=".0f")
++        b.metric("NPV10 (MUSD)", found[0][5] if found else "–", fmt=".1f")
++        c.metric("Payout (months)", (found[0][7] if found[0][7] >= 0 else "never") if found else "–", fmt=".0f")
++        pl.caption(f"{found[0][2]} wells, {found[0][3]} months from data." if found else "Build the curves to see a group.")
++    with right:
++        pl.subheader("Benchmark: field-wide curve")
++        a, b, c = pl.columns(3)
++        a.metric("EUR (kbbl)", field[0][4] if field else "–", fmt=".0f")
++        b.metric("NPV10 (MUSD)", field[0][5] if field else "–", fmt=".1f")
++        c.metric("Payout (months)", (field[0][7] if field[0][7] >= 0 else "never") if field else "–", fmt=".0f")
++        pl.caption(f"{field[0][2]} wells, {field[0][3]} months from data." if field else "All wells in one curve.")
++
++    pl.subheader("Oil rate")
++    pl.line_chart(
++        curves,
++        x=2,
++        y=4,
++        where=[(0, "month"), (1, chosen)],
++        labels=["Month since first production", "Oil (bbl per calendar day)"],
++        y_scale="log",
++        key=f"rate_{chosen}",
++    )
++    pl.caption("The median of the wells holds for the months from data. A modified Arps decline carries the curve on to the economic limit, and the chart shows the first 20 years.")
++    pl.subheader("All curves")
++    pl.feed(
++        curves,
++        fields=[1, 2, 3, 6, 4, 5, 7, 8],
++        labels=["Group", "Wells", "Months from data", f"First {months} months (kbbl)", "EUR (kbbl)", "NPV10 (MUSD)", "Payout (months, -1 never)", "Arps b"],
++        where=(0, "curve"),
++        height=360,
++        key="curves",
++        empty="The curves appear after the run.",
++    )
++
++with backtest_tab:
++    pl.markdown(
++        f"The backtest predicts the oil of a well's first {months} producing months from its group curve and from the field-wide curve, "
++        "and compares both with the oil the well produced. A group with too few wells falls back to the field-wide curve."
++    )
++    a, b = pl.columns(2)
++    split = a.radio("Split", ["loo", "temporal"], key="split", horizontal=True,
++                    help="loo leaves one well out of the curves that predict it. temporal trains on older wells and predicts newer ones.")
++    cutoff_year = b.number_input("Last training start year (temporal)", 2010, 2030, 2021, 1, key="cutoff_year")
++    scored = pl.button(
++        "Run the backtest",
++        callable=backtest,
++        kwargs={"table": table, "group_by": group_by, "split": split, "months": months, "min_wells": min_wells, "cutoff_year": cutoff_year},
++        key="backtest",
++        disabled=bool(problem),
++    )
++    run_line(scored, "The backtest of the bundled data takes about 2 seconds.")
++    analog = [(0, "score"), (1, "analog curve, all wells")]
++    bench = [(0, "score"), (1, "field curve, all wells")]
++    a, b, c, d = pl.columns(4)
++    a.metric("Analog median abs. error", scored, field=4, fmt=".1%", where=analog)
++    b.metric("Field median abs. error", scored, field=4, fmt=".1%", where=bench)
++    c.metric("Analog median bias", scored, field=5, fmt="+.1%", where=analog)
++    d.metric("Field median bias", scored, field=5, fmt="+.1%", where=bench)
++    pl.caption("Error is the predicted oil divided by the actual oil, minus one. The field-wide curve is the benchmark, and a useful analog curve has to beat it.")
++    pl.feed(
++        scored,
++        fields=[1, 2, 4, 5, 6, 7, 8],
++        labels=["Method", "Wells", "Median abs. error", "Median error", "Within 20 %", "P10 error", "P90 error"],
++        where=(0, "score"),
++        height=200,
++        key="scores",
++        empty="The scores appear after the run.",
++    )
++    pl.subheader("Wells")
++    pl.feed(
++        scored,
++        fields=[2, 1, 3, 4, 5, 6, 7],
++        labels=["Well id", "Group", "Start year", "Actual (kbbl)", "Field error", "Analog error", "Analog used"],
++        where=(0, "well"),
++        height=300,
++        key="wells",
++        empty="The wells appear after the run.",
++    )
++
++with wells_tab:
++    pl.markdown(
++        "The original repository fits a modified Arps decline to the full post-peak history of each well, values the forecast to the "
++        "economic limit, and hindcasts the model. Its README reports a median EUR of 828 kbbl, a median NPV10 of 14.5 MUSD and a "
++        "12-month hindcast median absolute error of 26 % over 910 wells."
++    )
++    portfolio = pl.button(
++        "Fit all wells",
++        callable=decline_portfolio,
++        kwargs={"table": table, **economics},
++        key="portfolio",
++        deadline_s=3600,
++        disabled=bool(problem),
++    )
++    run_line(portfolio, "Fitting the 1,590 bundled wells and the hindcast takes one to two minutes.")
++    pl.progress(portfolio, field=4, where=(0, "progress"), label=1, key="portfolio_progress")
++    a, b, c = pl.columns(3)
++    a.metric("Median EUR (kbbl)", portfolio, field=5, fmt=".0f", where=[(0, "summary"), (1, "EUR (kbbl)")])
++    b.metric("Median NPV10 (MUSD)", portfolio, field=5, fmt=".1f", where=[(0, "summary"), (1, "NPV10 (MUSD)")])
++    c.metric("Hindcast median abs. error", portfolio, field=4, fmt=".1%", where=(0, "hindcast"))
++    pl.feed(
++        portfolio,
++        fields=[1, 2, 4, 5, 6],
++        labels=["Quantity", "Wells", "P10", "Median", "P90"],
++        where=(0, "summary"),
++        height=240,
++        key="summary",
++        empty="The percentiles appear after the fits.",
++    )
++    pl.feed(
++        portfolio,
++        fields=[1, 2, 3, 4, 5, 6, 7, 8],
++        labels=["Model", "Wells", "Train months", "Median abs. error", "Median error", "Within 20 %", "P10 error", "P90 error"],
++        where=(0, "hindcast"),
++        height=120,
++        key="hindcast",
++        empty="The hindcast follows the fits.",
++    )
++
++    pl.subheader("One well")
++    well = pl.text_input("Well name or idpozo", "YPF.Nq.LACh-93(h)", key="well")
++    single = pl.button("Fit the well", callable=well_forecast, kwargs={"well": well, "table": table, **economics}, key="single", disabled=bool(problem))
++    run_line(single, "A single well takes about 1 second.")
++    if single.state == "done" and single.outputs:
++        result = json.loads(single.last)
++        a, b, c = pl.columns(3)
++        a.metric("EUR (kbbl)", result["eur_kbbl"], fmt=".0f")
++        b.metric("NPV10 (MUSD)", result["npv10_musd"], fmt=".1f")
++        c.metric("Arps b", result["b"], fmt=".2f")
++        pl.json(result)
++
++if source != "Upload CSV":
++    pl.caption(
++        "Data from the Secretaría de Energía de la Nación (SESCO, Capítulo IV, unconventional wells), published on datos.gob.ar and processed by "
++        "Tiago Meilan in vaca-muerta-dca. Method and code after github.com/meilantiago/vaca-muerta-dca (MIT)."
++    )
+diff --git a/perd.toml b/perd.toml
+new file mode 100644
+index 0000000000000000000000000000000000000000..9344a84ed2adfd4b5b170244e02356659cc3989d
+--- /dev/null
++++ b/perd.toml
+@@ -0,0 +1,15 @@
++# PERD's build and Store settings for this workflow.
++# Guide: https://perd.app/docs/workflows/publishing/#compute-class-perdtoml
++
++[compute]
++# small is 2 vCPU and 8 GiB. Measured on one core of the build container with the bundled file of 2,075 wells,
++# type_curves takes about 1 s and backtest under 1 s. decline_portfolio, the main and heaviest operation, fits
++# 1,590 wells and hindcasts 910 in 72 s. The process peaks at 320 MB of resident memory, so small is ample.
++class = "small"
++
++[workflow]
++summary = "Median type curves of Vaca Muerta shale oil wells by area or operator, valued with NPV, payout and economic limit, and backtested against one field-wide curve on held-out wells."
++tags = ["type-curves", "decline-curve-analysis", "arps", "economics", "npv", "analogs", "vaca-muerta", "shale", "production"]
++category = "Reservoir"
++license = "MIT"
++homepage = "https://github.com/meilantiago/vaca-muerta-dca"
+diff --git a/requirements.txt b/requirements.txt
+index 9fa47500da1f752979dddb0b413fcfeed6201415..93211a921f8ee1dcf3c6650e85e94fd834d45595 100644
+--- a/requirements.txt
++++ b/requirements.txt
+@@ -1,8 +1,6 @@
+-# Runtime dependencies (mirror of [project.dependencies] in pyproject.toml).
+-# Development tools: pip install -e ".[dev]"   Notebooks: pip install -e ".[notebooks]"
+-numpy>=1.24,<3
+-pandas>=2.0,<4
+-scipy>=1.10,<2
+-pyarrow>=12
+-scikit-learn>=1.3,<2
+-matplotlib>=3.7,<4
++# The workflow's own Python dependencies. The build installs perd-worker itself, so it is not listed here.
++# The original repository lists ranges in docs/UPSTREAM_requirements.txt. scikit-learn and matplotlib serve only its notebooks and figures, so they are left out.
++numpy==2.4.1
++pandas==2.3.3
++scipy==1.16.3
++pyarrow==22.0.0
+diff --git a/tests/conftest.py b/tests/conftest.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..8982b6e723c8f9c8eb6cfa4a95bdec6838e8abcf
+--- /dev/null
++++ b/tests/conftest.py
+@@ -0,0 +1,5 @@
++import sys
++from pathlib import Path
++
++# The workflow and the page import as top-level modules, as on PERD.
++sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+diff --git a/tests/test_analog_economics.py b/tests/test_analog_economics.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..02b9a648c44e91cb7591ff07052862dd9aed5e98
+--- /dev/null
++++ b/tests/test_analog_economics.py
+@@ -0,0 +1,183 @@
++"""Tests of the analog type curve method, on synthetic wells and on the bundled SESCO file."""
++
++import math
++
++import numpy as np
++import pandas as pd
++import pytest
++
++import analog_economics as a
++from src.models.economics import EconomicEvaluator
++
++
++def synthetic_table(wells_per_area=12, months=36, seed=0) -> pd.DataFrame:
++    """Monthly production of hyperbolic wells in two areas, AREA A with twice the rate of AREA B-LLL."""
++    rng = np.random.default_rng(seed)
++    rows = []
++    well_id = 1000
++    for area, qi, operator in (("AREA A", 200.0, "ALPHA S.A."), ("AREA B-LLL", 100.0, "BETA SAU")):
++        for i in range(wells_per_area):
++            well_id += 1
++            start = pd.Timestamp(2015 + i % 8, 1 + i % 12, 1)
++            length = months + i % 5
++            for k in range(length):
++                rate = qi / (1 + 1.0 * 0.15 * k) * math.exp(rng.normal(0, 0.05))
++                day = start + pd.DateOffset(months=k)
++                tef = 30.0
++                rows.append({
++                    "idpozo": well_id, "sigla": f"X.Nq.T-{well_id}(h)", "empresa": operator, "areayacimiento": area,
++                    "fecha_data": day.strftime("%Y-%m-%d"), "prod_pet": rate * tef, "tef": tef, "well_type": "Petrolífero",
++                })
++    first = pd.DataFrame(rows)
++    # A first record at the start of the window marks no well as truncated: add an early non-horizontal well.
++    early = {"idpozo": 1, "sigla": "X.Nq.V-1", "empresa": "ALPHA S.A.", "areayacimiento": "AREA A",
++             "fecha_data": "2010-01-01", "prod_pet": 10.0, "tef": 30.0, "well_type": "Petrolífero"}
++    return pd.concat([pd.DataFrame([early]), first], ignore_index=True)
++
++
++def wells_of(df):
++    return a.analog_wells(a.prepare_production(df))
++
++
++@pytest.mark.parametrize("raw, merged", [
++    ("LOMA CAMPANA-LLL", "LOMA CAMPANA"),
++    ("LOMA CAMPANA", "LOMA CAMPANA"),
++    ("AGUADA PICHANA ESTE VACA MUERTA", "AGUADA PICHANA ESTE"),
++    ("PUESTO PARADA NC", "PUESTO PARADA"),
++    ("  bajada del palo   oeste ", "BAJADA DEL PALO OESTE"),
++])
++def test_area_variants_merge(raw, merged):
++    assert a.normalize_area(raw) == merged
++
++
++@pytest.mark.parametrize("raw, merged", [
++    ("VISTA OIL & GAS ARGENTINA SAU", "VISTA"),
++    ("Vista Oil & Gas Argentina SA", "VISTA"),
++    ("VISTA ENERGY ARGENTINA SAU", "VISTA"),
++    ("PAN AMERICAN ENERGY (SUCURSAL ARGENTINA) LLC", "PAN AMERICAN ENERGY"),
++    ("PLUSPETROL CUENCA NEUQUINA S.R.L.", "PLUSPETROL"),
++    ("YPF S.A.", "YPF"),
++    ("TOTAL AUSTRAL S.A.", "TOTAL AUSTRAL"),
++])
++def test_operator_entities_merge(raw, merged):
++    assert a.normalize_operator(raw) == merged
++
++
++def test_prepare_production_derives_the_columns():
++    df = a.prepare_production(synthetic_table())
++    for name in ("q_oil_m3d", "is_horizontal", "is_oil_well", "left_truncated", "fecha_inicio", "mes_relativo"):
++        assert name in df.columns
++    assert df.loc[df.idpozo == 1, "left_truncated"].all()
++    assert not df.loc[df.idpozo != 1, "left_truncated"].any()
++    assert df.groupby("idpozo")["mes_relativo"].min().eq(1).all()
++
++
++def test_missing_columns_are_named():
++    with pytest.raises(ValueError, match="no column tef"):
++        a.prepare_production(synthetic_table().drop(columns=["tef"]))
++
++
++def test_wells_carry_merged_groups():
++    wells = wells_of(synthetic_table())
++    assert len(wells) == 24
++    assert {w.area for w in wells} == {"AREA A", "AREA B"}
++    assert {w.operator for w in wells} == {"ALPHA", "BETA"}
++
++
++def test_median_curve_stops_when_too_few_wells_remain():
++    rows = [np.ones(10), np.ones(8) * 2, np.ones(5) * 3]
++    medians, counts = a.median_curve(rows, min_wells=2)
++    assert len(medians) == 8
++    assert list(counts[:5]) == [3] * 5 and list(counts[5:]) == [2] * 3
++    assert medians[0] == 2.0 and medians[7] == 1.5
++
++
++def test_type_curves_follow_the_groups():
++    wells = wells_of(synthetic_table())
++    curves = {c.group: c for c in a.type_curves(wells, "area", min_wells=10)}
++    assert set(curves) == {a.FIELD, "AREA A", "AREA B"}
++    high, low = curves["AREA A"], curves["AREA B"]
++    assert high.cumulative(24) == pytest.approx(2 * low.cumulative(24), rel=0.05)
++    assert high.npv_usd > low.npv_usd
++    assert high.eur_m3 > high.cumulative(36)
++    assert 0.5 < high.params["b"] < 1.6
++    assert curves[a.FIELD].n_wells == 24
++
++
++def test_a_type_curve_ends_at_the_economic_limit():
++    wells = wells_of(synthetic_table())
++    economics = EconomicEvaluator()
++    curve = next(c for c in a.type_curves(wells, "area", 10, economics) if c.group == "AREA B")
++    tail = curve.volumes[curve.months_from_data:]
++    assert len(tail) > 0 and np.all(economics.calculate_cash_flow(tail) >= 0)
++    assert len(curve.volumes) <= a.T_MAX_MONTHS
++
++
++def test_small_groups_get_no_curve():
++    wells = wells_of(synthetic_table())
++    assert [c.group for c in a.type_curves(wells, "area", min_wells=13)] == [a.FIELD]
++
++
++def test_leave_one_out_beats_the_field_curve_on_distinct_groups():
++    wells = wells_of(synthetic_table())
++    predictions = a.backtest(wells, "area", "loo", months=24, min_wells=5)
++    assert len(predictions) == 24 and all(p.analog_used for p in predictions)
++    scores = {s.method: s for s in a.summarize(predictions)}
++    assert scores["analog curve, all wells"].median_abs_error < 0.1
++    assert scores["field curve, all wells"].median_abs_error > 0.3
++
++
++def test_leave_one_out_excludes_the_well_itself():
++    wells = wells_of(synthetic_table(wells_per_area=6))
++    target = wells[0]
++    p = a.backtest(wells, "field", "loo", months=24, min_wells=3)[0]
++    others = np.array([w.volumes[:24] for w in wells[1:]])
++    assert p.field_m3 == pytest.approx(np.median(others, axis=0).sum())
++    assert p.actual_m3 == pytest.approx(target.cumulative(24))
++
++
++def test_temporal_split_trains_on_older_wells():
++    wells = wells_of(synthetic_table())
++    predictions = a.backtest(wells, "area", "temporal", months=24, min_wells=3, cutoff_year=2018)
++    assert predictions and all(p.start_year > 2018 for p in predictions)
++
++
++def test_too_few_training_wells_fall_back_to_the_field_curve():
++    wells = wells_of(synthetic_table())
++    predictions = a.backtest(wells, "area", "loo", months=24, min_wells=12)
++    assert not any(p.analog_used for p in predictions)
++    assert all(p.analog_m3 == p.field_m3 for p in predictions)
++
++
++def test_bad_backtest_arguments_are_refused():
++    wells = wells_of(synthetic_table())
++    with pytest.raises(ValueError, match="split"):
++        a.backtest(wells, split="random")
++    with pytest.raises(ValueError, match="group_by"):
++        a.backtest(wells, by="county")
++    with pytest.raises(ValueError, match="training wells"):
++        a.backtest(wells, months=100)
++
++
++def test_score_reports_median_bias_and_share_within_20_percent():
++    s = a.score(np.array([-0.5, -0.1, 0.1, 0.3, np.nan]), "m")
++    assert s.n_wells == 4
++    assert s.median_abs_error == pytest.approx(0.2)
++    assert s.median_bias == pytest.approx(0.0)
++    assert s.within_20pct == pytest.approx(0.5)
++
++
++def test_bundled_data_round_trips_through_csv():
++    df = a.load_production()
++    sample = df[df.idpozo.isin(df.idpozo.unique()[:40])]
++    again = a.load_production(sample.to_csv(index=False))
++    pd.testing.assert_series_equal(again["mes_relativo"], sample["mes_relativo"].reset_index(drop=True), check_dtype=False)
++    assert again["q_oil_m3d"].fillna(-1).to_numpy() == pytest.approx(sample["q_oil_m3d"].fillna(-1).to_numpy(), rel=1e-5)
++
++
++def test_bundled_population_and_merged_area():
++    wells = a.analog_wells(a.load_production())
++    assert len(wells) == 2075
++    areas = {w.area for w in wells}
++    assert "LOMA CAMPANA" in areas and "LOMA CAMPANA-LLL" not in areas
++    assert sum(len(w.volumes) >= 24 for w in wells) == 1324
+diff --git a/tests/test_perd_checks.py b/tests/test_perd_checks.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..7d76b5e4b00b1a2a0d9e74994c8056f10ee14892
+--- /dev/null
++++ b/tests/test_perd_checks.py
+@@ -0,0 +1,44 @@
++"""PERD's pre-publish checks, run locally. Copy this file unchanged."""
++
++import tomllib
++from pathlib import Path
++
++from perd_worker.compiler import compile_contract
++
++import workflow
++
++ROOT = Path(__file__).resolve().parents[1]
++
++
++def test_the_operations_compile_as_on_perd():
++    assert workflow.workflow.ops
++    assert compile_contract("rework", workflow.workflow) is not None
++
++
++def test_perd_toml_passes_the_build_schema():
++    data = tomllib.loads((ROOT / "perd.toml").read_text())
++    assert set(data) <= {"compute", "workflow"}
++    assert set(data["compute"]) <= {"class", "disk"}
++    assert data["compute"]["class"] in {"small", "medium", "large", "gpu_t4"}
++    meta = data["workflow"]
++    assert set(meta) <= {"summary", "tags", "category", "license", "homepage"}
++    assert 0 < len(meta["summary"]) <= 500
++    assert len(meta["tags"]) <= 12 and all(len(tag) <= 32 for tag in meta["tags"])
++    assert all(len(meta.get(key, "")) <= 200 for key in ("category", "license", "homepage"))
++
++
++def test_the_requirements_leave_perd_worker_to_the_build():
++    lines = (ROOT / "requirements.txt").read_text().splitlines()
++    assert not any(line.strip().lower().startswith(("perd-worker", "perd_worker")) for line in lines)
++
++
++def test_the_icon_is_within_the_limit():
++    icon = ROOT / "favicon.ico"
++    assert not icon.exists() or icon.stat().st_size <= 256 * 1024
++
++
++def test_the_page_renders_and_runs_an_operation():
++    from perdlit._script import check_page
++
++    summary = check_page("page", "workflow")
++    assert summary["buttons"]
+diff --git a/tests/test_workflow.py b/tests/test_workflow.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..89badfae1f50faf5a95d802caf289b42041d2905
+--- /dev/null
++++ b/tests/test_workflow.py
+@@ -0,0 +1,92 @@
++"""Tests of the PERD operations, with a synthetic table and with the bundled file."""
++
++import asyncio
++import json
++
++import pytest
++from perd_worker.compiler import compile_contract
++from tests.test_analog_economics import synthetic_table
++
++import workflow
++
++TABLE = synthetic_table().to_csv(index=False)
++
++
++def collect(stream):
++    async def run():
++        return [item async for item in stream]
++
++    return asyncio.run(run())
++
++
++def check_types(rows, name):
++    types = workflow.workflow.ops[name].output_item_types
++    assert rows and all(tuple(type(v) for v in row) == types for row in rows)
++
++
++def test_the_operations_compile_as_on_perd():
++    assert compile_contract("analog_type_curve_economics", workflow.workflow) is not None
++    assert sorted(workflow.workflow.ops) == ["backtest", "decline_portfolio", "type_curves", "well_forecast"]
++
++
++def test_type_curves_stream_curves_and_months():
++    rows = collect(workflow.type_curves(table=TABLE, min_wells=10))
++    check_types(rows, "type_curves")
++    curves = [row for row in rows if row[0] == "curve"]
++    assert [row[1] for row in curves] == ["FIELD-WIDE", "AREA A", "AREA B"]
++    months = [row for row in rows if row[0] == "month" and row[1] == "AREA A"]
++    assert [row[2] for row in months[:3]] == [1, 2, 3]
++    assert months[-1][5] == pytest.approx(curves[1][4], rel=0.01) or len(months) == workflow.SHOWN_MONTHS
++
++
++def test_type_curves_of_the_bundled_data():
++    rows = collect(workflow.type_curves(group_by="operator"))
++    assert rows[0][:3] == ("wells", "", 2075)
++    names = [row[1] for row in rows if row[0] == "curve"]
++    assert names[:3] == ["FIELD-WIDE", "YPF", "VISTA"]
++
++
++def test_backtest_streams_wells_and_scores():
++    rows = collect(workflow.backtest(table=TABLE, min_wells=5))
++    check_types(rows, "backtest")
++    scores = {row[1]: row for row in rows if row[0] == "score"}
++    assert scores["analog curve, all wells"][4] < scores["field curve, all wells"][4]
++    assert sum(row[0] == "well" for row in rows) == 24
++
++
++def test_decline_portfolio_on_a_small_table():
++    rows = collect(workflow.decline_portfolio(table=TABLE, min_fit_months=12, train_months=6))
++    check_types(rows, "decline_portfolio")
++    kinds = {row[0] for row in rows}
++    assert kinds == {"well", "progress", "summary", "shares", "hindcast"}
++    assert sum(row[0] == "well" for row in rows) == 24
++    assert rows[-1][0] == "hindcast" and rows[-1][2] == 24
++
++
++def test_well_forecast_returns_json():
++    result = json.loads(asyncio.run(workflow.well_forecast(well="X.Nq.T-1001(h)", table=TABLE)))
++    assert result["area"] == "AREA A" and result["operator"] == "ALPHA"
++    assert result["eur_kbbl"] > result["cum_to_date_kbbl"] * 0.99
++
++
++@pytest.mark.parametrize(
++    "call, message",
++    [
++        (lambda: workflow.type_curves(group_by="county"), "group_by"),
++        (lambda: workflow.type_curves(min_wells=1), "min_wells"),
++        (lambda: workflow.type_curves(oil_price=float("nan")), "oil_price"),
++        (lambda: workflow.type_curves(oil_price=5.0), "oil price"),
++        (lambda: workflow.type_curves(table="a,b\n1,2"), "no column"),
++        (lambda: workflow.backtest(split="random"), "split"),
++        (lambda: workflow.backtest(table=TABLE, months=100), "training wells"),
++        (lambda: workflow.decline_portfolio(train_months=2), "train_months"),
++    ],
++)
++def test_bad_arguments_are_refused(call, message):
++    with pytest.raises(ValueError, match=message):
++        collect(call())
++
++
++def test_unknown_wells_are_refused():
++    with pytest.raises(ValueError, match="No well"):
++        asyncio.run(workflow.well_forecast(well="nothing", table=TABLE))
+diff --git a/workflow.py b/workflow.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..af2a5e3d583a48c83e73f6e6792ba19565ad8a82
+--- /dev/null
++++ b/workflow.py
+@@ -0,0 +1,347 @@
++"""Analog type curve economics for Vaca Muerta shale oil wells, as a PERD workflow.
++
++Four operations serve the method of ``analog_economics.py`` and the decline curve code of Tiago Meilan's ``vaca-muerta-dca`` (``src/``).
++
++- ``type_curves`` builds median type curves by area or by operator and values them.
++- ``backtest`` scores the analog curves against one field-wide curve on wells left out of the training.
++- ``decline_portfolio`` repeats the per-well decline fits, economics and 12-month hindcast of the original.
++- ``well_forecast`` fits one well and values it.
++
++Importing this module reads no data. The method and pandas load inside the operations.
++"""
++
++from __future__ import annotations
++
++import asyncio
++import json
++import math
++import numbers
++import threading
++from collections.abc import AsyncIterator, Iterator
++from typing import Any
++
++from perd_worker import WorkflowStreamOutput, workflow
++
++# The rows of all streams hold a kind, a name, two integers and five floats.
++Row = tuple[str, str, int, int, float, float, float, float, float]
++
++SHOWN_MONTHS = 240  # months of each type curve sent to the page (20 years)
++
++
++def _check(name: str, value: float, low: float, high: float) -> None:
++    if not (isinstance(value, (int, float)) and math.isfinite(value) and low <= value <= high):
++        raise ValueError(f"{name} must lie between {low} and {high}, not {value}.")
++
++
++def _check_choice(name: str, value: str, choices: tuple[str, ...]) -> None:
++    if value not in choices:
++        raise ValueError(f"{name} must be one of {', '.join(choices)}, not {value!r}.")
++
++
++def _plain(row: tuple) -> Row:
++    """The row with numpy numbers turned into Python numbers, as PERD sends them."""
++    return tuple(v if isinstance(v, str) else int(v) if isinstance(v, numbers.Integral) else float(v) for v in row)  # type: ignore[return-value]
++
++
++async def _from_thread(items: Iterator[Any]) -> AsyncIterator[Any]:
++    """Run a blocking iterator in a thread, so the worker stays responsive.
++
++    The thread stops at its next item after the caller cancels the job.
++    """
++    loop = asyncio.get_running_loop()
++    queue: asyncio.Queue[Any] = asyncio.Queue()
++    cancelled = threading.Event()
++    finished = object()
++
++    def work() -> None:
++        try:
++            for item in items:
++                if cancelled.is_set():
++                    return
++                loop.call_soon_threadsafe(queue.put_nowait, _plain(item))
++        finally:
++            if not cancelled.is_set():
++                loop.call_soon_threadsafe(queue.put_nowait, finished)
++
++    task = asyncio.ensure_future(asyncio.to_thread(work))
++    try:
++        while (item := await queue.get()) is not finished:
++            yield item
++        await task  # raises the error of the thread, if any
++    finally:
++        cancelled.set()
++
++
++def _economics(oil_price: float, royalty_rate: float, opex_bbl: float, fixed_opex_month: float,
++               capex_musd: float, discount_rate: float):
++    _check("oil_price", oil_price, 1, 500)
++    _check("royalty_rate", royalty_rate, 0, 0.9)
++    _check("opex_bbl", opex_bbl, 0, 200)
++    _check("fixed_opex_month", fixed_opex_month, 0, 1e7)
++    _check("capex_musd", capex_musd, 0, 500)
++    _check("discount_rate", discount_rate, 0, 1)
++    from src.models.economics import EconomicEvaluator
++
++    economics = EconomicEvaluator(
++        oil_price_usd_bbl=oil_price, royalty_rate=royalty_rate, opex_usd_bbl=opex_bbl,
++        fixed_opex_usd_month=fixed_opex_month, capex_usd=capex_musd * 1e6, discount_rate_annual=discount_rate,
++    )
++    if economics.netback_usd_bbl <= 0:
++        raise ValueError("The oil price does not cover royalty, gross income tax and variable OPEX. Raise oil_price or lower opex_bbl.")
++    return economics
++
++
++# ---------------------------------------------------------------------------
++# type_curves
++# ---------------------------------------------------------------------------
++
++def _type_curve_rows(table: str, group_by: str, min_wells: int, months: int, economics) -> Iterator[Row]:
++    import analog_economics as a
++
++    wells = a.analog_wells(a.load_production(table))
++    if len(wells) < min_wells:
++        raise ValueError(f"The table has {len(wells)} horizontal oil wells with untruncated history, fewer than min_wells = {min_wells}. Lower min_wells or add wells.")
++    yield "wells", "", len(wells), 0, 0.0, 0.0, 0.0, 0.0, 0.0
++    for curve in a.type_curves(wells, group_by, min_wells, economics):
++        payout = -1.0 if curve.payout_months is None else float(curve.payout_months)
++        yield ("curve", curve.group, curve.n_wells, curve.months_from_data, a.kbbl(curve.eur_m3),
++               curve.npv_usd / 1e6, a.kbbl(curve.cumulative(months)), payout, float(curve.params.get("b", -1.0)))
++        cumulative = 0.0
++        for k, volume in enumerate(curve.volumes[:SHOWN_MONTHS]):
++            cumulative += volume
++            from_data = k < curve.months_from_data
++            wells_behind = int(curve.counts[k]) if from_data else 0
++            yield ("month", curve.group, k + 1, wells_behind, float(volume) * a.M3_TO_BBL / a.DAYS_PER_MONTH,
++                   a.kbbl(cumulative), 1.0 if from_data else 0.0, 0.0, 0.0)
++
++
++@workflow.output_stream
++async def type_curves(
++    table: str = "",
++    group_by: str = "area",
++    min_wells: int = 10,
++    months: int = 24,
++    oil_price: float = 70.0,
++    royalty_rate: float = 0.12,
++    opex_bbl: float = 6.0,
++    fixed_opex_month: float = 10000.0,
++    capex_musd: float = 13.0,
++    discount_rate: float = 0.10,
++) -> WorkflowStreamOutput[str, str, int, int, float, float, float, float, float]:
++    """Build median type curves of analog well groups and value each one.
++
++    ``table`` is CSV text of monthly well production with the columns idpozo, sigla, empresa, areayacimiento, fecha_data, prod_pet and tef. Empty, it stands for the bundled SESCO file of Vaca Muerta shale wells. ``group_by`` is ``"area"``, ``"operator"`` or ``"field"``. Groups with fewer than ``min_wells`` wells get no curve, and the field-wide curve always comes first as the benchmark.
++
++    The answers are rows of nine fields, and field 0 names their kind. Volumes are in thousand barrels, rates in barrels per calendar day and money in million US dollars.
++
++    - ``("wells", "", wells, 0, 0, 0, 0, 0, 0)``
++    - ``("curve", group, wells, months from data, EUR, NPV10, oil of the first months, payout months or -1, Arps b)``
++    - ``("month", group, month, wells behind the median or 0 for forecast, rate, cumulative oil, 1 for data or 0 for forecast, 0, 0)``
++    """
++    _check_choice("group_by", group_by, ("area", "operator", "field"))
++    _check("min_wells", min_wells, 3, 10000)
++    _check("months", months, 1, 120)
++    economics = _economics(oil_price, royalty_rate, opex_bbl, fixed_opex_month, capex_musd, discount_rate)
++    async for row in _from_thread(_type_curve_rows(table, group_by, int(min_wells), int(months), economics)):
++        yield row
++
++
++# ---------------------------------------------------------------------------
++# backtest
++# ---------------------------------------------------------------------------
++
++def _backtest_rows(table: str, group_by: str, split: str, months: int, min_wells: int, cutoff_year: int) -> Iterator[Row]:
++    import analog_economics as a
++
++    wells = a.analog_wells(a.load_production(table))
++    predictions = a.backtest(wells, group_by, split, months, min_wells, cutoff_year)
++    for p in predictions:
++        yield ("well", p.group, p.idpozo, p.start_year, a.kbbl(p.actual_m3), p.field_error, p.analog_error,
++               1.0 if p.analog_used else 0.0, float(p.n_analogs))
++    for s in a.summarize(predictions):
++        yield "score", s.method, s.n_wells, months, s.median_abs_error, s.median_bias, s.within_20pct, s.p10_error, s.p90_error
++
++
++@workflow.output_stream
++async def backtest(
++    table: str = "",
++    group_by: str = "area",
++    split: str = "loo",
++    months: int = 24,
++    min_wells: int = 10,
++    cutoff_year: int = 2021,
++) -> WorkflowStreamOutput[str, str, int, int, float, float, float, float, float]:
++    """Score analog type curves against one field-wide curve on the oil of a well's first months.
++
++    ``split="loo"`` predicts each well from the curves of all other wells. ``split="temporal"`` trains on wells that started producing in ``cutoff_year`` or earlier and predicts the wells that started later. Wells with fewer than ``months`` months on record take no part. A group with fewer than ``min_wells`` training wells falls back to the field curve. The error of a well is the predicted oil divided by the actual oil, minus one.
++
++    The answers are rows of nine fields, and field 0 names their kind.
++
++    - ``("well", group, well id, start year, actual oil in thousand barrels, field curve error, analog curve error, 1 if an analog curve was used or 0, analog wells)``
++    - ``("score", method, wells, months, median absolute error, median error, share within 20 percent, 10th percentile error, 90th percentile error)``
++    """
++    _check_choice("group_by", group_by, ("area", "operator", "field"))
++    _check_choice("split", split, ("loo", "temporal"))
++    _check("months", months, 1, 120)
++    _check("min_wells", min_wells, 3, 10000)
++    _check("cutoff_year", cutoff_year, 2000, 2100)
++    rows = _backtest_rows(table, group_by, split, int(months), int(min_wells), int(cutoff_year))
++    async for row in _from_thread(rows):
++        yield row
++
++
++# ---------------------------------------------------------------------------
++# decline_portfolio
++# ---------------------------------------------------------------------------
++
++def _percentiles(values) -> tuple[float, float, float]:
++    import numpy as np
++
++    v = np.asarray([x for x in values if x is not None and math.isfinite(x)], dtype=float)
++    if v.size == 0:
++        return math.nan, math.nan, math.nan
++    p10, p50, p90 = np.quantile(v, [0.1, 0.5, 0.9])
++    return float(p10), float(p50), float(p90)
++
++
++def _portfolio_rows(table: str, min_fit_months: int, train_months: int, economics) -> Iterator[Row]:
++    import warnings
++
++    import numpy as np
++
++    import analog_economics as a
++    from src.models.arps import ArpsModeler
++    from src.pipeline import D_TERM_ANNUAL, eligible_wells, evaluate_well, prepare_well_series
++
++    df = a.load_production(table)
++    ids = eligible_wells(df, min_fit_months)
++    groups = df[df.idpozo.isin(ids)].groupby("idpozo")
++    total = len(ids)
++    results = []
++    for n, (_, g) in enumerate(groups, 1):
++        r = evaluate_well(g, economics)
++        if r is not None:
++            results.append(r)
++            yield ("well", str(r["sigla"]), int(r["idpozo"]), int(r["fit_points"]), r["qi"], r["di"], r["b"],
++                   a.kbbl(r["eur_m3"]), r["npv_usd"] / 1e6)
++        if n % 25 == 0 or n == total:
++            yield "progress", "portfolio", n, total, 0.5 * n / total, 0.0, 0.0, 0.0, 0.0
++    if not results:
++        raise ValueError(f"No well has {min_fit_months} usable months after its peak. Lower min_fit_months or upload longer histories.")
++    for name, values in (("qi", [r["qi"] for r in results]), ("di", [r["di"] for r in results]),
++                         ("b", [r["b"] for r in results]), ("EUR (kbbl)", [a.kbbl(r["eur_m3"]) for r in results]),
++                         ("NPV10 (MUSD)", [r["npv_usd"] / 1e6 for r in results]),
++                         ("payout (months)", [r["payout_months"] for r in results])):
++        yield ("summary", name, len(results), 0, *_percentiles(values), 0.0, 0.0)
++    positive = float(np.mean([r["npv_usd"] > 0 for r in results]))
++    never = float(np.mean([r["payout_months"] is None for r in results]))
++    yield "shares", "", len(results), 0, positive, never, 0.0, 0.0, 0.0
++
++    # Hindcast of the modified Arps model, as src.pipeline.hindcast with 24 test months.
++    test_months = 24
++    ids = eligible_wells(df, min_fit_months=1)
++    groups = df[df.idpozo.isin(ids)].groupby("idpozo")
++    total = len(ids)
++    errors = []
++    for n, (_, g) in enumerate(groups, 1):
++        s = prepare_well_series(g)
++        if s is not None and s.t[-1] >= train_months + test_months - 1:
++            train = s.t_fit < train_months
++            test = (s.t >= train_months) & (s.t < train_months + test_months) & np.isfinite(s.q)
++            actual = s.volume[test].sum()
++            if train.sum() >= 6 and actual > 0:
++                m = ArpsModeler("modified", d_term_annual=D_TERM_ANNUAL)
++                with warnings.catch_warnings():
++                    warnings.simplefilter("ignore", RuntimeWarning)
++                    m.fit(s.t_fit[train], s.q_fit[train])
++                errors.append(float(np.sum(m.predict(s.t[test]) * s.tef[test]) / actual - 1.0))
++        if n % 25 == 0 or n == total:
++            yield "progress", "hindcast", n, total, 0.5 + 0.5 * n / total, 0.0, 0.0, 0.0, 0.0
++    sc = a.score(np.array(errors), "modified Arps")
++    yield "hindcast", sc.method, sc.n_wells, train_months, sc.median_abs_error, sc.median_bias, sc.within_20pct, sc.p10_error, sc.p90_error
++
++
++@workflow.output_stream
++async def decline_portfolio(
++    table: str = "",
++    min_fit_months: int = 12,
++    train_months: int = 12,
++    oil_price: float = 70.0,
++    royalty_rate: float = 0.12,
++    opex_bbl: float = 6.0,
++    fixed_opex_month: float = 10000.0,
++    capex_musd: float = 13.0,
++    discount_rate: float = 0.10,
++) -> WorkflowStreamOutput[str, str, int, int, float, float, float, float, float]:
++    """Fit a modified Arps decline to every eligible well, value it, and hindcast the model.
++
++    This operation repeats ``python -m src.pipeline`` of the original repository for the modified Arps model. Wells need ``min_fit_months`` usable months after their peak. The hindcast fits the first ``train_months`` months after the peak and predicts the oil of the next 24 months.
++
++    The answers are rows of nine fields, and field 0 names their kind.
++
++    - ``("well", name, well id, fit points, qi in m3/d, Di per month, b, EUR in thousand barrels, NPV10 in million US dollars)``
++    - ``("progress", stage, done, total, fraction of the whole run, 0, 0, 0, 0)``
++    - ``("summary", quantity, wells, 0, 10th percentile, median, 90th percentile, 0, 0)``
++    - ``("shares", "", wells, 0, share with positive NPV, share that never pays out, 0, 0, 0)``
++    - ``("hindcast", model, wells, train months, median absolute error, median error, share within 20 percent, 10th percentile error, 90th percentile error)``
++    """
++    _check("min_fit_months", min_fit_months, 4, 240)
++    _check("train_months", train_months, 6, 120)
++    economics = _economics(oil_price, royalty_rate, opex_bbl, fixed_opex_month, capex_musd, discount_rate)
++    async for row in _from_thread(_portfolio_rows(table, int(min_fit_months), int(train_months), economics)):
++        yield row
++
++
++# ---------------------------------------------------------------------------
++# well_forecast
++# ---------------------------------------------------------------------------
++
++def _well_forecast(table: str, well: str, economics) -> str:
++    import analog_economics as a
++    from src.pipeline import evaluate_well
++
++    df = a.load_production(table)
++    key = well.strip()
++    rows = df[df["sigla"].astype(str).str.strip().str.lower() == key.lower()]
++    if rows.empty and key.isdigit():
++        rows = df[df["idpozo"] == int(key)]
++    if rows.empty:
++        raise ValueError(f"No well is named {well!r}. Give its sigla, such as YPF.Nq.LACh-93(h), or its idpozo number.")
++    if rows["idpozo"].nunique() > 1:
++        raise ValueError(f"The name {well!r} belongs to several wells. Give the idpozo number instead.")
++    r = evaluate_well(rows, economics)
++    if r is None:
++        raise ValueError(f"The well {well!r} has fewer than 4 usable months after its peak, too few for a decline fit.")
++    first = rows.iloc[0]
++    out = {
++        "idpozo": int(r["idpozo"]), "sigla": str(r["sigla"]),
++        "area": a.normalize_area(first["areayacimiento"]), "operator": a.normalize_operator(first["empresa"]),
++        "first_month": str(r["first_month"])[:7], "months_on_record": int(r["months_on_record"]),
++        "fit_points": int(r["fit_points"]), "converged": bool(r["converged"]), "rmse_log": float(r["rmse_log"]),
++        "qi_m3d": float(r["qi"]), "di_per_month": float(r["di"]), "b": float(r["b"]),
++        "cum_to_date_kbbl": a.kbbl(r["cum_to_date_m3"]), "eur_kbbl": a.kbbl(r["eur_m3"]),
++        "reached_economic_limit": bool(r["reached_limit"]), "npv10_musd": float(r["npv_usd"]) / 1e6,
++        "payout_months": None if r["payout_months"] is None else int(r["payout_months"]),
++    }
++    return json.dumps(out)
++
++
++@workflow.unary
++async def well_forecast(
++    well: str = "YPF.Nq.LACh-93(h)",
++    table: str = "",
++    oil_price: float = 70.0,
++    royalty_rate: float = 0.12,
++    opex_bbl: float = 6.0,
++    fixed_opex_month: float = 10000.0,
++    capex_musd: float = 13.0,
++    discount_rate: float = 0.10,
++) -> str:
++    """Fit a modified Arps decline to one well and return its EUR and economics as JSON text.
++
++    ``well`` is the well name (sigla) or its idpozo number. The fit uses the full history after the peak, as in the original repository.
++    """
++    if not well.strip():
++        raise ValueError("well is empty. Give a well name (sigla) or an idpozo number.")
++    economics = _economics(oil_price, royalty_rate, opex_bbl, fixed_opex_month, capex_musd, discount_rate)
++    return await asyncio.to_thread(_well_forecast, table, well, economics)
