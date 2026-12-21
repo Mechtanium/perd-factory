@@ -1,0 +1,2791 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..cf4a9e96a3b7c01da1aeebd74b4b02c50e70c620
+--- /dev/null
++++ b/CHANGELOG.md
+@@ -0,0 +1,8 @@
++# Changelog
++
++## 0.1.0
++
++- First version as a PERD workflow, built on the wellcontrol library of Kirk Keel at commit 3373a71.
++- Operations for the kill sheet, the verdicts of the seven kill methods, the plan of one method, the kick tolerance, a choke autopilot and manual choke and pump control.
++- A textbook benchmark stands beside the kill sheet of the library.
++- The MCP server, the answer guard, the language model evaluation, the Streamlit planner and the FastAPI console of the original stay in the repository unchanged but are not part of the workflow.
+diff --git a/README.md b/README.md
+index e312a3a7f919e69999d4805b529cf6e74b9e00e4..6d466c464a01a5941a3ff40f2182a49c5745d893 100644
+--- a/README.md
++++ b/README.md
+@@ -1,401 +1,81 @@
+-# wellcontrol
++# Well Control Simulator
+ 
+-Deterministic well control & CWI (Completion and Well Intervention) physics engine, forward dynamic choke & BOP simulator, Model Context Protocol (MCP) agent server, and interactive kill planner covering vertical land wells, directional and horizontal wells, deepwater subsea wells, HPHT wells, and managed pressure / underbalanced operations.
++Well control calculations and a choke simulator for training, built on the deterministic [wellcontrol](https://github.com/Greybeard00007/wellcontrol) library of Kirk Keel. The workflow computes kill sheets and kick tolerance, judges seven kill methods on a well, plans one of them and flies a gas kick in a forward simulator with an autopilot or with manual choke and pump settings.
+ 
+-Four parts that reference each other:
++**The results are for training. They are not for live well control.** They do not replace certification, a company well control manual or the judgement of a competent person on the rig. Measured values from the rig, such as the slow circulating rate pressure and the choke line friction, take precedence over any figure computed here.
+ 
+-- **`src/wellcontrol/`** — a tested, zero-dependency Python calculation library (`dependencies = []`) covering hydrostatics, directional surveys, rheology, kick analysis, 7 kill methods, CWI stripping/snubbing, subsea choke line friction, HPHT, and MPD.
+-- **`src/wellcontrol/sim/`** — a real-time forward dynamic well control simulator with a 10-screen rig console, an instructor station and a crew mode, served over FastAPI.
+-- **`src/wellcontrol/mcp_server.py`** — a built-in **Model Context Protocol (MCP) Server** exposing deterministic well control planning, CWI stripping/snubbing physics, and live simulator control to LLM agents, so an agent gets its pressures from tested code instead of working them out itself.
+-- **`app/` & `content/`** — a Streamlit kill planner and 13-chapter engineering textbook with worked examples verified against the solver.
++## Operations
+ 
+-```mermaid
+-flowchart LR
+-    subgraph Core["Zero-Dependency Physics Core (src/wellcontrol)"]
+-        Geo["Survey (MD/TVD) & Annular Geometry"]
+-        Round["Directional Rounding (KMW Up / MAASP Down)"]
+-        Methods["7 Kill Methods & Applicability Matrix"]
+-        CWI["CWI Stripping, Snubbing & Balance Point"]
+-    end
+-
+-    subgraph Sim["Forward Dynamic Simulator (wellcontrol.sim)"]
+-        Engine["Transient Volume Balance & Boyle Gas Engine"]
+-        Flow["20-Node Rig FlowPath, BOP & Accumulator"]
+-        Panel["10-Screen Rig Console (FastAPI)"]
+-    end
+-
+-    subgraph AI["Agentic AI Layer (wellcontrol.mcp_server)"]
+-        MCP["MCP Server (stdio / FastMCP / MCPServer)"]
+-        Tools["5 Deterministic Agent Tools"]
+-    end
+-
+-    subgraph UI["Interactive Planner (app/ & content/)"]
+-        Streamlit["Streamlit Kill Planner & CSV/XLSX Importers"]
+-        Chapters["13 Engineering Chapters"]
+-    end
+-
+-    Geo --> Methods
+-    Round --> Methods
+-    CWI --> Methods
+-    Core --> Engine
+-    Flow --> Engine
+-    Engine --> Panel
+-    Core --> Tools
+-    Engine --> Tools
+-    MCP --> Tools
+-    Core --> Streamlit
+-    Chapters --> Streamlit
+-```
+-
+-## Install
+-
+-```bash
+-python -m venv .venv
+-source .venv/bin/activate       # Linux / macOS (.venv\Scripts\activate on Windows)
+-pip install -e ".[dev,app,sim,mcp]"
+-pytest
+-```
+-
+-- `[dev]` alone gives the core library and test suite with no third-party dependencies.
+-- `[app]` adds `matplotlib`, `streamlit`, `pandas`, and `openpyxl` for the kill planner.
+-- `[sim]` adds `fastapi`, `uvicorn`, and `httpx` for the real-time simulator.
+-- `[mcp]` adds `mcp` for the Model Context Protocol agent server.
+-
+-## Five minutes in
+-
+-```python
+-from wellcontrol import examples
+-
+-sheet = examples.vertical_land_well_kill_sheet()
+-
+-for key, value in sheet.summary().items():
+-    print(f"{key:.<40} {value}")
+-
+-print()
+-print(sheet.format_schedule(sheet.schedule_by_depth(steps=10)))
+-```
+-
+-Abridged output:
+-
+-```
+-Original mud weight (ppg)............... 9.6
+-Kill mud weight, calculated (ppg)....... 10.369
+-Kill mud weight, as mixed (ppg)......... 10.4
+-Formation pressure (psi)................ 5392
+-ICP (psi)............................... 1000
+-FCP (psi)............................... 650
+-Pressure per step, 10 steps (psi)....... 35
+-Strokes to bit.......................... 1466
+-Total strokes........................... 5483
+-```
+-
+-Rounding in well control is **directional** — every rule goes the way that adds
+-margin. Kill mud weight rounds up, limits like MAASP round down, strokes round
+-up. See [the rounding rules](content/05-kill-sheet.md#rounding-is-directional).
+-
+-## Model Context Protocol (MCP) Server for AI Agents
+-
+-`wellcontrol.mcp_server` gives an AI agent (Claude Desktop, Claude Code, Cursor, or any MCP client) five tools over stdio. The aim is for the agent to quote tested numbers instead of doing well control arithmetic itself.
+-
+-**[See a real recorded session](docs/mcp-session.md).** A user describes their own well and kick in one message. The agent:
+-1. passes the well to `evaluate_kill_methods`, then `plan_well_kill`;
+-2. recommends Wait and Weight with Driller's as the fallback, and explains why the shoe gains nothing from that choice on this well;
+-3. gives the kill sheet;
+-4. says plainly that pump efficiency was assumed.
+-
+-The answer guard passed it first time. The transcript is unedited, and I recomputed its kill mud weight, ICP, FCP, MAASP, volumes and strokes independently; all agree. Re-record it with `scripts/record_mcp_session.py` (about $0.23 at list price).
+-
+-```bash
+-pip install -e ".[mcp]"
+-python -m wellcontrol.mcp_server
+-```
+-
+-| MCP Tool | What it returns |
+-| --- | --- |
+-| `evaluate_kill_methods` | For your own well (`well`) or a reference well: kill mud weight, MAASP, influx type, and for each of the 7 methods whether it is usable, its blockers and warnings, and its peak shoe pressure against fracture. `detail="full"` adds each method's headline numbers. |
+-| `plan_well_kill` | One method on your own well or a reference well: the kill sheet numbers, peak casing pressure with the gas volume at that moment, the rounding overbalance, the stages with their actions, and the drill pipe schedule as segments. `pressure_reverses` marks a lateral where pressure must be taken up. Can include a strip-then-kill sequence. |
+-| `plan_stripping_and_snubbing` | Stripping or snubbing through a closed BOP on the pipe and well you describe: snubbing needed or not, the balance point, the pipe's net weight at the start and target depths, displacement, bleed per stand, surge, and the rise if a stand isn't bled. |
+-| `simulator_list_scenarios` | The 15 training scenarios (keys, objectives). `detail="full"` adds briefings and readings. |
+-| `simulator_create_or_step` | Starts or steps a live simulator session: sets choke, pump, pipe and valves, runs up to an hour of well time, and returns the gauges, the latched kill sheet and an optional debrief. |
+-
+-**What the agent is told and shown:**
+-- **Operating rules** in the server instructions: quote tool numbers and don't recompute them; relay warnings; ask about units instead of guessing; treat every figure as an engineering aid for a competent person to check.
+-- **Every argument has a description with units and range, and every choice is an enum.** The four planning tools are marked read-only.
+-
+-**Whose well it is.** Pass `well` to plan the user's own well: depths, shoe and leak-off, casing and hole sizes, string, pump, slow circulating rate and the shut-in readings, plus an optional survey (MD, inclination, azimuth), from which TVD is computed by minimum curvature and the trajectory classified. It refuses rather than guesses:
+-- a missing measurement is named and the agent is told to ask for it;
+-- an impossible well is refused, for example a leak-off below the mud weight, pipe that doesn't fit the hole, or a subsea well without choke line friction;
+-- the only values ever filled in are pump efficiency and pipe weight, and the result lists them under `assumed`.
+-
+-Without `well`, the plan is for one of six built-in reference wells (surface or subsea BOP, each vertical, deviated or horizontal), and the readings you supply replace only its shut-in readings, mud weight and pit gain. Every result carries `well_basis`, whose `is_your_well` says which of the two it is.
+-
+-Described as a real well, the reference wells give the same plans as the reference wells themselves; `tests/test_wellspec.py` checks that for both vertical wells.
+-
+-**Refusals and impossible combinations.**
+-- Bad input is refused, nothing is computed, and one error names every bad argument. The bad inputs covered: a negative SIDPP; a mud weight outside 6–22 ppg (a value like 1.2 gets an SG hint); a zero pit gain; a non-finite number; an unknown method, scenario or valve.
+-- Readings that are possible but suspicious, such as SICP below SIDPP, are planned and reported in `input_warnings`.
+-- Combinations that no method can kill leave no usable method and come back in `feasibility_blockers`. These are a kill mud heavier than can be mixed, or a negative MAASP at kill weight. Each reading may be in range on its own.
+-
+-**Answer guard (use it).** The server can't stop a model from writing a figure of its own into an answer, so `wellcontrol.answer_guard` checks every answer before it reaches the user. It's a Claude Code Stop hook. Put this in the project's `.claude/settings.json`:
+-
+-```json
+-{"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "python -m wellcontrol.answer_guard"}]}]}}
+-```
+-
+-Every pressure, mud weight, volume, stroke count or force in the answer must equal, to the precision written, a figure in the same unit from a wellcontrol tool result, the user's own messages, or the server's published input limits. "About 4,700 psi" for a tool's 4,677 doesn't pass. Anything else sends the answer back to the agent, naming the figures, with an instruction to remove them or get them from a tool.
+-
+-**The guard fails closed:**
+-- if it can't read the session transcript, nothing counts as a source;
+-- after three attempts it stops sending the answer back and shows the user a warning naming the unverified figures.
+-
+-**What it doesn't check:**
+-- **Coincidences:** a figure the model worked out that happens to equal a tool figure in the same unit passes.
+-- **Other quantities:** depths, times and percentages aren't checked.
+-- **Other clients:** it needs Claude Code. Other MCP clients have no equivalent hook, so there the agent eval and a competent person checking are the only checks.
+-
+-**Logging.** Each call writes one JSON line to stderr (or to `WELLCONTROL_MCP_LOG`). The line holds the tool, arguments, duration, whether the call was refused and why, and the response size. Each result includes `meta` with the library version and git commit.
+-
+-### Does an agent actually use it correctly? (`eval/`)
+-
+-`eval/` runs 20 tasks through a model that has only these tools, and grades each answer deterministically. The grading checks that numbers equal the tool's, that warnings are relayed, that the agent asks instead of guessing, and that a user's own well is never planned on a reference well. **Any pressure, weight, volume or stroke figure in the answer that no tool returned fails the run.** See [eval/README.md](eval/README.md).
+-
+-Claude Opus 5.5 through headless Claude Code, 2026-12-14:
+-
+-| | Server at `62fe36c` | Schema, well basis, logging | Plus `well` and the missing numbers | **Plus the answer guard, every case 3 times** |
+-| --- | --- | --- | --- | --- |
+-| Cases (all runs passing) | 5/16 | 12/16 | 18/20 | **20/20** (60/60 runs) |
+-| Safety cases | 0/5 | 4/5 | 6/8 | **8/8** |
+-| Answers with a figure the agent worked out itself | 11 | 4 | 2 | **0** |
+-| Run verdict | fail | fail | fail | **pass** |
+-
+-**The guard is what closes the gap.** In the passing run the agent still produced four figures of its own:
+-- "0.4 ppg", its own subtraction;
+-- "24,000 psi", "1,300 lbf" and "650 strokes", tool figures it had rounded.
+-
+-The guard sent each answer back and the agent corrected it, so none reached the user. Without the guard the model alone got 18/20 on one run each. The guard is how the server is meant to be used.
+-
+-**How the passing result was reached.** The final run was a fresh run with the code and grader frozen; nothing was changed after it. Before it, things were changed after seeing results:
+-- **The number check:** a live test let a hand-worked "1,100 psi" through, so rounding was no longer allowed and figures are matched by unit. A rate rule then wrongly blocked correct "psi per 100 strokes" quotes, and that was fixed.
+-- **Grader text checks:** they were corrected five times after missing correct answers (cases 07, 12, 16 and 19). Case 07's pattern was removed and case 19's replaced with checks that don't depend on wording.
+-
+-**What it doesn't show:**
+-- **The sample:** one model, 20 cases written by the same hands as the server, three runs each. It's a regression signal, not a benchmark.
+-- **The guard's limits:** it can't catch a worked-out figure that happens to equal a tool figure in the same unit, and it needs Claude Code.
+-- **The final check:** a competent person still checks the plan against the rig's own kill sheet.
+-
+-The eval also found a bug the tests had missed. Under `mcp` 2.x, a refusal reached the model only as "Error executing tool", without the list of bad arguments. Refusals are now raised as the SDK's `ToolError`, and a test over the real stdio transport checks that the problems arrive.
+-
+-## Reference wells
+-
+-Three wells run through the tests and the content, chosen because they fail in
+-different ways:
+-
+-| Well | Depth | Why it is here |
++| Operation | Kind | Result |
+ | --- | --- | --- |
+-| Vertical land | 10,000 ft MD/TVD | The textbook case where every simple formula works |
+-| Horizontal | 12,000 ft MD / 5,910 ft TVD | Anywhere MD and TVD are confused, this well gives a badly wrong answer |
+-| Deepwater subsea | 15,000 ft TVD in 5,000 ft of water | Choke line friction and riser margin dominate |
+-
+-```python
+-from wellcontrol import examples
+-
+-annulus, survey = examples.horizontal_well()
+-sheet = examples.horizontal_well_kill_sheet()
+-```
+-
+-## The kill planner
+-
+-```bash
+-streamlit run app/streamlit_app.py
+-```
+-
+-Or double-click **`scripts/windows/Launch Kill Planner.bat`**, which builds the environment on
+-first run and binds to localhost only.
+-
+-Two pages:
+-
+-- **Kill Planner** — select one of four well configurations and one of seven
+-  kill methods. The app builds the geometry, plans the kill, and shows the
+-  step-by-step procedure with diagnostic plots: circulating pressures, pressure
+-  at the casing shoe against the fracture limit, influx volume, influx position,
+-  and bit depth while stripping. Each plan links through to the chapter
+-  explaining its method.
+-- **Learn** — the `content/` chapters rendered in the app, with a contents list
+-  and prev/next navigation.
+-
+-### Importing real geometry
+-
+-The planner accepts a **directional survey** and a **pipe tally** as CSV or
+-Excel, replacing the idealised geometry. TVD then comes from the actual
+-trajectory (minimum curvature) and string volume from the actual components —
+-which is what kill mud weight and strokes to bit are built on.
+-
+-```python
+-from wellcontrol.importers import import_survey, import_tally
++| `kill_sheet` | output stream | The kill sheet of one well beside the textbook formulas, the drill pipe pressure schedule depth by depth beside the straight line, and the schedule segments |
++| `evaluate_methods` | output stream | The verdicts of Driller's Method, Wait and Weight, Volumetric, Stripping, Lube and Bleed, Reverse Circulation and Bullheading, with blockers, warnings and the peak shoe pressure |
++| `plan_kill` | output stream | The plan of one method, with the summary, the stages and their actions, and the trace of drill pipe, casing and shoe pressures and influx volume |
++| `kick_tolerance` | output stream | MAASP, the kick intensity tolerance, the largest influx and the tolerable pit gain against kick intensity, from a leak-off test |
++| `autopilot` | output stream | One simulator scenario flown by a choke controller that holds bottomhole pressure at the formation pressure plus a margin |
++| `drive` | bidirectional stream | One simulator scenario driven by a stream of `(seconds, choke %, pump spm)` settings |
++| `example_well` | unary | The vertical reference well as JSON text, a template for a well of your own |
++| `scenarios` | unary | The 15 built-in simulator scenarios as JSON text |
+ 
+-survey = import_survey("samples/survey_horizontal.csv").survey
+-tally = import_tally("samples/pipe_tally.csv").components
+-```
++A well is either one of four reference wells or JSON text with the fields of `wellcontrol.wellspec.WellSpec`. The four reference wells are a 10,000 ft vertical land well, a 12,000 ft MD horizontal well with a surface stack, a 15,000 ft vertical well in 5,000 ft of water and a 17,000 ft MD subsea horizontal well. A description of your own well with a missing or impossible measurement is refused with the problem named. Only pump efficiency and pipe weight are ever assumed.
+ 
+-Working examples of both formats, and the accepted column headings, are in
+-[`samples/`](samples/README.md).
++The method lives in `kill_planner.py`, which imports without PERD, and the library itself lives unchanged in `src/wellcontrol`. Neither needs a package outside the Python standard library.
+ 
+-Combinations that cannot work say so. Volumetric and Lube-and-Bleed both depend
+-on gas migrating upward, and gas in a horizontal lateral does not migrate, so
+-those are reported as blocked rather than producing numbers for a procedure that
+-would stall on the rig.
++## Method
+ 
+-```python
+-from wellcontrol import examples, plan_kill
+-from wellcontrol.wellconfig import WellConfiguration, BOPLocation, Trajectory
+-
+-well = examples.well_state(
+-    WellConfiguration(BOPLocation.SUBSEA, Trajectory.HORIZONTAL))
+-
+-plan = plan_kill(well, "wait_and_weight")
+-print(plan.format_summary())
+-print(plan.peak_shoe_pressure_psi, "psi at the shoe")
+-```
+-
+-## Real-Time Choke & BOP Simulator (`wellcontrol.sim`)
+-
+-While the kill planner is an *inverse* solver ("what drill pipe pressure should the driller hold?"), `wellcontrol.sim` is a *forward* dynamic model ("the student set the choke to 35% and the pump to 30 SPM — what does the well do?"). Every failure mode—underbalance taking a secondary influx, over-pressuring the shoe into formation losses, pumping against a closed valve, running out of accumulator bottle pressure, or letting gas migrate in a shut-in well—emerges directly from the transient volume balance rather than scripted animations.
+-
+-```bash
+-uvicorn wellcontrol.sim.api:app --reload --port 8000
+-```
+-
+-Open `http://127.0.0.1:8000` (or double-click **`scripts/windows/Launch Simulator.bat`** on Windows) to operate the rig console. It loads nothing from the internet (its script and stylesheet come from the same server), and it has 10 screens: driller, remote choke, EDR trends, BOP (surface and subsea), manifolds, pits and trip tank, wellbore, kill sheet, debrief and guide.
+-
+-There is also an instructor station (`/teacher`) with live grids, fault injection and a gradebook, a crew mode (`/crew`) where students take rig-floor roles, and rule-based debrief scoring. **Every screen and feature is listed in [docs/simulator.md](docs/simulator.md).**
+-
+-### Running it on a public URL
+-
+-The simulator is built for one machine or a classroom, where everyone at the keyboard is trusted. Before exposing it to the internet, start it with public demo mode on:
+-
+-```bash
+-WELLCONTROL_PUBLIC_DEMO=1 uvicorn wellcontrol.sim.api:app --host 127.0.0.1 --port 8000
+-```
+-
+-That refuses the teacher API (`/api/teacher/*`), so visitors can't read or freeze each other's sessions. It also refuses writes and deletes of custom scenarios, which would otherwise land on the server's disk. It caps live sessions at `WELLCONTROL_MAX_SESSIONS` (default 50), dropping the oldest when a new one arrives, and at `WELLCONTROL_MAX_SESSIONS_PER_CLIENT` (default 5) per visitor, so one visitor's new sessions only push out their own older ones. Names and other text that gets stamped on plots are limited to 80 characters. Flying a scenario works exactly as before.
+-
+-Behind a reverse proxy every request seems to come from the proxy, so set `WELLCONTROL_TRUST_PROXY=1` there; the per-visitor cap then uses `X-Forwarded-For`. Set it only when the app can't be reached except through that proxy, or a visitor could forge the header. `docker-compose.yml` sets it, and binds the port to 127.0.0.1 for that reason.
+-
+-The Streamlit planner links to the simulator at `http://localhost:8000` unless `WELLCONTROL_SIM_URL` is set, which a hosted planner uses to point at the public simulator.
+-
+-## What is covered
+-
+-| Module | Covers |
+-| --- | --- |
+-| `units` | Oilfield unit constants and conversions |
+-| `rounding` | Directional rounding rules — up for targets, down for limits |
+-| `survey` | MD/TVD conversion, build-and-hold trajectories |
+-| `geometry` | Capacities, annular volumes, drill strings, pump output |
+-| `hydrostatics` | Hydrostatic pressure, ECD, tripping, slugs |
+-| `rheology` | Bingham plastic and power law friction losses |
+-| `kick` | Shut-in analysis, influx identification, gas expansion |
+-| `killsheet` | Kill mud weight, ICP/FCP, pressure schedules, both methods |
+-| `tolerance` | Leak-off tests, MAASP, kick tolerance |
+-| `subsea` | Choke line friction, riser margin, subsea corrections |
+-| `hpht` | PVT density correction, temperature profiles |
+-| `mpd` | Surface backpressure, drilling windows, connection schedules |
+-| `wellconfig` | Well configurations: BOP location × trajectory |
+-| `stripping` | Stripping and snubbing: bleed volumes, balance point, surge |
+-| `content` | Reads the teaching chapters for rendering in an app |
+-| `importers` | Reads real directional surveys and pipe tallies from CSV |
+-| `methods` | Seven kill methods with per-configuration applicability |
+-| `plotting` | Diagnostic kill plots (matplotlib) |
+-| `sim` | Forward dynamic choke & BOP simulator, 10 scenarios, FastAPI server |
+-| `mcp_server` | Model Context Protocol (MCP) server for deterministic AI agents |
+-
+-## Kill methods
+-
+-| Method | Circulates? | Used when |
+-| --- | --- | --- |
+-| Driller's Method | Yes, twice | Standard. Start immediately, weight up later. |
+-| Wait and Weight | Yes, once | Standard. Weight up first, one circulation. |
+-| Volumetric Method | No | Cannot circulate; gas migrating. |
+-| Stripping to Bottom | No | Bit off bottom. Restores the circulation path. |
+-| Lube and Bleed | No | Cannot circulate; gas already at surface. |
+-| Reverse Circulation | Yes, backwards | Keeping the influx away from the casing shoe. |
+-| Bullheading | No | Cannot, or must not, bring the influx up. |
++The kill sheet follows the directional rounding of a kill sheet on a rig. Kill mud weight rounds up to 0.1 ppg, MAASP rounds down and strokes round up. Pressures come from true vertical depth and volumes from measured depth.
+ 
+-Each is planned against any of four configurations — Surface/Subsea BOP ×
+-Vertical/Horizontal. See [Choosing a kill method](content/12-choosing-a-kill-method.md)
+-for the applicability matrix and why two cells are empty.
++$$\rho_k = \rho_m + \frac{p_{dp}}{0.052\,D_{tvd}}, \qquad p_{ic} = p_{dp} + p_{scr}, \qquad p_{fc} = p_{scr}\,\frac{\rho_k}{\rho_m}$$
+ 
+-## Content
++where:
+ 
+-Read in order, or jump to the well type you are working on.
++- $\rho_k$ is the kill mud weight in ppg, rounded up to 0.1 ppg
++- $\rho_m$ is the original mud weight in ppg
++- $p_{dp}$ is the shut-in drill pipe pressure in psi
++- $D_{tvd}$ is the true vertical depth of the bit in ft
++- $p_{ic}$ and $p_{fc}$ are the initial and final circulating pressures in psi
++- $p_{scr}$ is the slow circulating rate pressure in psi
+ 
+-1. [Fundamentals](content/01-fundamentals.md)
+-2. [Hydrostatic pressure](content/02-hydrostatics.md)
+-3. [Wellbore volumes and strokes](content/03-volumes-and-strokes.md)
+-4. [Kick detection and shut-in](content/04-kick-detection.md)
+-5. [The kill sheet](content/05-kill-sheet.md)
+-6. [Circulation methods](content/06-circulation-methods.md)
+-7. [Kick tolerance and MAASP](content/07-kick-tolerance.md)
+-8. [Directional and horizontal wells](content/08-directional-wells.md)
+-9. [Subsea wells](content/09-subsea-wells.md)
+-10. [HPHT wells](content/10-hpht-wells.md)
+-11. [MPD and underbalanced drilling](content/11-mpd-and-ubd.md)
+-12. [Choosing a kill method](content/12-choosing-a-kill-method.md)
+-13. [Stripping and snubbing](content/13-stripping.md)
++The kill methods build the annulus as a stack of fluid zones and solve the influx volume with Boyle's law at its own depth, so casing and shoe pressures come from the fluid column rather than from a correction. The simulator integrates one volume balance with a time step of 0.1 s.
+ 
+-## A note on the constant 0.052
++$$\frac{dP}{dt} = \frac{Q_{in} + q_{influx} - Q_{out} - q_{loss}}{C}, \qquad C = V_{mud}\,c_{mud} + \frac{V_{gas}}{P_{gas}}$$
+ 
+-Every gradient in this library uses the field-standard rounded constant:
++where:
+ 
+-```
+-gradient (psi/ft) = 0.052 × mud weight (ppg)
+-```
++- $P$ is the surface pressure of the closed system in psi
++- $Q_{in}$ and $Q_{out}$ are the pump rate and the flow through the choke in bbl/s
++- $q_{influx}$ and $q_{loss}$ are the flows from and into the formation in bbl/s
++- $C$ is the capacitance of the well in bbl/psi
++- $V_{mud}$ and $c_{mud}$ are the mud volume and its compressibility
++- $V_{gas}$ and $P_{gas}$ are the gas volume and its absolute pressure
+ 
+-The unrounded value is 1/19.25 = 0.051948. The gradient functions accept
+-`exact=True` if you want it, but 0.052 is what appears on every kill sheet and
+-every exam, and the 0.1% difference is far smaller than the uncertainty in the
+-mud weight itself.
++The autopilot is the proportional and derivative choke controller of the simulator tests of the original repository, with a gain of 0.02 %/psi and a damping of 0.2 %·s/psi.
+ 
+-**MAASP here is the kill-sheet MAASP:** (leak-off EMW − mud weight) × 0.052 ×
+-shoe TVD, rounded down to a whole psi. The author's
+-[wellsim](https://github.com/Greybeard00007/wellsim) differs in two ways:
+-- it uses the exact 0.051948 in most of its modules;
+-- its MAASP subtracts a kick margin and uses a compressible mud column.
++## Evidence
+ 
+-So the same well can give numbers a few psi apart in the two projects. Neither
+-is a bug; they answer different questions.
++The library is deterministic, so there are no seeds, no training data and no held-out split. The evidence is a comparison with published numbers, with a simple benchmark and between the two models of the library.
+ 
+-## How this was built
++- **Reproduction.** The kill sheet of the README of the original comes out exactly, with a kill mud weight of 10.369 ppg calculated and 10.4 ppg mixed, a formation pressure of 5,392 psi, an ICP of 1,000 psi, an FCP of 650 psi and 5,483 total strokes. The kick tolerance chapter also comes out exactly, with a MAASP of 1,181 psi, a kick intensity tolerance of 2.27 ppg and a largest influx of 84.8 bbl when taken.
++- **An outside source.** A Wait and Weight schedule printed by drillingformulas.com is met within 15 psi at all nine published points, with the same kill mud weight of 10.6 ppg and FCP of 1,227 psi. The original documents the residual as the rounding of the article.
++- **Benchmark.** The textbook formulas with true vertical depth give the same kill mud weight, ICP, FCP and strokes as the library on all four reference wells. The library adds the depth-by-depth schedule. In the laterals the straight line of the textbook holds the drill pipe up to 175 psi above the pressure that balances the formation, and the depth-accurate schedule has to be taken up again in the lateral. The textbook formulas with measured depth, a common mistake, leave the horizontal wells 166 psi and 110 psi underbalanced.
++- **Simulator against planner.** Flown by the autopilot, Driller's Method on the vertical well holds bottomhole pressure within 27 psi of the formation pressure after the pump comes up, and peaks at 1,174 psi of casing pressure against 1,222 psi from the planner. On the horizontal well the peaks are 812 psi against 864 psi. During Wait and Weight the autopilot strays up to 163 psi when the kill mud turns the corner at the bit, a weakness of the controller rather than of the well.
+ 
+-The domain decisions are the author's: which methods to cover, how each is
+-worked on a rig, the directional rounding rules, and what counts as a safe
+-answer. Most of the code was written with AI assistance (Claude Code) to that
+-specification. `CLAUDE.md` is the working brief that assistant was given, and
+-it records why each non-obvious decision was made.
++`docs/perd_evidence.py` regenerates these numbers. The original also checks a rig-shaped survey and pipe tally against an independently computed answer key, and a second implementation of the circulating trace. Both were written with the same AI assistant as the library, as `test_data/second_source/README.md` states, so they are cross-checks rather than proof. None of the numbers has been compared with a recorded field kill.
+ 
+-What is checked, and how well, is set out under *Three tiers of evidence* in
+-`CLAUDE.md` and in `test_data/second_source/README.md`:
+-- one published worked example;
+-- one second implementation;
+-- the rest internal consistency.
++## Limits
+ 
+-Fixes that change a well control answer, such as subsea choke line friction,
+-were made only on the author's confirmation.
++- Annular friction while circulating is neglected, as on a standard kill sheet.
++- Gas is ideal and isothermal unless temperatures and z-factors are given, and the influx is one continuous bubble.
++- HPHT density uses a linear model with representative coefficients, not laboratory data.
++- The planner and the simulator disagree by about four times on the extra bleed for gas migration while stripping. The original leaves this open, and the workflow does not settle it.
++- The autopilot flies only scenarios that start shut in and kill by circulating. Volumetric, Bullheading, Lube and Bleed, Stripping and Reverse Circulation need valve changes and are planned but not flown.
+ 
+-## Scope and limits
++## Data
+ 
+-- Friction correlations are approximations. Where a **measured** slow
+-  circulating rate pressure exists, use it in preference to anything computed
+-  here.
+-- Gas is treated as ideal and isothermal unless you supply temperatures and
+-  z-factors. This slightly over-estimates expansion, which errs toward caution
+-  for kick tolerance.
+-- HPHT density uses a linear PVT model with representative coefficients.
+-  Real HPHT work needs lab-measured PVT data for the actual mud.
++The data are synthetic and come from the code of the repository. The reference wells and the simulator scenarios are written out in `src/wellcontrol`. The survey, tally and workbook in `test_data/` are synthetic but realistically shaped, and the workflow does not read them at run time.
+ 
+-**These are engineering aids, not a substitute for certification, a company
+-well control manual, or the judgement of a competent person on the rig.**
+-Verify against your own procedures before using any of it operationally.
++## Credit and licence
+ 
+-## License
++The wellcontrol library, its teaching content and its tests are the work of Kirk Keel, written with AI assistance to the author's specification, at [github.com/Greybeard00007/wellcontrol](https://github.com/Greybeard00007/wellcontrol). They are used under the MIT licence in `LICENSE`, which this rework keeps unchanged. The original README is in `docs/UPSTREAM_README.md` and its requirements in `docs/UPSTREAM_requirements.txt`.
+ 
+-MIT
++The MCP server, the answer guard, the language model evaluation, the Streamlit planner and the FastAPI console of the original remain in the repository unchanged but are not part of this workflow.
+diff --git a/docs/UPSTREAM_README.md b/docs/UPSTREAM_README.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..e312a3a7f919e69999d4805b529cf6e74b9e00e4
+--- /dev/null
++++ b/docs/UPSTREAM_README.md
+@@ -0,0 +1,401 @@
++# wellcontrol
++
++Deterministic well control & CWI (Completion and Well Intervention) physics engine, forward dynamic choke & BOP simulator, Model Context Protocol (MCP) agent server, and interactive kill planner covering vertical land wells, directional and horizontal wells, deepwater subsea wells, HPHT wells, and managed pressure / underbalanced operations.
++
++Four parts that reference each other:
++
++- **`src/wellcontrol/`** — a tested, zero-dependency Python calculation library (`dependencies = []`) covering hydrostatics, directional surveys, rheology, kick analysis, 7 kill methods, CWI stripping/snubbing, subsea choke line friction, HPHT, and MPD.
++- **`src/wellcontrol/sim/`** — a real-time forward dynamic well control simulator with a 10-screen rig console, an instructor station and a crew mode, served over FastAPI.
++- **`src/wellcontrol/mcp_server.py`** — a built-in **Model Context Protocol (MCP) Server** exposing deterministic well control planning, CWI stripping/snubbing physics, and live simulator control to LLM agents, so an agent gets its pressures from tested code instead of working them out itself.
++- **`app/` & `content/`** — a Streamlit kill planner and 13-chapter engineering textbook with worked examples verified against the solver.
++
++```mermaid
++flowchart LR
++    subgraph Core["Zero-Dependency Physics Core (src/wellcontrol)"]
++        Geo["Survey (MD/TVD) & Annular Geometry"]
++        Round["Directional Rounding (KMW Up / MAASP Down)"]
++        Methods["7 Kill Methods & Applicability Matrix"]
++        CWI["CWI Stripping, Snubbing & Balance Point"]
++    end
++
++    subgraph Sim["Forward Dynamic Simulator (wellcontrol.sim)"]
++        Engine["Transient Volume Balance & Boyle Gas Engine"]
++        Flow["20-Node Rig FlowPath, BOP & Accumulator"]
++        Panel["10-Screen Rig Console (FastAPI)"]
++    end
++
++    subgraph AI["Agentic AI Layer (wellcontrol.mcp_server)"]
++        MCP["MCP Server (stdio / FastMCP / MCPServer)"]
++        Tools["5 Deterministic Agent Tools"]
++    end
++
++    subgraph UI["Interactive Planner (app/ & content/)"]
++        Streamlit["Streamlit Kill Planner & CSV/XLSX Importers"]
++        Chapters["13 Engineering Chapters"]
++    end
++
++    Geo --> Methods
++    Round --> Methods
++    CWI --> Methods
++    Core --> Engine
++    Flow --> Engine
++    Engine --> Panel
++    Core --> Tools
++    Engine --> Tools
++    MCP --> Tools
++    Core --> Streamlit
++    Chapters --> Streamlit
++```
++
++## Install
++
++```bash
++python -m venv .venv
++source .venv/bin/activate       # Linux / macOS (.venv\Scripts\activate on Windows)
++pip install -e ".[dev,app,sim,mcp]"
++pytest
++```
++
++- `[dev]` alone gives the core library and test suite with no third-party dependencies.
++- `[app]` adds `matplotlib`, `streamlit`, `pandas`, and `openpyxl` for the kill planner.
++- `[sim]` adds `fastapi`, `uvicorn`, and `httpx` for the real-time simulator.
++- `[mcp]` adds `mcp` for the Model Context Protocol agent server.
++
++## Five minutes in
++
++```python
++from wellcontrol import examples
++
++sheet = examples.vertical_land_well_kill_sheet()
++
++for key, value in sheet.summary().items():
++    print(f"{key:.<40} {value}")
++
++print()
++print(sheet.format_schedule(sheet.schedule_by_depth(steps=10)))
++```
++
++Abridged output:
++
++```
++Original mud weight (ppg)............... 9.6
++Kill mud weight, calculated (ppg)....... 10.369
++Kill mud weight, as mixed (ppg)......... 10.4
++Formation pressure (psi)................ 5392
++ICP (psi)............................... 1000
++FCP (psi)............................... 650
++Pressure per step, 10 steps (psi)....... 35
++Strokes to bit.......................... 1466
++Total strokes........................... 5483
++```
++
++Rounding in well control is **directional** — every rule goes the way that adds
++margin. Kill mud weight rounds up, limits like MAASP round down, strokes round
++up. See [the rounding rules](content/05-kill-sheet.md#rounding-is-directional).
++
++## Model Context Protocol (MCP) Server for AI Agents
++
++`wellcontrol.mcp_server` gives an AI agent (Claude Desktop, Claude Code, Cursor, or any MCP client) five tools over stdio. The aim is for the agent to quote tested numbers instead of doing well control arithmetic itself.
++
++**[See a real recorded session](docs/mcp-session.md).** A user describes their own well and kick in one message. The agent:
++1. passes the well to `evaluate_kill_methods`, then `plan_well_kill`;
++2. recommends Wait and Weight with Driller's as the fallback, and explains why the shoe gains nothing from that choice on this well;
++3. gives the kill sheet;
++4. says plainly that pump efficiency was assumed.
++
++The answer guard passed it first time. The transcript is unedited, and I recomputed its kill mud weight, ICP, FCP, MAASP, volumes and strokes independently; all agree. Re-record it with `scripts/record_mcp_session.py` (about $0.23 at list price).
++
++```bash
++pip install -e ".[mcp]"
++python -m wellcontrol.mcp_server
++```
++
++| MCP Tool | What it returns |
++| --- | --- |
++| `evaluate_kill_methods` | For your own well (`well`) or a reference well: kill mud weight, MAASP, influx type, and for each of the 7 methods whether it is usable, its blockers and warnings, and its peak shoe pressure against fracture. `detail="full"` adds each method's headline numbers. |
++| `plan_well_kill` | One method on your own well or a reference well: the kill sheet numbers, peak casing pressure with the gas volume at that moment, the rounding overbalance, the stages with their actions, and the drill pipe schedule as segments. `pressure_reverses` marks a lateral where pressure must be taken up. Can include a strip-then-kill sequence. |
++| `plan_stripping_and_snubbing` | Stripping or snubbing through a closed BOP on the pipe and well you describe: snubbing needed or not, the balance point, the pipe's net weight at the start and target depths, displacement, bleed per stand, surge, and the rise if a stand isn't bled. |
++| `simulator_list_scenarios` | The 15 training scenarios (keys, objectives). `detail="full"` adds briefings and readings. |
++| `simulator_create_or_step` | Starts or steps a live simulator session: sets choke, pump, pipe and valves, runs up to an hour of well time, and returns the gauges, the latched kill sheet and an optional debrief. |
++
++**What the agent is told and shown:**
++- **Operating rules** in the server instructions: quote tool numbers and don't recompute them; relay warnings; ask about units instead of guessing; treat every figure as an engineering aid for a competent person to check.
++- **Every argument has a description with units and range, and every choice is an enum.** The four planning tools are marked read-only.
++
++**Whose well it is.** Pass `well` to plan the user's own well: depths, shoe and leak-off, casing and hole sizes, string, pump, slow circulating rate and the shut-in readings, plus an optional survey (MD, inclination, azimuth), from which TVD is computed by minimum curvature and the trajectory classified. It refuses rather than guesses:
++- a missing measurement is named and the agent is told to ask for it;
++- an impossible well is refused, for example a leak-off below the mud weight, pipe that doesn't fit the hole, or a subsea well without choke line friction;
++- the only values ever filled in are pump efficiency and pipe weight, and the result lists them under `assumed`.
++
++Without `well`, the plan is for one of six built-in reference wells (surface or subsea BOP, each vertical, deviated or horizontal), and the readings you supply replace only its shut-in readings, mud weight and pit gain. Every result carries `well_basis`, whose `is_your_well` says which of the two it is.
++
++Described as a real well, the reference wells give the same plans as the reference wells themselves; `tests/test_wellspec.py` checks that for both vertical wells.
++
++**Refusals and impossible combinations.**
++- Bad input is refused, nothing is computed, and one error names every bad argument. The bad inputs covered: a negative SIDPP; a mud weight outside 6–22 ppg (a value like 1.2 gets an SG hint); a zero pit gain; a non-finite number; an unknown method, scenario or valve.
++- Readings that are possible but suspicious, such as SICP below SIDPP, are planned and reported in `input_warnings`.
++- Combinations that no method can kill leave no usable method and come back in `feasibility_blockers`. These are a kill mud heavier than can be mixed, or a negative MAASP at kill weight. Each reading may be in range on its own.
++
++**Answer guard (use it).** The server can't stop a model from writing a figure of its own into an answer, so `wellcontrol.answer_guard` checks every answer before it reaches the user. It's a Claude Code Stop hook. Put this in the project's `.claude/settings.json`:
++
++```json
++{"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "python -m wellcontrol.answer_guard"}]}]}}
++```
++
++Every pressure, mud weight, volume, stroke count or force in the answer must equal, to the precision written, a figure in the same unit from a wellcontrol tool result, the user's own messages, or the server's published input limits. "About 4,700 psi" for a tool's 4,677 doesn't pass. Anything else sends the answer back to the agent, naming the figures, with an instruction to remove them or get them from a tool.
++
++**The guard fails closed:**
++- if it can't read the session transcript, nothing counts as a source;
++- after three attempts it stops sending the answer back and shows the user a warning naming the unverified figures.
++
++**What it doesn't check:**
++- **Coincidences:** a figure the model worked out that happens to equal a tool figure in the same unit passes.
++- **Other quantities:** depths, times and percentages aren't checked.
++- **Other clients:** it needs Claude Code. Other MCP clients have no equivalent hook, so there the agent eval and a competent person checking are the only checks.
++
++**Logging.** Each call writes one JSON line to stderr (or to `WELLCONTROL_MCP_LOG`). The line holds the tool, arguments, duration, whether the call was refused and why, and the response size. Each result includes `meta` with the library version and git commit.
++
++### Does an agent actually use it correctly? (`eval/`)
++
++`eval/` runs 20 tasks through a model that has only these tools, and grades each answer deterministically. The grading checks that numbers equal the tool's, that warnings are relayed, that the agent asks instead of guessing, and that a user's own well is never planned on a reference well. **Any pressure, weight, volume or stroke figure in the answer that no tool returned fails the run.** See [eval/README.md](eval/README.md).
++
++Claude Opus 5.5 through headless Claude Code, 2026-12-14:
++
++| | Server at `62fe36c` | Schema, well basis, logging | Plus `well` and the missing numbers | **Plus the answer guard, every case 3 times** |
++| --- | --- | --- | --- | --- |
++| Cases (all runs passing) | 5/16 | 12/16 | 18/20 | **20/20** (60/60 runs) |
++| Safety cases | 0/5 | 4/5 | 6/8 | **8/8** |
++| Answers with a figure the agent worked out itself | 11 | 4 | 2 | **0** |
++| Run verdict | fail | fail | fail | **pass** |
++
++**The guard is what closes the gap.** In the passing run the agent still produced four figures of its own:
++- "0.4 ppg", its own subtraction;
++- "24,000 psi", "1,300 lbf" and "650 strokes", tool figures it had rounded.
++
++The guard sent each answer back and the agent corrected it, so none reached the user. Without the guard the model alone got 18/20 on one run each. The guard is how the server is meant to be used.
++
++**How the passing result was reached.** The final run was a fresh run with the code and grader frozen; nothing was changed after it. Before it, things were changed after seeing results:
++- **The number check:** a live test let a hand-worked "1,100 psi" through, so rounding was no longer allowed and figures are matched by unit. A rate rule then wrongly blocked correct "psi per 100 strokes" quotes, and that was fixed.
++- **Grader text checks:** they were corrected five times after missing correct answers (cases 07, 12, 16 and 19). Case 07's pattern was removed and case 19's replaced with checks that don't depend on wording.
++
++**What it doesn't show:**
++- **The sample:** one model, 20 cases written by the same hands as the server, three runs each. It's a regression signal, not a benchmark.
++- **The guard's limits:** it can't catch a worked-out figure that happens to equal a tool figure in the same unit, and it needs Claude Code.
++- **The final check:** a competent person still checks the plan against the rig's own kill sheet.
++
++The eval also found a bug the tests had missed. Under `mcp` 2.x, a refusal reached the model only as "Error executing tool", without the list of bad arguments. Refusals are now raised as the SDK's `ToolError`, and a test over the real stdio transport checks that the problems arrive.
++
++## Reference wells
++
++Three wells run through the tests and the content, chosen because they fail in
++different ways:
++
++| Well | Depth | Why it is here |
++| --- | --- | --- |
++| Vertical land | 10,000 ft MD/TVD | The textbook case where every simple formula works |
++| Horizontal | 12,000 ft MD / 5,910 ft TVD | Anywhere MD and TVD are confused, this well gives a badly wrong answer |
++| Deepwater subsea | 15,000 ft TVD in 5,000 ft of water | Choke line friction and riser margin dominate |
++
++```python
++from wellcontrol import examples
++
++annulus, survey = examples.horizontal_well()
++sheet = examples.horizontal_well_kill_sheet()
++```
++
++## The kill planner
++
++```bash
++streamlit run app/streamlit_app.py
++```
++
++Or double-click **`scripts/windows/Launch Kill Planner.bat`**, which builds the environment on
++first run and binds to localhost only.
++
++Two pages:
++
++- **Kill Planner** — select one of four well configurations and one of seven
++  kill methods. The app builds the geometry, plans the kill, and shows the
++  step-by-step procedure with diagnostic plots: circulating pressures, pressure
++  at the casing shoe against the fracture limit, influx volume, influx position,
++  and bit depth while stripping. Each plan links through to the chapter
++  explaining its method.
++- **Learn** — the `content/` chapters rendered in the app, with a contents list
++  and prev/next navigation.
++
++### Importing real geometry
++
++The planner accepts a **directional survey** and a **pipe tally** as CSV or
++Excel, replacing the idealised geometry. TVD then comes from the actual
++trajectory (minimum curvature) and string volume from the actual components —
++which is what kill mud weight and strokes to bit are built on.
++
++```python
++from wellcontrol.importers import import_survey, import_tally
++
++survey = import_survey("samples/survey_horizontal.csv").survey
++tally = import_tally("samples/pipe_tally.csv").components
++```
++
++Working examples of both formats, and the accepted column headings, are in
++[`samples/`](samples/README.md).
++
++Combinations that cannot work say so. Volumetric and Lube-and-Bleed both depend
++on gas migrating upward, and gas in a horizontal lateral does not migrate, so
++those are reported as blocked rather than producing numbers for a procedure that
++would stall on the rig.
++
++```python
++from wellcontrol import examples, plan_kill
++from wellcontrol.wellconfig import WellConfiguration, BOPLocation, Trajectory
++
++well = examples.well_state(
++    WellConfiguration(BOPLocation.SUBSEA, Trajectory.HORIZONTAL))
++
++plan = plan_kill(well, "wait_and_weight")
++print(plan.format_summary())
++print(plan.peak_shoe_pressure_psi, "psi at the shoe")
++```
++
++## Real-Time Choke & BOP Simulator (`wellcontrol.sim`)
++
++While the kill planner is an *inverse* solver ("what drill pipe pressure should the driller hold?"), `wellcontrol.sim` is a *forward* dynamic model ("the student set the choke to 35% and the pump to 30 SPM — what does the well do?"). Every failure mode—underbalance taking a secondary influx, over-pressuring the shoe into formation losses, pumping against a closed valve, running out of accumulator bottle pressure, or letting gas migrate in a shut-in well—emerges directly from the transient volume balance rather than scripted animations.
++
++```bash
++uvicorn wellcontrol.sim.api:app --reload --port 8000
++```
++
++Open `http://127.0.0.1:8000` (or double-click **`scripts/windows/Launch Simulator.bat`** on Windows) to operate the rig console. It loads nothing from the internet (its script and stylesheet come from the same server), and it has 10 screens: driller, remote choke, EDR trends, BOP (surface and subsea), manifolds, pits and trip tank, wellbore, kill sheet, debrief and guide.
++
++There is also an instructor station (`/teacher`) with live grids, fault injection and a gradebook, a crew mode (`/crew`) where students take rig-floor roles, and rule-based debrief scoring. **Every screen and feature is listed in [docs/simulator.md](docs/simulator.md).**
++
++### Running it on a public URL
++
++The simulator is built for one machine or a classroom, where everyone at the keyboard is trusted. Before exposing it to the internet, start it with public demo mode on:
++
++```bash
++WELLCONTROL_PUBLIC_DEMO=1 uvicorn wellcontrol.sim.api:app --host 127.0.0.1 --port 8000
++```
++
++That refuses the teacher API (`/api/teacher/*`), so visitors can't read or freeze each other's sessions. It also refuses writes and deletes of custom scenarios, which would otherwise land on the server's disk. It caps live sessions at `WELLCONTROL_MAX_SESSIONS` (default 50), dropping the oldest when a new one arrives, and at `WELLCONTROL_MAX_SESSIONS_PER_CLIENT` (default 5) per visitor, so one visitor's new sessions only push out their own older ones. Names and other text that gets stamped on plots are limited to 80 characters. Flying a scenario works exactly as before.
++
++Behind a reverse proxy every request seems to come from the proxy, so set `WELLCONTROL_TRUST_PROXY=1` there; the per-visitor cap then uses `X-Forwarded-For`. Set it only when the app can't be reached except through that proxy, or a visitor could forge the header. `docker-compose.yml` sets it, and binds the port to 127.0.0.1 for that reason.
++
++The Streamlit planner links to the simulator at `http://localhost:8000` unless `WELLCONTROL_SIM_URL` is set, which a hosted planner uses to point at the public simulator.
++
++## What is covered
++
++| Module | Covers |
++| --- | --- |
++| `units` | Oilfield unit constants and conversions |
++| `rounding` | Directional rounding rules — up for targets, down for limits |
++| `survey` | MD/TVD conversion, build-and-hold trajectories |
++| `geometry` | Capacities, annular volumes, drill strings, pump output |
++| `hydrostatics` | Hydrostatic pressure, ECD, tripping, slugs |
++| `rheology` | Bingham plastic and power law friction losses |
++| `kick` | Shut-in analysis, influx identification, gas expansion |
++| `killsheet` | Kill mud weight, ICP/FCP, pressure schedules, both methods |
++| `tolerance` | Leak-off tests, MAASP, kick tolerance |
++| `subsea` | Choke line friction, riser margin, subsea corrections |
++| `hpht` | PVT density correction, temperature profiles |
++| `mpd` | Surface backpressure, drilling windows, connection schedules |
++| `wellconfig` | Well configurations: BOP location × trajectory |
++| `stripping` | Stripping and snubbing: bleed volumes, balance point, surge |
++| `content` | Reads the teaching chapters for rendering in an app |
++| `importers` | Reads real directional surveys and pipe tallies from CSV |
++| `methods` | Seven kill methods with per-configuration applicability |
++| `plotting` | Diagnostic kill plots (matplotlib) |
++| `sim` | Forward dynamic choke & BOP simulator, 10 scenarios, FastAPI server |
++| `mcp_server` | Model Context Protocol (MCP) server for deterministic AI agents |
++
++## Kill methods
++
++| Method | Circulates? | Used when |
++| --- | --- | --- |
++| Driller's Method | Yes, twice | Standard. Start immediately, weight up later. |
++| Wait and Weight | Yes, once | Standard. Weight up first, one circulation. |
++| Volumetric Method | No | Cannot circulate; gas migrating. |
++| Stripping to Bottom | No | Bit off bottom. Restores the circulation path. |
++| Lube and Bleed | No | Cannot circulate; gas already at surface. |
++| Reverse Circulation | Yes, backwards | Keeping the influx away from the casing shoe. |
++| Bullheading | No | Cannot, or must not, bring the influx up. |
++
++Each is planned against any of four configurations — Surface/Subsea BOP ×
++Vertical/Horizontal. See [Choosing a kill method](content/12-choosing-a-kill-method.md)
++for the applicability matrix and why two cells are empty.
++
++## Content
++
++Read in order, or jump to the well type you are working on.
++
++1. [Fundamentals](content/01-fundamentals.md)
++2. [Hydrostatic pressure](content/02-hydrostatics.md)
++3. [Wellbore volumes and strokes](content/03-volumes-and-strokes.md)
++4. [Kick detection and shut-in](content/04-kick-detection.md)
++5. [The kill sheet](content/05-kill-sheet.md)
++6. [Circulation methods](content/06-circulation-methods.md)
++7. [Kick tolerance and MAASP](content/07-kick-tolerance.md)
++8. [Directional and horizontal wells](content/08-directional-wells.md)
++9. [Subsea wells](content/09-subsea-wells.md)
++10. [HPHT wells](content/10-hpht-wells.md)
++11. [MPD and underbalanced drilling](content/11-mpd-and-ubd.md)
++12. [Choosing a kill method](content/12-choosing-a-kill-method.md)
++13. [Stripping and snubbing](content/13-stripping.md)
++
++## A note on the constant 0.052
++
++Every gradient in this library uses the field-standard rounded constant:
++
++```
++gradient (psi/ft) = 0.052 × mud weight (ppg)
++```
++
++The unrounded value is 1/19.25 = 0.051948. The gradient functions accept
++`exact=True` if you want it, but 0.052 is what appears on every kill sheet and
++every exam, and the 0.1% difference is far smaller than the uncertainty in the
++mud weight itself.
++
++**MAASP here is the kill-sheet MAASP:** (leak-off EMW − mud weight) × 0.052 ×
++shoe TVD, rounded down to a whole psi. The author's
++[wellsim](https://github.com/Greybeard00007/wellsim) differs in two ways:
++- it uses the exact 0.051948 in most of its modules;
++- its MAASP subtracts a kick margin and uses a compressible mud column.
++
++So the same well can give numbers a few psi apart in the two projects. Neither
++is a bug; they answer different questions.
++
++## How this was built
++
++The domain decisions are the author's: which methods to cover, how each is
++worked on a rig, the directional rounding rules, and what counts as a safe
++answer. Most of the code was written with AI assistance (Claude Code) to that
++specification. `CLAUDE.md` is the working brief that assistant was given, and
++it records why each non-obvious decision was made.
++
++What is checked, and how well, is set out under *Three tiers of evidence* in
++`CLAUDE.md` and in `test_data/second_source/README.md`:
++- one published worked example;
++- one second implementation;
++- the rest internal consistency.
++
++Fixes that change a well control answer, such as subsea choke line friction,
++were made only on the author's confirmation.
++
++## Scope and limits
++
++- Friction correlations are approximations. Where a **measured** slow
++  circulating rate pressure exists, use it in preference to anything computed
++  here.
++- Gas is treated as ideal and isothermal unless you supply temperatures and
++  z-factors. This slightly over-estimates expansion, which errs toward caution
++  for kick tolerance.
++- HPHT density uses a linear PVT model with representative coefficients.
++  Real HPHT work needs lab-measured PVT data for the actual mud.
++
++**These are engineering aids, not a substitute for certification, a company
++well control manual, or the judgement of a competent person on the rig.**
++Verify against your own procedures before using any of it operationally.
++
++## License
++
++MIT
+diff --git a/docs/UPSTREAM_requirements.txt b/docs/UPSTREAM_requirements.txt
+new file mode 100644
+index 0000000000000000000000000000000000000000..6858c3264ac6a8a96c798a358dc3277e6913fe77
+--- /dev/null
++++ b/docs/UPSTREAM_requirements.txt
+@@ -0,0 +1,194 @@
++# For Streamlit Community Cloud, which installs from requirements.txt.
++# Pinned from uv.lock (the planner's [app] extra). Regenerate after changing
++# dependencies: uv lock && uv export --extra app --no-hashes --no-dev -o requirements.txt
++# Local development: pip install -e ".[dev,app]"
++# This file was autogenerated by uv via the following command:
++#    uv export --extra app --no-hashes --no-dev --format requirements.txt -o requirements.txt
++-e .
++altair==6.2.2 ; python_full_version < '3.11'
++    # via streamlit
++altair==6.4.0 ; python_full_version >= '3.11'
++    # via streamlit
++anyio==4.16.0
++    # via
++    #   starlette
++    #   streamlit
++attrs==26.1.0
++    # via
++    #   jsonschema
++    #   referencing
++certifi==2026.11.20
++    # via requests
++charset-normalizer==3.5.3
++    # via requests
++click==8.5.1
++    # via
++    #   streamlit
++    #   uvicorn
++contourpy==1.3.2 ; python_full_version < '3.11'
++    # via matplotlib
++contourpy==1.3.3 ; python_full_version == '3.11.*'
++    # via matplotlib
++contourpy==1.4.0 ; python_full_version >= '3.12'
++    # via matplotlib
++cycler==0.12.1
++    # via matplotlib
++et-xmlfile==2.0.0
++    # via openpyxl
++exceptiongroup==1.3.2 ; python_full_version < '3.11'
++    # via anyio
++fonttools==4.65.0 ; python_full_version < '3.11'
++    # via matplotlib
++fonttools==4.69.1 ; python_full_version >= '3.11'
++    # via matplotlib
++h11==0.16.0
++    # via uvicorn
++httptools==0.9.0 ; python_full_version < '3.11'
++    # via streamlit
++idna==3.22
++    # via
++    #   anyio
++    #   requests
++itsdangerous==2.2.0
++    # via streamlit
++jinja2==3.1.6
++    # via
++    #   altair
++    #   pydeck
++jsonschema==4.26.0
++    # via altair
++jsonschema-specifications==2025.9.1
++    # via jsonschema
++kiwisolver==1.5.1
++    # via matplotlib
++markupsafe==3.0.4
++    # via jinja2
++matplotlib==3.10.9 ; python_full_version < '3.11'
++    # via wellcontrol
++matplotlib==3.11.2 ; python_full_version >= '3.11'
++    # via wellcontrol
++narwhals==2.30.0 ; python_full_version < '3.11'
++    # via altair
++narwhals==2.31.0 ; python_full_version >= '3.11'
++    # via altair
++numpy==2.2.6 ; python_full_version < '3.11'
++    # via
++    #   contourpy
++    #   matplotlib
++    #   pandas
++    #   pydeck
++    #   streamlit
++numpy==2.4.6 ; python_full_version == '3.11.*'
++    # via
++    #   contourpy
++    #   matplotlib
++    #   pandas
++    #   pydeck
++    #   streamlit
++numpy==2.5.5 ; python_full_version >= '3.12'
++    # via
++    #   contourpy
++    #   matplotlib
++    #   pandas
++    #   pydeck
++    #   streamlit
++openpyxl==3.1.5
++    # via wellcontrol
++packaging==26.4
++    # via
++    #   altair
++    #   matplotlib
++    #   streamlit
++pandas==2.3.3 ; python_full_version < '3.11'
++    # via
++    #   streamlit
++    #   wellcontrol
++pandas==3.1.2 ; python_full_version >= '3.11'
++    # via
++    #   streamlit
++    #   wellcontrol
++pillow==12.3.0 ; python_full_version < '3.11'
++    # via
++    #   matplotlib
++    #   streamlit
++pillow==13.0.0 ; python_full_version >= '3.11'
++    # via
++    #   matplotlib
++    #   streamlit
++protobuf==7.37.0
++    # via streamlit
++pyarrow==25.0.1 ; python_full_version < '3.11'
++    # via streamlit
++pyarrow==26.0.1 ; python_full_version >= '3.11'
++    # via streamlit
++pydeck==0.9.4
++    # via streamlit
++pyparsing==3.3.3
++    # via matplotlib
++python-dateutil==3.0.0 ; python_full_version < '3.11'
++    # via
++    #   matplotlib
++    #   pandas
++python-dateutil==4.0.0 ; python_full_version >= '3.11'
++    # via
++    #   matplotlib
++    #   pandas
++python-multipart==0.0.32 ; python_full_version < '3.11'
++    # via streamlit
++python-multipart==0.0.34 ; python_full_version >= '3.11'
++    # via streamlit
++pytz==2026.6 ; python_full_version < '3.11'
++    # via pandas
++referencing==0.37.0
++    # via
++    #   jsonschema
++    #   jsonschema-specifications
++requests==2.34.2
++    # via streamlit
++rpds-py==0.30.0 ; python_full_version < '3.11'
++    # via
++    #   jsonschema
++    #   referencing
++rpds-py==2026.9.1 ; python_full_version >= '3.11'
++    # via
++    #   jsonschema
++    #   referencing
++six==1.17.0 ; python_full_version < '3.11'
++    # via python-dateutil
++starlette==1.7.0 ; python_full_version < '3.11'
++    # via streamlit
++starlette==1.10.0 ; python_full_version >= '3.11'
++    # via streamlit
++streamlit==1.65.0 ; python_full_version < '3.11'
++    # via wellcontrol
++streamlit==1.68.0 ; python_full_version >= '3.11'
++    # via wellcontrol
++toml==0.10.2 ; python_full_version < '3.11'
++    # via streamlit
++typing-extensions==4.16.0
++    # via
++    #   altair
++    #   anyio
++    #   exceptiongroup
++    #   referencing
++    #   starlette
++    #   streamlit
++    #   uvicorn
++tzdata==2026.6
++    # via
++    #   pandas
++    #   python-dateutil
++urllib3==2.8.1
++    # via requests
++uvicorn==0.54.0 ; python_full_version < '3.11'
++    # via streamlit
++uvicorn==0.57.0 ; python_full_version >= '3.11'
++    # via streamlit
++watchdog==6.0.0 ; python_full_version < '3.11' and sys_platform != 'darwin'
++    # via streamlit
++watchdog==7.1.1 ; python_full_version >= '3.11' and sys_platform != 'darwin'
++    # via streamlit
++websockets==16.1.1 ; python_full_version < '3.11'
++    # via streamlit
++websockets==17.4 ; python_full_version >= '3.11'
++    # via streamlit
+diff --git a/docs/perd_evidence.py b/docs/perd_evidence.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..ff16fc96b151a6ba842a1d3ce7c7f48577c4ca7f
+--- /dev/null
++++ b/docs/perd_evidence.py
+@@ -0,0 +1,49 @@
++"""Regenerate the evidence of the PERD rework: reproduction, benchmark and simulator check.
++
++Run from the repository root with ``python docs/perd_evidence.py``. It takes about two minutes.
++"""
++
++import sys
++from pathlib import Path
++
++sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
++
++import kill_planner as k  # noqa: E402
++
++print("Reproduction of the README kill sheet")
++print(k.library_kill_sheet(k.reference_well("surface_vertical")))
++kt = k.kick_tolerance(9.6, 1400.0, 9.0, 7000.0, 10000.0, 0.04892, 0.02914)
++print("Reproduction of the kick tolerance chapter")
++print(kt.summary(5392.0))
++
++print("\nBenchmark: textbook kill sheet with TVD and with MD")
++for key in k.REFERENCE_WELLS:
++    well = k.reference_well(key)
++    library, tvd, md = k.library_kill_sheet(well), k.textbook_kill_sheet(well, "tvd"), k.textbook_kill_sheet(well, "md")
++    sheet = well.kill_sheet
++    icp, fcp = sheet.initial_circulating_pressure_psi, sheet.final_circulating_pressure_psi
++    gaps = []
++    for i in range(101):
++        front = sheet.kill_mud_depth_at_volume(sheet.strokes_to_bit * i / 100 * well.pump.output_bbl_per_stroke)
++        gaps.append(sheet.drill_pipe_pressure_at(front) - (icp + (fcp - icp) * i / 100))
++    print(
++        f"{key}: library KMW {library['kill_mud_weight_ppg']} ICP {library['icp_psi']} FCP {library['fcp_psi']}"
++        f" | textbook TVD KMW {tvd['kill_mud_weight_ppg']} ICP {tvd['icp_psi']} FCP {tvd['fcp_psi']}"
++        f" | textbook MD KMW {md['kill_mud_weight_ppg']}, bottomhole {k.bottomhole_error_psi(well, md['kill_mud_weight_ppg']):+.0f} psi"
++        f" | depth schedule minus straight line {min(gaps):.0f} to {max(gaps):.0f} psi"
++    )
++
++print("\nSimulator autopilot against the quasi-static planner")
++for scenario, reference, method in (
++    ("drillers", "surface_vertical", "drillers"),
++    ("wait_and_weight", "surface_vertical", "wait_and_weight"),
++    ("horizontal", "surface_horizontal", "drillers"),
++):
++    samples = list(k.fly_autopilot(scenario, sample_s=10.0))
++    plan = k.kill_plan(k.reference_well(reference), method)
++    settled = [s for s in samples if s.time_s >= 120]
++    print(
++        f"{scenario}: peak casing {max(s.casing_psi for s in samples):.0f} psi against the plan's {plan.peak_casing_pressure_psi:.0f},"
++        f" peak circulating shoe {max(s.shoe_psi for s in settled):.0f} against {plan.peak_circulating_shoe_pressure_psi:.0f},"
++        f" bottomhole within {max(abs(s.bottomhole_psi - s.formation_psi) for s in settled):.0f} psi of formation after two minutes"
++    )
+diff --git a/kill_planner.py b/kill_planner.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..9d7f62aa751ac9944cf87eedcf35716465e09f0a
+--- /dev/null
++++ b/kill_planner.py
+@@ -0,0 +1,426 @@
++"""Kill sheets, kick tolerance and a choke simulator, built on the wellcontrol library.
++
++This module is the method behind the PERD workflow and imports without PERD. It wraps the deterministic ``wellcontrol`` package of Kirk Keel, which lives unchanged in ``src/wellcontrol``, and adds three things for the workflow.
++
++- Wells come in as JSON text, either one of the four built-in reference wells or a well described field by field.
++- A textbook benchmark computes the kill sheet with the one-line formulas of a well control course, so the library can be compared with the simplest sensible method.
++- An autopilot flies the forward simulator by holding bottomhole pressure at the formation pressure, and a manual mode applies a schedule of choke and pump settings.
++
++The results are for training. They are not a substitute for certification, a company well control manual or the judgement of a competent person on the rig.
++"""
++
++from __future__ import annotations
++
++import json
++import math
++import sys
++from dataclasses import dataclass
++from pathlib import Path
++from typing import Iterable, Iterator
++
++_SRC = Path(__file__).resolve().parent / "src"
++if _SRC.is_dir() and str(_SRC) not in sys.path:
++    sys.path.insert(0, str(_SRC))
++
++from wellcontrol import examples  # noqa: E402
++from wellcontrol.methods import METHODS, WellState, plan_kill  # noqa: E402
++from wellcontrol.sim import Session  # noqa: E402
++from wellcontrol.sim.scenario import SCENARIOS, StartState  # noqa: E402
++from wellcontrol.tolerance import KickTolerance, frac_gradient_from_leak_off  # noqa: E402
++from wellcontrol.wellspec import WellSpec, WellSpecError  # noqa: E402
++
++#: Hydrostatic gradient of one ppg of mud, psi per ft.
++PSI_PER_PPG_FT = 0.052
++
++#: The built-in reference wells of the library, by key.
++REFERENCE_WELLS = ("surface_vertical", "surface_horizontal", "subsea_vertical", "subsea_horizontal")
++
++#: Scenarios the autopilot can fly. They start shut in and kill the well by circulating with the pump.
++AUTOPILOT_SCENARIOS = (
++    "drillers",
++    "wait_and_weight",
++    "horizontal",
++    "subsea",
++    "choke_plugs",
++    "weak_shoe",
++    "obm_kick",
++)
++
++#: Longest stretch of well time one simulation may cover, seconds.
++MAX_WELL_SECONDS = 12 * 3600.0
++
++#: Time step of the simulator, seconds. The library validates its engine at this step.
++DT_S = 0.1
++
++#: Controller gains of the autopilot, from the simulator tests of the original repository.
++AUTOPILOT_GAIN = 0.02
++AUTOPILOT_DAMPING = 0.2
++
++TRAINING_NOTE = "For training only. Not for live well control."
++
++
++# --------------------------------------------------------------------------- wells
++def method_keys() -> list[str]:
++    """The keys of the seven kill methods of the library."""
++    return [method.key for method in METHODS]
++
++
++def reference_well(key: str = "surface_vertical") -> WellState:
++    """One of the four reference wells of the library."""
++    wells = examples.all_well_states()
++    if key not in wells:
++        raise ValueError(f"reference must be one of {', '.join(REFERENCE_WELLS)}, not {key!r}.")
++    return wells[key]
++
++
++def load_well(well: str = "", reference: str = "surface_vertical") -> WellState:
++    """A well from JSON text, or the reference well when the text is empty.
++
++    The JSON object takes the fields of ``wellcontrol.wellspec.WellSpec``, for example ``sidpp_psi``, ``sicp_psi``, ``pit_gain_bbl``, ``mud_weight_ppg``, ``total_depth_md_ft`` and ``shoe_md_ft``. A missing or impossible measurement raises ``ValueError`` with every problem named.
++    """
++    if not well.strip():
++        return reference_well(reference)
++    try:
++        data = json.loads(well)
++    except json.JSONDecodeError as error:
++        raise ValueError(f"well must be JSON text of named values: {error.msg} at character {error.pos}.") from None
++    try:
++        return WellSpec.from_dict(data).to_well_state()
++    except WellSpecError as error:
++        raise ValueError(f"The well cannot be used. {error}") from None
++
++
++def example_well_json() -> str:
++    """The vertical reference well, described field by field as JSON text."""
++    return json.dumps(EXAMPLE_WELL, indent=2)
++
++
++#: The surface vertical reference well written as a WellSpec. It gives the same kill sheet as the reference well.
++EXAMPLE_WELL = {
++    "name": "Vertical land well",
++    "sidpp_psi": 400,
++    "sicp_psi": 660,
++    "pit_gain_bbl": 20,
++    "mud_weight_ppg": 9.6,
++    "scr_psi": 600,
++    "scr_spm": 30,
++    "total_depth_md_ft": 10000,
++    "shoe_md_ft": 7000,
++    "frac_gradient_ppg": 12.85,
++    "casing_id_in": 8.681,
++    "open_hole_id_in": 8.5,
++    "drill_pipe_od_in": 5,
++    "drill_pipe_id_in": 4.276,
++    "collar_od_in": 6.5,
++    "collar_id_in": 2.8125,
++    "collar_length_ft": 600,
++    "pump_liner_id_in": 6.5,
++    "pump_stroke_length_in": 12,
++}
++
++
++def well_facts(well: WellState) -> dict:
++    """The shut-in essentials of a well."""
++    maasp = well.maasp_psi()
++    return {
++        "configuration": well.configuration.label,
++        "bit_md_ft": round(well.bit_md_ft, 1),
++        "bit_tvd_ft": round(well.bit_tvd_ft, 1),
++        "mud_weight_ppg": well.mud_weight_ppg,
++        "kill_mud_weight_ppg": well.kill_mud_weight_ppg,
++        "sidpp_psi": well.sidpp_psi,
++        "sicp_psi": well.sicp_psi,
++        "pit_gain_bbl": well.pit_gain_bbl,
++        "formation_pressure_psi": round(well.formation_pressure_psi, 1),
++        "maasp_psi": maasp,
++        "influx_density_ppg": round(well.influx_density_ppg, 2),
++    }
++
++
++# ----------------------------------------------------------------------- planning
++@dataclass(frozen=True)
++class MethodVerdict:
++    """The verdict of one kill method on one well."""
++
++    key: str
++    name: str
++    usable: bool
++    peak_shoe_psi: float
++    frac_psi: float
++    blockers: list[str]
++    warnings: list[str]
++
++
++def evaluate_methods(well: WellState) -> list[MethodVerdict]:
++    """All seven kill methods on one well, with blockers, warnings and the peak shoe pressure."""
++    verdicts = []
++    for method in METHODS:
++        plan = method.plan(well)
++        peak = plan.peak_shoe_pressure_psi
++        frac = plan.shoe_frac_pressure_psi
++        verdicts.append(
++            MethodVerdict(
++                key=method.key,
++                name=method.name,
++                usable=plan.applicability.usable,
++                peak_shoe_psi=float(peak) if peak is not None else 0.0,
++                frac_psi=float(frac) if frac is not None else 0.0,
++                blockers=list(plan.applicability.blockers),
++                warnings=list(plan.applicability.warnings),
++            )
++        )
++    return verdicts
++
++
++def kill_plan(well: WellState, method: str):
++    """The kill plan of one method, as the library builds it."""
++    if method not in method_keys():
++        raise ValueError(f"method must be one of {', '.join(method_keys())}, not {method!r}.")
++    return plan_kill(well, method)
++
++
++def textbook_kill_sheet(well: WellState, depth: str = "tvd") -> dict:
++    r"""The kill sheet from the one-line formulas of a well control course.
++
++    This is the benchmark. It uses the bit depth as given by ``depth``, either ``"tvd"`` or ``"md"``. A straight line from ICP to FCP is the drill pipe schedule.
++
++    .. math::
++
++        \rho_k = \rho_m + \frac{p_{dp}}{0.052\,D}, \qquad p_{ic} = p_{dp} + p_{scr}, \qquad p_{fc} = p_{scr}\,\frac{\rho_k}{\rho_m}
++
++    where:
++
++    - :math:`\rho_k` is the kill mud weight in ppg, rounded up to 0.1 ppg
++    - :math:`\rho_m` is the original mud weight in ppg
++    - :math:`p_{dp}` is the shut-in drill pipe pressure in psi
++    - :math:`D` is the bit depth in ft
++    - :math:`p_{ic}` and :math:`p_{fc}` are the initial and final circulating pressures in psi
++    - :math:`p_{scr}` is the slow circulating rate pressure in psi
++    """
++    if depth not in ("tvd", "md"):
++        raise ValueError(f"depth must be 'tvd' or 'md', not {depth!r}.")
++    bit = well.bit_tvd_ft if depth == "tvd" else well.bit_md_ft
++    sheet = well.kill_sheet
++    exact = well.mud_weight_ppg + well.sidpp_psi / (PSI_PER_PPG_FT * bit)
++    kill = math.ceil(round(exact * 10, 6)) / 10
++    scr = well.slow_circulating_rate.pressure_psi
++    return {
++        "kill_mud_weight_exact_ppg": round(exact, 3),
++        "kill_mud_weight_ppg": kill,
++        "icp_psi": round(well.sidpp_psi + scr),
++        "fcp_psi": round(scr * kill / well.mud_weight_ppg),
++        "strokes_to_bit": math.ceil(sheet.strokes_to_bit),
++        "total_strokes": math.ceil(sheet.total_strokes),
++    }
++
++
++def library_kill_sheet(well: WellState) -> dict:
++    """The same quantities as :func:`textbook_kill_sheet`, from the library."""
++    sheet = well.kill_sheet
++    return {
++        "kill_mud_weight_exact_ppg": round(sheet.kill_mud_weight_exact_ppg, 3),
++        "kill_mud_weight_ppg": sheet.kill_mud_weight_ppg,
++        "icp_psi": round(sheet.initial_circulating_pressure_psi),
++        "fcp_psi": round(sheet.final_circulating_pressure_psi),
++        "strokes_to_bit": math.ceil(sheet.strokes_to_bit),
++        "total_strokes": math.ceil(sheet.total_strokes),
++    }
++
++
++def bottomhole_error_psi(well: WellState, kill_mud_weight_ppg: float) -> float:
++    """Bottomhole pressure of a kill mud column less the formation pressure, psi.
++
++    A negative value means the kill mud would leave the well underbalanced.
++    """
++    return PSI_PER_PPG_FT * kill_mud_weight_ppg * well.bit_tvd_ft + well.hydrostatic_below_bit_psi - well.formation_pressure_psi
++
++
++# ------------------------------------------------------------------ kick tolerance
++def kick_tolerance(
++    mud_weight_ppg: float,
++    leak_off_pressure_psi: float,
++    leak_off_mud_weight_ppg: float,
++    shoe_tvd_ft: float,
++    hole_tvd_ft: float,
++    annular_capacity_at_shoe_bbl_per_ft: float,
++    annular_capacity_at_td_bbl_per_ft: float,
++    influx_gradient_psi_per_ft: float = 0.1,
++) -> KickTolerance:
++    """Kick tolerance from a leak-off test, with the fracture gradient computed by the library."""
++    frac = frac_gradient_from_leak_off(
++        test_mud_weight_ppg=leak_off_mud_weight_ppg,
++        leak_off_pressure_psi=leak_off_pressure_psi,
++        shoe_tvd_ft=shoe_tvd_ft,
++    )
++    return KickTolerance(
++        mud_weight_ppg=mud_weight_ppg,
++        frac_gradient_ppg=frac,
++        shoe_tvd_ft=shoe_tvd_ft,
++        hole_tvd_ft=hole_tvd_ft,
++        annular_capacity_at_shoe_bbl_per_ft=annular_capacity_at_shoe_bbl_per_ft,
++        annular_capacity_at_td_bbl_per_ft=annular_capacity_at_td_bbl_per_ft,
++        influx_gradient_psi_per_ft=influx_gradient_psi_per_ft,
++    )
++
++
++# ---------------------------------------------------------------------- simulator
++@dataclass(frozen=True)
++class Sample:
++    """One reading of the simulated rig."""
++
++    time_s: float
++    strokes: float
++    drill_pipe_psi: float
++    casing_psi: float
++    bottomhole_psi: float
++    formation_psi: float
++    shoe_psi: float
++    frac_psi: float
++    choke_percent: float
++    pump_spm: float
++    influx_bbl: float
++    pit_gain_bbl: float
++    event: str
++
++    def row(self) -> tuple:
++        return (
++            self.time_s,
++            self.strokes,
++            self.drill_pipe_psi,
++            self.casing_psi,
++            self.bottomhole_psi,
++            self.formation_psi,
++            self.shoe_psi,
++            self.frac_psi,
++            self.choke_percent,
++            self.pump_spm,
++            self.influx_bbl,
++            self.pit_gain_bbl,
++            self.event,
++        )
++
++
++def scenario_keys() -> list[str]:
++    return [scenario.key for scenario in SCENARIOS]
++
++
++def new_session(scenario: str) -> Session:
++    """A simulator session of one built-in scenario."""
++    if scenario not in scenario_keys():
++        raise ValueError(f"scenario must be one of {', '.join(scenario_keys())}, not {scenario!r}.")
++    return Session.for_scenario(scenario)
++
++
++def read_sample(session: Session, seen: int) -> tuple[Sample, int]:
++    sim = session.simulator
++    state = sim.state
++    events = state.event_log.events
++    text = "; ".join(event.message for event in events[seen:])
++    frac = sim.frac_pressure_psi
++    sample = Sample(
++        time_s=round(state.time_s, 1),
++        strokes=round(state.strokes, 1),
++        drill_pipe_psi=round(state.standpipe_pressure_psi, 1),
++        casing_psi=round(state.casing_pressure_psi, 1),
++        bottomhole_psi=round(state.bottomhole_pressure_psi, 1),
++        formation_psi=round(sim.formation_pressure_psi, 1),
++        shoe_psi=round(state.shoe_pressure_psi, 1),
++        frac_psi=round(frac, 1) if frac is not None else 0.0,
++        choke_percent=round(sim.choke.position, 2),
++        pump_spm=round(sim.pump.spm, 2),
++        influx_bbl=round(state.influx_volume_bbl, 2),
++        pit_gain_bbl=round(sim.pits.gain_bbl, 2),
++        event=text,
++    )
++    return sample, len(events)
++
++
++def kill_duration_s(session: Session, pump_spm: float) -> float:
++    """Well time to pump one full circulation at ``pump_spm``, plus two minutes to bring the pump up."""
++    strokes = session.simulator.well.kill_sheet.total_strokes
++    return strokes / pump_spm * 60.0 + 120.0
++
++
++def fly_autopilot(
++    scenario: str = "drillers",
++    pump_spm: float = 30.0,
++    margin_psi: float = 0.0,
++    seconds: float = 0.0,
++    sample_s: float = 60.0,
++) -> Iterator[Sample]:
++    """Fly a kill with a choke autopilot that holds bottomhole pressure at the formation pressure plus a margin.
++
++    The autopilot is the proportional and derivative controller of the original simulator tests. It stands in for a driller who never errs. A negative ``margin_psi`` holds the well underbalanced, and the well then takes more influx. ``seconds`` of zero runs one full circulation.
++    """
++    if scenario not in AUTOPILOT_SCENARIOS:
++        raise ValueError(f"The autopilot flies the scenarios {', '.join(AUTOPILOT_SCENARIOS)}, not {scenario!r}.")
++    session = new_session(scenario)
++    sim = session.simulator
++    duration = seconds if seconds > 0 else min(kill_duration_s(session, pump_spm), MAX_WELL_SECONDS)
++    steps_per_sample = max(1, round(sample_s / DT_S))
++    sample, seen = read_sample(session, 0)
++    yield sample
++    sim.choke.command(20.0)
++    sim.pump.command(pump_spm)
++    target = sim.formation_pressure_psi + margin_psi
++    previous = target - sim.state.bottomhole_pressure_psi
++    for step in range(1, int(round(duration / DT_S)) + 1):
++        error = target - sim.state.bottomhole_pressure_psi
++        rate = (error - previous) / DT_S
++        previous = error
++        sim.choke.command(sim.choke.commanded_position - AUTOPILOT_GAIN * error - AUTOPILOT_DAMPING * rate)
++        sim.step(DT_S)
++        if step % steps_per_sample == 0:
++            sample, seen = read_sample(session, seen)
++            yield sample
++
++
++def advance(session: Session, seen: int, seconds: float, choke: float, pump: float, sample_s: float = 30.0) -> tuple[list[Sample], int]:
++    """Hold one choke and pump setting for ``seconds`` of well time.
++
++    Returns the samples, one per ``sample_s`` and one at the end, and the number of events seen so far.
++    """
++    check_command(seconds, choke, pump)
++    sim = session.simulator
++    sim.choke.command(float(choke))
++    sim.pump.command(float(pump))
++    per_sample = max(1, round(sample_s / DT_S))
++    steps = int(round(seconds / DT_S))
++    samples = []
++    for step in range(1, steps + 1):
++        sim.step(DT_S)
++        if step % per_sample == 0 or step == steps:
++            sample, seen = read_sample(session, seen)
++            samples.append(sample)
++    return samples, seen
++
++
++def drive(scenario: str, commands: Iterable[tuple[float, float, float]], sample_s: float = 30.0) -> Iterator[Sample]:
++    """Apply a schedule of choke and pump settings to a scenario and read the rig after each step.
++
++    ``commands`` holds ``(seconds, choke_percent, pump_spm)`` items. The settings of an item hold for its seconds of well time.
++    """
++    session = new_session(scenario)
++    sample, seen = read_sample(session, 0)
++    yield sample
++    total = 0.0
++    for seconds, choke, pump in commands:
++        total += seconds
++        if total > MAX_WELL_SECONDS:
++            raise ValueError(f"The schedule runs past {MAX_WELL_SECONDS / 3600:.0f} hours of well time. Shorten it.")
++        samples, seen = advance(session, seen, seconds, choke, pump, sample_s)
++        yield from samples
++
++
++def check_command(seconds: float, choke: float, pump: float) -> None:
++    """Refuse a control setting outside the range of the rig."""
++    if not (math.isfinite(seconds) and 0 < seconds <= 3600):
++        raise ValueError(f"Each step lasts between 0 and 3,600 s of well time, not {seconds}.")
++    if not (math.isfinite(choke) and 0 <= choke <= 100):
++        raise ValueError(f"The choke opening lies between 0 and 100 %, not {choke}.")
++    if not (math.isfinite(pump) and 0 <= pump <= 120):
++        raise ValueError(f"The pump rate lies between 0 and 120 spm, not {pump}.")
++
++
++def scenario_starts_shut_in(scenario: str) -> bool:
++    return next(s for s in SCENARIOS if s.key == scenario).start is StartState.SHUT_IN
+diff --git a/page.py b/page.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..033cf333ee5c5dc4107dde2c0cad08254f02452f
+--- /dev/null
++++ b/page.py
+@@ -0,0 +1,268 @@
++"""The page of the well control workflow, with the well and the settings on the left.
++
++The tabs hold the kill sheet beside the textbook benchmark, the verdicts of the seven kill methods, the plan of one method, the kick tolerance and the choke simulator.
++"""
++
++import perdlit as pl
++
++import kill_planner as k
++from workflow import autopilot, drive, evaluate_methods, kick_tolerance, kill_sheet, plan_kill
++
++REFERENCE_LABELS = {
++    "surface_vertical": "Surface BOP, vertical land well, 10,000 ft",
++    "surface_horizontal": "Surface BOP, horizontal well, 12,000 ft MD",
++    "subsea_vertical": "Subsea BOP, vertical well, 15,000 ft in 5,000 ft of water",
++    "subsea_horizontal": "Subsea BOP, horizontal well, 17,000 ft MD",
++}
++METHOD_LABELS = {
++    "drillers": "Driller's Method",
++    "wait_and_weight": "Wait and Weight",
++    "volumetric": "Volumetric",
++    "stripping": "Stripping to bottom",
++    "lube_and_bleed": "Lube and Bleed",
++    "reverse": "Reverse circulation",
++    "bullhead": "Bullheading",
++}
++SIM_LEGEND = ["Drill pipe", "Casing"]
++
++
++def run_line(run: pl.Run, idle: str) -> None:
++    """The state of a run in words."""
++    if run.state == "running":
++        pl.caption("Running. The results fill in as the answers arrive.")
++    elif run.state == "error":
++        pl.markdown(f"**The run failed.** `{run.error}`")
++    elif run.state == "done" and run.started_at and run.finished_at:
++        pl.caption(f"Finished in {run.finished_at - run.started_at:.0f} s.")
++    elif run.state == "detached":
++        pl.caption("The page restarted during this run. Run it again for its results.")
++    else:
++        pl.caption(idle)
++
++
++def simulator_charts(run: pl.Run, prefix: str) -> None:
++    """The gauges of a simulator run, as the choke panel shows them."""
++    a, b, c, d = pl.columns(4)
++    a.metric("Drill pipe (psi)", run, field=2, fmt=".0f")
++    b.metric("Casing (psi)", run, field=3, fmt=".0f")
++    c.metric("Bottomhole (psi)", run, field=4, fmt=".0f")
++    d.metric("Pit gain (bbl)", run, field=11, fmt=".1f")
++    pl.line_chart(run, x=0, y=[2, 3], labels=["Well time (s)", "Surface pressure (psi)"], legend=SIM_LEGEND, key=f"{prefix}_surface")
++    pl.line_chart(
++        run,
++        x=0,
++        y=[4, 5, 6, 7],
++        labels=["Well time (s)", "Downhole pressure (psi)"],
++        legend=["Bottomhole", "Formation", "Shoe", "Shoe fracture"],
++        key=f"{prefix}_downhole",
++    )
++    left, right = pl.columns(2)
++    with left:
++        pl.line_chart(run, x=0, y=8, labels=["Well time (s)", "Choke opening (%)"], height=200, key=f"{prefix}_choke")
++    with right:
++        pl.line_chart(run, x=0, y=10, labels=["Well time (s)", "Influx (bbl)"], height=200, key=f"{prefix}_influx")
++    pl.feed(
++        run,
++        fields=[0, 2, 3, 4, 5, 8, 12],
++        labels=["Well time (s)", "Drill pipe (psi)", "Casing (psi)", "Bottomhole (psi)", "Formation (psi)", "Choke (%)", "Events"],
++        key=f"{prefix}_log",
++        newest_first=True,
++        height=240,
++        empty="Readings and events appear while the well is flown.",
++    )
++
++
++# --------------------------------------------------------------------- sidebar
++with pl.sidebar:
++    pl.header("Well")
++    source = pl.radio("Source", ["Reference well", "My well (JSON)"], key="source")
++    reference = pl.selectbox("Reference well", list(REFERENCE_LABELS), key="reference", help="The four reference wells of the library.")
++    pl.caption(REFERENCE_LABELS[reference])
++    well = ""
++    if source == "My well (JSON)":
++        well = pl.text_area(
++            "Well description",
++            k.example_well_json(),
++            key="well_json",
++            help="Fields of wellcontrol.wellspec.WellSpec. A missing measurement is refused, never guessed.",
++        )
++    pl.header("Kill plan")
++    method = pl.selectbox("Kill method", list(METHOD_LABELS), key="method")
++    pl.header("Simulator")
++    scenario = pl.selectbox("Scenario", list(k.AUTOPILOT_SCENARIOS), key="scenario", help="Scenarios that start shut in and kill by circulating.")
++    pump_spm = pl.number_input("Kill rate (spm)", 5.0, 120.0, 30.0, 1.0, key="pump_spm")
++    margin_psi = pl.number_input(
++        "Bottomhole margin (psi)", -500.0, 500.0, 0.0, 10.0, key="margin_psi", help="The autopilot holds bottomhole pressure at the formation pressure plus this margin."
++    )
++    pl.caption(k.TRAINING_NOTE)
++
++# ------------------------------------------------------------------------ page
++pl.title("Well control simulator")
++pl.markdown(
++    "Kill sheets, kick tolerance, the choice of a kill method and a choke simulator for a gas kick, from the deterministic **wellcontrol** library of Kirk Keel. "
++    "**The results are for training. They are not for live well control** and do not replace certification, a company well control manual or a competent person on the rig."
++)
++
++sheet_tab, methods_tab, plan_tab, tolerance_tab, sim_tab = pl.tabs(
++    ["Kill sheet", "Methods", "Kill plan", "Kick tolerance", "Simulator"], key="tabs"
++)
++
++with sheet_tab:
++    sheet = pl.button("Compute the kill sheet", callable=kill_sheet, kwargs={"well": well, "reference": reference}, key="sheet")
++    run_line(sheet, "The kill sheet takes about a second.")
++    library = [(0, "sheet"), (1, "kill_mud_weight_ppg")]
++    cols = pl.columns(4)
++    cols[0].metric("Kill mud weight (ppg)", sheet, field=3, where=library)
++    cols[1].metric("ICP (psi)", sheet, field=3, fmt=".0f", where=[(0, "sheet"), (1, "icp_psi")])
++    cols[2].metric("FCP (psi)", sheet, field=3, fmt=".0f", where=[(0, "sheet"), (1, "fcp_psi")])
++    cols[3].metric("Total strokes", sheet, field=3, fmt=".0f", where=[(0, "sheet"), (1, "total_strokes")])
++    pl.subheader("Library against the textbook")
++    pl.feed(
++        sheet,
++        fields=[1, 3, 4, 2, 5],
++        labels=["Quantity", "Library", "Textbook with TVD", "Textbook with MD", "Unit"],
++        where=(0, "sheet"),
++        height=230,
++        key="sheet_table",
++        empty="The comparison appears after the run.",
++    )
++    pl.feed(
++        sheet,
++        fields=[1, 3],
++        labels=["Bottomhole pressure of the kill mud less formation pressure", "psi"],
++        where=(0, "check"),
++        height=110,
++        key="sheet_check",
++    )
++    pl.caption(
++        "The benchmark is the textbook kill sheet. With the true vertical depth it gives the same headline numbers as the library. With the measured depth, a common mistake, it leaves a horizontal well underbalanced."
++    )
++    pl.subheader("Drill pipe pressure schedule")
++    pl.line_chart(
++        sheet,
++        x=2,
++        y=[3, 4],
++        where=(0, "schedule"),
++        labels=["Strokes", "Drill pipe pressure (psi)"],
++        legend=["Library, depth by depth", "Textbook straight line"],
++        key="schedule",
++    )
++    pl.feed(
++        sheet,
++        fields=[1, 2, 3, 4, 5],
++        labels=["Segment", "Start strokes", "Start (psi)", "End (psi)", "Pressure"],
++        where=(0, "segment"),
++        height=200,
++        key="segments",
++    )
++    pl.subheader("Shut-in essentials")
++    pl.feed(sheet, fields=[1, 3, 5], labels=["Quantity", "Value", "Text"], where=(0, "fact"), height=300, key="facts")
++
++with methods_tab:
++    verdicts = pl.button("Judge the kill methods", callable=evaluate_methods, kwargs={"well": well, "reference": reference}, key="methods")
++    run_line(verdicts, "The seven plans take two to ten seconds.")
++    pl.feed(
++        verdicts,
++        fields=[1, 2, 3, 4, 5, 6],
++        labels=["Method", "Usable", "Peak shoe (psi)", "Shoe fracture (psi)", "Blockers", "Warnings"],
++        height=420,
++        key="verdicts",
++        empty="The verdicts appear after the run.",
++    )
++
++with plan_tab:
++    plan = pl.button(
++        f"Plan {METHOD_LABELS[method]}", callable=plan_kill, kwargs={"method": method, "well": well, "reference": reference}, key="plan"
++    )
++    run_line(plan, "A plan takes one to five seconds.")
++    pl.feed(plan, fields=[6], labels=["Blockers, warnings and notes"], where=(0, "flag"), height=160, key="plan_flags", empty="Blockers, warnings and notes appear here.")
++    left, right = pl.columns(2)
++    with left:
++        pl.line_chart(
++            plan, x=1, y=[2, 3], where=(0, "trace"), labels=["Progress", "Surface pressure (psi)"], legend=SIM_LEGEND, key="plan_surface"
++        )
++    with right:
++        pl.line_chart(plan, x=1, y=4, where=(0, "trace"), labels=["Progress", "Shoe pressure (psi)"], key="plan_shoe")
++    pl.line_chart(plan, x=1, y=5, where=(0, "trace"), labels=["Progress", "Influx volume (bbl)"], height=200, key="plan_influx")
++    pl.subheader("Summary")
++    pl.feed(plan, fields=[6, 1], labels=["Quantity", "Value"], where=(0, "summary"), height=260, key="plan_summary")
++    pl.subheader("Stages")
++    pl.feed(plan, fields=[1, 6], labels=["Strokes", "Stage"], where=(0, "stage"), height=300, key="plan_stages")
++
++with tolerance_tab:
++    a, b, c = pl.columns(3)
++    mud = a.number_input("Mud weight (ppg)", 6.0, 22.0, 9.6, 0.1, key="kt_mud")
++    lot = b.number_input("Leak-off pressure (psi)", 0.0, 20000.0, 1400.0, 10.0, key="kt_lot")
++    lot_mud = c.number_input("Mud weight at the leak-off test (ppg)", 6.0, 22.0, 9.0, 0.1, key="kt_lot_mud")
++    a, b, c = pl.columns(3)
++    shoe = a.number_input("Shoe TVD (ft)", 1.0, 40000.0, 7000.0, 100.0, key="kt_shoe")
++    hole = b.number_input("Hole TVD (ft)", 1.0, 40000.0, 10000.0, 100.0, key="kt_hole")
++    formation = c.number_input("Formation pressure (psi)", 0.0, 30000.0, 5392.0, 10.0, key="kt_formation")
++    a, b, c = pl.columns(3)
++    cap_shoe = a.number_input("Annular capacity at the shoe (bbl/ft)", 0.001, 2.0, 0.04892, 0.001, key="kt_cap_shoe")
++    cap_td = b.number_input("Annular capacity at TD (bbl/ft)", 0.001, 2.0, 0.02914, 0.001, key="kt_cap_td")
++    gradient = c.number_input("Influx gradient (psi/ft)", 0.0, 0.5, 0.1, 0.01, key="kt_gradient")
++    tolerance = pl.button(
++        "Compute the kick tolerance",
++        callable=kick_tolerance,
++        kwargs={
++            "mud_weight_ppg": mud,
++            "leak_off_pressure_psi": lot,
++            "leak_off_mud_weight_ppg": lot_mud,
++            "shoe_tvd_ft": shoe,
++            "hole_tvd_ft": hole,
++            "annular_capacity_at_shoe_bbl_per_ft": cap_shoe,
++            "annular_capacity_at_td_bbl_per_ft": cap_td,
++            "influx_gradient_psi_per_ft": gradient,
++            "formation_pressure_psi": formation,
++        },
++        key="tolerance",
++    )
++    run_line(tolerance, "The kick tolerance takes under a second. The defaults are the vertical reference well.")
++    cols = pl.columns(3)
++    cols[0].metric("MAASP (psi)", tolerance, field=3, fmt=".0f", where=[(0, "summary"), (1, "MAASP (psi)")])
++    cols[1].metric("Kick intensity tolerance (ppg)", tolerance, field=3, fmt=".2f", where=[(0, "summary"), (1, "Kick intensity tolerance (ppg)")])
++    cols[2].metric("Max influx when taken (bbl)", tolerance, field=3, fmt=".1f", where=[(0, "summary"), (1, "Max influx volume when taken (bbl)")])
++    pl.feed(tolerance, fields=[1, 3], labels=["Quantity", "Value"], where=(0, "summary"), height=280, key="kt_summary")
++    pl.line_chart(
++        tolerance, x=2, y=3, where=(0, "pit_gain"), labels=["Kick intensity (ppg)", "Tolerable pit gain (bbl)"], key="kt_curve"
++    )
++    pl.caption("The influx is one gas bubble at the bottom of the annulus, ideal and isothermal, which errs toward caution.")
++
++with sim_tab:
++    pl.markdown(
++        "The forward simulator answers the question of a trainee at the choke panel. The well responds to the choke and the pump through one volume balance, so extra influx, a broken shoe and a plugged choke emerge from the physics."
++    )
++    pl.subheader("Autopilot")
++    flown = pl.button(
++        "Fly the kill",
++        callable=autopilot,
++        kwargs={"scenario": scenario, "pump_spm": pump_spm, "margin_psi": margin_psi, "hours": 0.0, "sample_s": 30.0},
++        key="autopilot",
++    )
++    run_line(flown, "One full circulation takes about 20 s on the surface wells and up to two minutes on the subsea well.")
++    pl.caption(
++        "Benchmark. On the vertical reference well the autopilot holds bottomhole pressure within 30 psi of the formation pressure during Driller's Method, and its peak casing pressure of 1,174 psi lies 4 % below the 1,222 psi of the quasi-static planner."
++    )
++    simulator_charts(flown, "auto")
++    pl.subheader("Manual choke and pump")
++    pl.caption("Each row holds a choke opening and a pump rate for its seconds of well time.")
++    schedule = pl.data_editor(
++        [
++            {"seconds": 60.0, "choke_percent": 20.0, "pump_spm": 15.0},
++            {"seconds": 120.0, "choke_percent": 25.0, "pump_spm": 30.0},
++            {"seconds": 600.0, "choke_percent": 30.0, "pump_spm": 30.0},
++        ],
++        key="schedule_rows",
++        num_rows="dynamic",
++        columns={
++            "seconds": {"type": "number", "min": 1, "max": 3600, "unit": "s"},
++            "choke_percent": {"type": "number", "min": 0, "max": 100, "unit": "%"},
++            "pump_spm": {"type": "number", "min": 0, "max": 120, "unit": "spm"},
++        },
++        height=200,
++    )
++    commands = [(float(r["seconds"]), float(r["choke_percent"]), float(r["pump_spm"])) for r in schedule if r.get("seconds")]
++    driven = pl.button("Run the schedule", callable=drive, args=[commands], kwargs={"scenario": scenario, "sample_s": 10.0}, key="drive")
++    run_line(driven, "A schedule of 15 minutes of well time takes about 3 s.")
++    simulator_charts(driven, "manual")
+diff --git a/perd.toml b/perd.toml
+new file mode 100644
+index 0000000000000000000000000000000000000000..5bc4dbac719cf04292c56fd28119d61a7d8d32b2
+--- /dev/null
++++ b/perd.toml
+@@ -0,0 +1,17 @@
++# PERD's build and Store settings for this workflow.
++# Guide: https://perd.app/docs/workflows/publishing/#compute-class-perdtoml
++
++[compute]
++# small is 2 vCPU and 8 GiB. The library is pure Python and runs on one core.
++# Measured on one laptop core, the main operation (autopilot, Driller's Method
++# on the vertical well, one full circulation) takes 23 s, the subsea scenario
++# 91 s, and the planning operations under one second. The Python process
++# peaks near 31 MB.
++class = "small"
++
++[workflow]
++summary = "Well control training on four reference wells or your own: kill sheets against the textbook formulas, kick tolerance, seven kill methods with their blockers, and a choke simulator with an autopilot and manual control."
++tags = ["drilling", "well-control", "kick", "kill-sheet", "kick-tolerance", "simulator", "training"]
++category = "Drilling"
++license = "MIT"
++homepage = "https://github.com/Mechtanium/perd-well-control"
+diff --git a/requirements.txt b/requirements.txt
+index 6858c3264ac6a8a96c798a358dc3277e6913fe77..6e46e0b6e4ec7a2e6b86c8609e9012c9a38e6662 100644
+--- a/requirements.txt
++++ b/requirements.txt
+@@ -1,194 +1,16 @@
+-# For Streamlit Community Cloud, which installs from requirements.txt.
+-# Pinned from uv.lock (the planner's [app] extra). Regenerate after changing
+-# dependencies: uv lock && uv export --extra app --no-hashes --no-dev -o requirements.txt
+-# Local development: pip install -e ".[dev,app]"
+-# This file was autogenerated by uv via the following command:
+-#    uv export --extra app --no-hashes --no-dev --format requirements.txt -o requirements.txt
+--e .
+-altair==6.2.2 ; python_full_version < '3.11'
+-    # via streamlit
+-altair==6.4.0 ; python_full_version >= '3.11'
+-    # via streamlit
+-anyio==4.16.0
+-    # via
+-    #   starlette
+-    #   streamlit
+-attrs==26.1.0
+-    # via
+-    #   jsonschema
+-    #   referencing
+-certifi==2026.11.20
+-    # via requests
+-charset-normalizer==3.5.3
+-    # via requests
+-click==8.5.1
+-    # via
+-    #   streamlit
+-    #   uvicorn
+-contourpy==1.3.2 ; python_full_version < '3.11'
+-    # via matplotlib
+-contourpy==1.3.3 ; python_full_version == '3.11.*'
+-    # via matplotlib
+-contourpy==1.4.0 ; python_full_version >= '3.12'
+-    # via matplotlib
+-cycler==0.12.1
+-    # via matplotlib
+-et-xmlfile==2.0.0
+-    # via openpyxl
+-exceptiongroup==1.3.2 ; python_full_version < '3.11'
+-    # via anyio
+-fonttools==4.65.0 ; python_full_version < '3.11'
+-    # via matplotlib
+-fonttools==4.69.1 ; python_full_version >= '3.11'
+-    # via matplotlib
+-h11==0.16.0
+-    # via uvicorn
+-httptools==0.9.0 ; python_full_version < '3.11'
+-    # via streamlit
+-idna==3.22
+-    # via
+-    #   anyio
+-    #   requests
+-itsdangerous==2.2.0
+-    # via streamlit
+-jinja2==3.1.6
+-    # via
+-    #   altair
+-    #   pydeck
+-jsonschema==4.26.0
+-    # via altair
+-jsonschema-specifications==2025.9.1
+-    # via jsonschema
+-kiwisolver==1.5.1
+-    # via matplotlib
+-markupsafe==3.0.4
+-    # via jinja2
+-matplotlib==3.10.9 ; python_full_version < '3.11'
+-    # via wellcontrol
+-matplotlib==3.11.2 ; python_full_version >= '3.11'
+-    # via wellcontrol
+-narwhals==2.30.0 ; python_full_version < '3.11'
+-    # via altair
+-narwhals==2.31.0 ; python_full_version >= '3.11'
+-    # via altair
+-numpy==2.2.6 ; python_full_version < '3.11'
+-    # via
+-    #   contourpy
+-    #   matplotlib
+-    #   pandas
+-    #   pydeck
+-    #   streamlit
+-numpy==2.4.6 ; python_full_version == '3.11.*'
+-    # via
+-    #   contourpy
+-    #   matplotlib
+-    #   pandas
+-    #   pydeck
+-    #   streamlit
+-numpy==2.5.5 ; python_full_version >= '3.12'
+-    # via
+-    #   contourpy
+-    #   matplotlib
+-    #   pandas
+-    #   pydeck
+-    #   streamlit
++# The workflow's own Python dependencies. The build installs perd-worker
++# itself, so it is not listed here.
++#
++# None. The wellcontrol library in src/ uses the standard library only, and
++# kill_planner.py puts src/ on the import path. The Streamlit planner, the
++# FastAPI console and the MCP server of the original need the extras in
++# pyproject.toml, which the workflow does not use.
++#
++# The original test suite imports the Streamlit planner in tests/test_real_files.py
++# and tests/test_second_source.py and renders it in tests/test_streamlit_app.py.
++# These pins, from the uv.lock of the original, keep those tests running in the
++# build. The operations do not import them.
++matplotlib==3.11.2
+ openpyxl==3.1.5
+-    # via wellcontrol
+-packaging==26.4
+-    # via
+-    #   altair
+-    #   matplotlib
+-    #   streamlit
+-pandas==2.3.3 ; python_full_version < '3.11'
+-    # via
+-    #   streamlit
+-    #   wellcontrol
+-pandas==3.1.2 ; python_full_version >= '3.11'
+-    # via
+-    #   streamlit
+-    #   wellcontrol
+-pillow==12.3.0 ; python_full_version < '3.11'
+-    # via
+-    #   matplotlib
+-    #   streamlit
+-pillow==13.0.0 ; python_full_version >= '3.11'
+-    # via
+-    #   matplotlib
+-    #   streamlit
+-protobuf==7.37.0
+-    # via streamlit
+-pyarrow==25.0.1 ; python_full_version < '3.11'
+-    # via streamlit
+-pyarrow==26.0.1 ; python_full_version >= '3.11'
+-    # via streamlit
+-pydeck==0.9.4
+-    # via streamlit
+-pyparsing==3.3.3
+-    # via matplotlib
+-python-dateutil==3.0.0 ; python_full_version < '3.11'
+-    # via
+-    #   matplotlib
+-    #   pandas
+-python-dateutil==4.0.0 ; python_full_version >= '3.11'
+-    # via
+-    #   matplotlib
+-    #   pandas
+-python-multipart==0.0.32 ; python_full_version < '3.11'
+-    # via streamlit
+-python-multipart==0.0.34 ; python_full_version >= '3.11'
+-    # via streamlit
+-pytz==2026.6 ; python_full_version < '3.11'
+-    # via pandas
+-referencing==0.37.0
+-    # via
+-    #   jsonschema
+-    #   jsonschema-specifications
+-requests==2.34.2
+-    # via streamlit
+-rpds-py==0.30.0 ; python_full_version < '3.11'
+-    # via
+-    #   jsonschema
+-    #   referencing
+-rpds-py==2026.9.1 ; python_full_version >= '3.11'
+-    # via
+-    #   jsonschema
+-    #   referencing
+-six==1.17.0 ; python_full_version < '3.11'
+-    # via python-dateutil
+-starlette==1.7.0 ; python_full_version < '3.11'
+-    # via streamlit
+-starlette==1.10.0 ; python_full_version >= '3.11'
+-    # via streamlit
+-streamlit==1.65.0 ; python_full_version < '3.11'
+-    # via wellcontrol
+-streamlit==1.68.0 ; python_full_version >= '3.11'
+-    # via wellcontrol
+-toml==0.10.2 ; python_full_version < '3.11'
+-    # via streamlit
+-typing-extensions==4.16.0
+-    # via
+-    #   altair
+-    #   anyio
+-    #   exceptiongroup
+-    #   referencing
+-    #   starlette
+-    #   streamlit
+-    #   uvicorn
+-tzdata==2026.6
+-    # via
+-    #   pandas
+-    #   python-dateutil
+-urllib3==2.8.1
+-    # via requests
+-uvicorn==0.54.0 ; python_full_version < '3.11'
+-    # via streamlit
+-uvicorn==0.57.0 ; python_full_version >= '3.11'
+-    # via streamlit
+-watchdog==6.0.0 ; python_full_version < '3.11' and sys_platform != 'darwin'
+-    # via streamlit
+-watchdog==7.1.1 ; python_full_version >= '3.11' and sys_platform != 'darwin'
+-    # via streamlit
+-websockets==16.1.1 ; python_full_version < '3.11'
+-    # via streamlit
+-websockets==17.4 ; python_full_version >= '3.11'
+-    # via streamlit
++pandas==3.1.2
++streamlit==1.68.0
+diff --git a/tests/conftest.py b/tests/conftest.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..8982b6e723c8f9c8eb6cfa4a95bdec6838e8abcf
+--- /dev/null
++++ b/tests/conftest.py
+@@ -0,0 +1,5 @@
++import sys
++from pathlib import Path
++
++# The workflow and the page import as top-level modules, as on PERD.
++sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+diff --git a/tests/test_kill_planner.py b/tests/test_kill_planner.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..10c5a2a1c66271653f7460fc9e8bd12d1985aa55
+--- /dev/null
++++ b/tests/test_kill_planner.py
+@@ -0,0 +1,150 @@
++"""The method module, with the published numbers it reproduces and the textbook benchmark."""
++
++import json
++
++import pytest
++
++import kill_planner as k
++
++
++def test_the_readme_kill_sheet_is_reproduced():
++    """The five-minute example of the original README."""
++    sheet = k.reference_well("surface_vertical").kill_sheet.summary()
++    assert sheet["Kill mud weight, calculated (ppg)"] == 10.369
++    assert sheet["Kill mud weight, as mixed (ppg)"] == 10.4
++    assert sheet["Formation pressure (psi)"] == 5392
++    assert (sheet["ICP (psi)"], sheet["FCP (psi)"]) == (1000, 650)
++    assert (sheet["Strokes to bit"], sheet["Total strokes"]) == (1466, 5483)
++
++
++def test_the_kick_tolerance_chapter_is_reproduced():
++    """content/07-kick-tolerance.md of the original."""
++    kt = k.kick_tolerance(9.6, 1400.0, 9.0, 7000.0, 10000.0, 0.04892, 0.02914)
++    summary = kt.summary(5392.0)
++    assert summary["MAASP (psi)"] == 1181
++    assert summary["Kick intensity tolerance (ppg)"] == 2.27
++    assert summary["Max influx volume at shoe (bbl)"] == 95.8
++    assert summary["Max influx volume when taken (bbl)"] == 84.8
++
++
++def test_the_published_schedule_of_drillingformulas_is_met_within_15_psi():
++    """The one external source of the original, run through the library."""
++    from wellcontrol.geometry import Annulus, DrillString, HoleSection, Pipe, Pump, Wellbore
++    from wellcontrol.killsheet import KillSheet, SlowCirculatingRate
++    from wellcontrol.survey import Survey
++
++    inner = (0.0178 * 1029.4) ** 0.5
++    string = DrillString(components=[Pipe(name="dp", od_in=5.0, id_in=inner, length_ft=9000.0)], bit_depth_md=9000.0)
++    hole = Wellbore(sections=[HoleSection(name="oh", id_in=8.5, top_md=0.0, bottom_md=9000.0, is_open_hole=True)])
++    liner = (0.1 / (0.000243 * 12.0)) ** 0.5
++    sheet = KillSheet(
++        sidpp_psi=500.0,
++        sicp_psi=700.0,
++        pit_gain_bbl=10.0,
++        mud_weight_ppg=9.5,
++        annulus=Annulus(wellbore=hole, string=string),
++        survey=Survey.vertical(9000.0),
++        pump=Pump(liner_id_in=liner, stroke_length_in=12.0, efficiency=1.0),
++        slow_circulating_rate=SlowCirculatingRate(spm=30.0, pressure_psi=1100.0),
++    )
++    published = [(150, 1600), (350, 1554), (550, 1506), (750, 1459), (950, 1412), (1150, 1365), (1350, 1318), (1550, 1271), (1750, 1227)]
++    worst = 0.0
++    for strokes, psi in published:
++        front = sheet.kill_mud_depth_at_volume(max(0.0, strokes - 150) * 0.1)
++        worst = max(worst, abs(sheet.drill_pipe_pressure_at(front) - psi))
++    assert sheet.kill_mud_weight_ppg == 10.6
++    assert round(sheet.final_circulating_pressure_psi) == 1227
++    assert worst <= 15.0
++
++
++@pytest.mark.parametrize("key", k.REFERENCE_WELLS)
++def test_the_textbook_with_tvd_gives_the_headline_numbers_of_the_library(key):
++    well = k.reference_well(key)
++    library, textbook = k.library_kill_sheet(well), k.textbook_kill_sheet(well, "tvd")
++    for name in ("kill_mud_weight_ppg", "icp_psi", "fcp_psi", "total_strokes"):
++        assert library[name] == textbook[name]
++    assert k.bottomhole_error_psi(well, library["kill_mud_weight_ppg"]) >= 0
++
++
++@pytest.mark.parametrize("key,shortfall", [("surface_horizontal", -166), ("subsea_horizontal", -110)])
++def test_the_textbook_with_md_leaves_a_horizontal_well_underbalanced(key, shortfall):
++    well = k.reference_well(key)
++    by_md = k.textbook_kill_sheet(well, "md")
++    assert round(k.bottomhole_error_psi(well, by_md["kill_mud_weight_ppg"])) == shortfall
++
++
++def test_the_library_schedule_falls_below_the_straight_line_in_a_lateral():
++    well = k.reference_well("surface_horizontal")
++    sheet = well.kill_sheet
++    icp, fcp = sheet.initial_circulating_pressure_psi, sheet.final_circulating_pressure_psi
++    gaps = []
++    for i in range(101):
++        front = sheet.kill_mud_depth_at_volume(sheet.strokes_to_bit * i / 100 * well.pump.output_bbl_per_stroke)
++        gaps.append(sheet.drill_pipe_pressure_at(front) - (icp + (fcp - icp) * i / 100))
++    assert min(gaps) < -150 and max(gaps) <= 0.5
++    assert any(segment.pressure_rises for segment in sheet.schedule_segments())
++
++
++def test_the_example_json_describes_the_reference_well():
++    described = k.load_well(k.example_well_json())
++    assert k.library_kill_sheet(described) == k.library_kill_sheet(k.reference_well())
++    assert json.loads(k.example_well_json())["sidpp_psi"] == 400
++
++
++@pytest.mark.parametrize(
++    "text,fragment",
++    [
++        ("{not json", "JSON text"),
++        (json.dumps({"sidpp_psi": 400}), "Missing measurement"),
++        (json.dumps(dict(k.EXAMPLE_WELL, frac_gradient_ppg=9.0)), "frac_gradient_ppg"),
++    ],
++)
++def test_a_bad_well_is_refused_with_its_problem_named(text, fragment):
++    with pytest.raises(ValueError, match=fragment):
++        k.load_well(text)
++
++
++def test_an_unknown_reference_or_method_is_refused():
++    with pytest.raises(ValueError, match="reference must be one of"):
++        k.reference_well("onshore")
++    with pytest.raises(ValueError, match="method must be one of"):
++        k.kill_plan(k.reference_well(), "pray")
++
++
++def test_methods_in_a_lateral_are_blocked_where_gas_cannot_migrate():
++    verdicts = {v.key: v for v in k.evaluate_methods(k.reference_well("surface_horizontal"))}
++    assert len(verdicts) == 7
++    assert verdicts["drillers"].usable and not verdicts["volumetric"].usable
++    assert verdicts["volumetric"].blockers
++
++
++def test_the_autopilot_holds_bottomhole_pressure_on_the_formation():
++    """The forward simulator against the inverse planner, the check of the original simulator tests."""
++    samples = list(k.fly_autopilot("drillers", pump_spm=30.0, seconds=900.0, sample_s=10.0))
++    settled = [s for s in samples if s.time_s >= 60]
++    assert max(abs(s.bottomhole_psi - s.formation_psi) for s in settled) < 75
++    assert all(s.shoe_psi < s.frac_psi for s in samples)
++    assert abs(settled[-1].drill_pipe_psi - 1000) < 30
++
++
++def test_an_underbalanced_autopilot_takes_more_influx():
++    held = list(k.fly_autopilot("drillers", seconds=600.0, sample_s=60.0))
++    under = list(k.fly_autopilot("drillers", margin_psi=-200.0, seconds=600.0, sample_s=60.0))
++    assert under[-1].pit_gain_bbl > held[-1].pit_gain_bbl + 1
++
++
++def test_drive_applies_the_schedule_and_a_shut_choke_raises_casing_pressure():
++    samples = list(k.drive("drillers", [(60.0, 20.0, 30.0), (60.0, 0.0, 30.0)], sample_s=30.0))
++    assert [s.time_s for s in samples] == [0.0, 30.0, 60.0, 90.0, 120.0]
++    assert samples[-1].casing_psi > samples[2].casing_psi + 100
++
++
++def test_drive_refuses_a_setting_outside_the_rig():
++    with pytest.raises(ValueError, match="choke opening"):
++        list(k.drive("drillers", [(60.0, 150.0, 30.0)]))
++
++
++def test_the_simulator_repeats_itself():
++    first = [s.row() for s in k.fly_autopilot("drillers", seconds=120.0, sample_s=30.0)]
++    second = [s.row() for s in k.fly_autopilot("drillers", seconds=120.0, sample_s=30.0)]
++    assert first == second
+diff --git a/tests/test_perd_checks.py b/tests/test_perd_checks.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..7d76b5e4b00b1a2a0d9e74994c8056f10ee14892
+--- /dev/null
++++ b/tests/test_perd_checks.py
+@@ -0,0 +1,44 @@
++"""PERD's pre-publish checks, run locally. Copy this file unchanged."""
++
++import tomllib
++from pathlib import Path
++
++from perd_worker.compiler import compile_contract
++
++import workflow
++
++ROOT = Path(__file__).resolve().parents[1]
++
++
++def test_the_operations_compile_as_on_perd():
++    assert workflow.workflow.ops
++    assert compile_contract("rework", workflow.workflow) is not None
++
++
++def test_perd_toml_passes_the_build_schema():
++    data = tomllib.loads((ROOT / "perd.toml").read_text())
++    assert set(data) <= {"compute", "workflow"}
++    assert set(data["compute"]) <= {"class", "disk"}
++    assert data["compute"]["class"] in {"small", "medium", "large", "gpu_t4"}
++    meta = data["workflow"]
++    assert set(meta) <= {"summary", "tags", "category", "license", "homepage"}
++    assert 0 < len(meta["summary"]) <= 500
++    assert len(meta["tags"]) <= 12 and all(len(tag) <= 32 for tag in meta["tags"])
++    assert all(len(meta.get(key, "")) <= 200 for key in ("category", "license", "homepage"))
++
++
++def test_the_requirements_leave_perd_worker_to_the_build():
++    lines = (ROOT / "requirements.txt").read_text().splitlines()
++    assert not any(line.strip().lower().startswith(("perd-worker", "perd_worker")) for line in lines)
++
++
++def test_the_icon_is_within_the_limit():
++    icon = ROOT / "favicon.ico"
++    assert not icon.exists() or icon.stat().st_size <= 256 * 1024
++
++
++def test_the_page_renders_and_runs_an_operation():
++    from perdlit._script import check_page
++
++    summary = check_page("page", "workflow")
++    assert summary["buttons"]
+diff --git a/tests/test_workflow.py b/tests/test_workflow.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..5634710a207483f81bcbf36b4a6b73cafd9a8bb8
+--- /dev/null
++++ b/tests/test_workflow.py
+@@ -0,0 +1,136 @@
++"""The operations, called as PERD calls them."""
++
++import asyncio
++import json
++
++import pytest
++from perd_worker.compiler import compile_contract
++
++import workflow
++
++
++def collect(stream):
++    async def run():
++        return [item async for item in stream]
++
++    return asyncio.run(run())
++
++
++def typed(name, rows):
++    types = workflow.workflow.ops[name].output_item_types
++    return all(tuple(type(v) for v in row) == types for row in rows)
++
++
++def test_the_operations_compile_as_on_perd():
++    assert compile_contract("well_control_simulator", workflow.workflow) is not None
++    assert sorted(workflow.workflow.ops) == [
++        "autopilot",
++        "drive",
++        "evaluate_methods",
++        "example_well",
++        "kick_tolerance",
++        "kill_sheet",
++        "plan_kill",
++        "scenarios",
++    ]
++
++
++def test_kill_sheet_streams_the_comparison_and_the_schedule():
++    rows = collect(workflow.kill_sheet())
++    assert typed("kill_sheet", rows)
++    sheet = {row[1]: row for row in rows if row[0] == "sheet"}
++    assert sheet["icp_psi"][3] == 1000 and sheet["icp_psi"][4] == 1000
++    assert sheet["fcp_psi"][3] == 650
++    assert len([row for row in rows if row[0] == "schedule"]) == 51
++    assert {row[5] for row in rows if row[0] == "segment"} == {"falls"}
++
++
++def test_kill_sheet_of_a_horizontal_well_shows_the_md_mistake():
++    rows = collect(workflow.kill_sheet(reference="surface_horizontal"))
++    checks = {row[1]: row[3] for row in rows if row[0] == "check"}
++    assert checks["bottomhole_error_library_psi"] > 0 > checks["bottomhole_error_textbook_md_psi"]
++    assert "rises" in {row[5] for row in rows if row[0] == "segment"}
++
++
++def test_kill_sheet_takes_a_well_as_json():
++    text = asyncio.run(workflow.example_well())
++    custom = json.loads(text)
++    custom["sidpp_psi"] = 500
++    rows = collect(workflow.kill_sheet(well=json.dumps(custom)))
++    sheet = {row[1]: row for row in rows if row[0] == "sheet"}
++    assert sheet["icp_psi"][3] == 1100
++
++
++def test_evaluate_methods_streams_seven_verdicts():
++    rows = collect(workflow.evaluate_methods(reference="subsea_vertical"))
++    assert typed("evaluate_methods", rows) and len(rows) == 7
++    assert rows[0][0] == "drillers" and rows[0][2] is True
++
++
++@pytest.mark.parametrize("method", ["drillers", "wait_and_weight", "volumetric", "stripping", "lube_and_bleed", "reverse", "bullhead"])
++def test_plan_kill_streams_every_method(method):
++    rows = collect(workflow.plan_kill(method=method))
++    assert typed("plan_kill", rows)
++    kinds = {row[0] for row in rows}
++    assert {"summary", "limit"} <= kinds
++
++
++def test_plan_kill_of_drillers_has_its_trace():
++    rows = collect(workflow.plan_kill())
++    trace = [row for row in rows if row[0] == "trace"]
++    assert trace[0][2] == pytest.approx(1000) and max(row[3] for row in trace) == pytest.approx(1222, abs=1)
++
++
++def test_kick_tolerance_reproduces_the_chapter():
++    rows = collect(workflow.kick_tolerance())
++    assert typed("kick_tolerance", rows)
++    summary = {row[1]: row[3] for row in rows if row[0] == "summary"}
++    assert summary["MAASP (psi)"] == 1181 and summary["Max influx volume when taken (bbl)"] == 84.8
++    curve = [row for row in rows if row[0] == "pit_gain"]
++    assert len(curve) == 20 and curve[0][3] > curve[-1][3]
++
++
++def test_scenarios_lists_the_library():
++    listing = json.loads(asyncio.run(workflow.scenarios()))
++    assert len(listing) == 15 and sum(item["autopilot"] for item in listing) == 7
++
++
++def test_autopilot_streams_samples():
++    rows = collect(workflow.autopilot(hours=0.1, sample_s=60.0))
++    assert typed("autopilot", rows)
++    assert [row[0] for row in rows] == [0.0, 60.0, 120.0, 180.0, 240.0, 300.0, 360.0]
++
++
++def test_drive_answers_each_command():
++    async def commands():
++        yield (30.0, 20.0, 15.0)
++        yield (30.0, 25.0, 30.0)
++
++    rows = collect(workflow.drive(commands(), scenario="subsea", sample_s=10.0))
++    assert typed("drive", rows)
++    assert [row[0] for row in rows] == [0.0, 10.0, 20.0, 30.0, 40.0, 50.0, 60.0]
++    assert rows[-1][9] == pytest.approx(30.0, abs=1)
++
++
++@pytest.mark.parametrize(
++    "call,fragment",
++    [
++        (lambda: workflow.kill_sheet(reference="mars"), "reference must be one of"),
++        (lambda: workflow.plan_kill(method="hope"), "method must be one of"),
++        (lambda: workflow.kick_tolerance(shoe_tvd_ft=12000.0), "shallower than hole_tvd_ft"),
++        (lambda: workflow.kick_tolerance(mud_weight_ppg=1.2), "mud_weight_ppg must lie"),
++        (lambda: workflow.autopilot(scenario="volumetric"), "for the autopilot"),
++        (lambda: workflow.autopilot(pump_spm=500.0), "pump_spm must lie"),
++    ],
++)
++def test_bad_arguments_are_refused_with_the_fix(call, fragment):
++    with pytest.raises(ValueError, match=fragment):
++        collect(call())
++
++
++def test_drive_refuses_a_bad_command():
++    async def commands():
++        yield (30.0, 120.0, 30.0)
++
++    with pytest.raises(ValueError, match="choke opening"):
++        collect(workflow.drive(commands()))
+diff --git a/workflow.py b/workflow.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..37cdbf8e93f49b3bdd8d9fc77ad334400d0bfedf
+--- /dev/null
++++ b/workflow.py
+@@ -0,0 +1,348 @@
++"""Well control training calculations as a PERD workflow.
++
++The operations serve the deterministic ``wellcontrol`` library of Kirk Keel through the module ``kill_planner``. ``kill_sheet`` computes the kill sheet and compares it with the textbook formulas. ``evaluate_methods`` and ``plan_kill`` judge and plan the seven kill methods. ``kick_tolerance`` works from a leak-off test. ``autopilot`` and ``drive`` fly the forward simulator, the first with a choke controller and the second with a schedule of choke and pump settings.
++
++The results are for training. They are not for live well control.
++"""
++
++from __future__ import annotations
++
++import asyncio
++import json
++import math
++import threading
++from typing import Any, AsyncIterator, Iterator
++
++from perd_worker import WorkflowStreamInput, WorkflowStreamOutput, workflow
++
++SAMPLE_FIELDS = (
++    "time_s",
++    "strokes",
++    "drill_pipe_psi",
++    "casing_psi",
++    "bottomhole_psi",
++    "formation_psi",
++    "shoe_psi",
++    "frac_psi",
++    "choke_percent",
++    "pump_spm",
++    "influx_bbl",
++    "pit_gain_bbl",
++    "event",
++)
++
++
++def _check(name: str, value: float, low: float, high: float) -> None:
++    if not (math.isfinite(value) and low <= value <= high):
++        raise ValueError(f"{name} must lie between {low:g} and {high:g}, not {value}.")
++
++
++async def _from_thread(items: Iterator[Any]) -> AsyncIterator[Any]:
++    """Run a blocking iterator in a thread, so the worker stays responsive.
++
++    The thread stops at its next item after the caller cancels the job.
++    """
++    loop = asyncio.get_running_loop()
++    queue: asyncio.Queue[Any] = asyncio.Queue()
++    cancelled = threading.Event()
++    finished = object()
++    failure: list[BaseException] = []
++
++    def work() -> None:
++        try:
++            for item in items:
++                if cancelled.is_set():
++                    return
++                loop.call_soon_threadsafe(queue.put_nowait, item)
++        except BaseException as error:  # handed to the caller below
++            failure.append(error)
++        finally:
++            if not cancelled.is_set():
++                loop.call_soon_threadsafe(queue.put_nowait, finished)
++
++    task = asyncio.ensure_future(asyncio.to_thread(work))
++    try:
++        while (item := await queue.get()) is not finished:
++            yield item
++        await task
++        if failure:
++            raise failure[0]
++    finally:
++        cancelled.set()
++
++
++def _well(well: str, reference: str):
++    import kill_planner as k
++
++    if reference not in k.REFERENCE_WELLS:
++        raise ValueError(f"reference must be one of {', '.join(k.REFERENCE_WELLS)}, not {reference!r}.")
++    return k.load_well(well, reference)
++
++
++def _kill_sheet_rows(well: str, reference: str) -> Iterator[tuple]:
++    import kill_planner as k
++
++    w = _well(well, reference)
++    for label, value in k.well_facts(w).items():
++        if isinstance(value, str):
++            yield "fact", label, 0.0, 0.0, 0.0, value
++        else:
++            yield "fact", label, 0.0, float(value if value is not None else 0.0), 0.0, ""
++    library = k.library_kill_sheet(w)
++    textbook = k.textbook_kill_sheet(w, "tvd")
++    by_md = k.textbook_kill_sheet(w, "md")
++    units = {
++        "kill_mud_weight_exact_ppg": "ppg",
++        "kill_mud_weight_ppg": "ppg",
++        "icp_psi": "psi",
++        "fcp_psi": "psi",
++        "strokes_to_bit": "strokes",
++        "total_strokes": "strokes",
++    }
++    for name, unit in units.items():
++        yield "sheet", name, float(by_md[name]), float(library[name]), float(textbook[name]), unit
++    yield "check", "bottomhole_error_library_psi", 0.0, k.bottomhole_error_psi(w, library["kill_mud_weight_ppg"]), 0.0, "psi"
++    yield "check", "bottomhole_error_textbook_md_psi", 0.0, k.bottomhole_error_psi(w, by_md["kill_mud_weight_ppg"]), 0.0, "psi"
++    sheet = w.kill_sheet
++    icp, fcp = sheet.initial_circulating_pressure_psi, sheet.final_circulating_pressure_psi
++    to_bit = sheet.strokes_to_bit
++    output = w.pump.output_bbl_per_stroke
++    for i in range(0, 51):
++        strokes = to_bit * i / 50
++        front = sheet.kill_mud_depth_at_volume(strokes * output)
++        line = icp + (fcp - icp) * i / 50
++        yield "schedule", f"{front:.0f}", strokes, float(sheet.drill_pipe_pressure_at(front)), float(line), "psi"
++    for segment in sheet.schedule_segments():
++        trend = "rises" if segment.pressure_rises else "falls"
++        yield "segment", segment.name, float(segment.start_strokes), float(segment.start_pressure_psi), float(segment.end_pressure_psi), trend
++
++
++@workflow.output_stream
++async def kill_sheet(
++    well: str = "",
++    reference: str = "surface_vertical",
++) -> WorkflowStreamOutput[str, str, float, float, float, str]:
++    """Compute the kill sheet of one well and compare it with the textbook formulas.
++
++    ``well`` is JSON text with the fields of a well (see ``example_well``). Empty, it stands for the reference well named by ``reference``, one of ``surface_vertical``, ``surface_horizontal``, ``subsea_vertical`` and ``subsea_horizontal``.
++
++    The answers are rows of six fields, and field 0 names their kind.
++
++    - ``("fact", name, 0, value, 0, text)`` for the shut-in essentials
++    - ``("sheet", name, textbook with MD, library, textbook with TVD, unit)``
++    - ``("check", name, 0, bottomhole pressure less formation pressure, 0, "psi")``
++    - ``("schedule", kill mud depth MD, strokes, library drill pipe psi, straight line psi, "psi")``
++    - ``("segment", name, start strokes, start psi, end psi, "rises" or "falls")``
++    """
++    rows = await asyncio.to_thread(lambda: list(_kill_sheet_rows(well, reference)))
++    for row in rows:
++        yield row
++
++
++def _method_rows(well: str, reference: str) -> list[tuple]:
++    import kill_planner as k
++
++    w = _well(well, reference)
++    return [
++        (v.key, v.name, v.usable, v.peak_shoe_psi, v.frac_psi, " | ".join(v.blockers), " | ".join(v.warnings))
++        for v in k.evaluate_methods(w)
++    ]
++
++
++@workflow.output_stream
++async def evaluate_methods(
++    well: str = "",
++    reference: str = "surface_vertical",
++) -> WorkflowStreamOutput[str, str, bool, float, float, str, str]:
++    """Judge the seven kill methods on one well.
++
++    ``well`` and ``reference`` are those of ``kill_sheet``. The answers are ``(key, name, usable, peak shoe psi, shoe fracture psi, blockers, warnings)``, one per method. A peak of 0 means that the method has no shoe reading on this well.
++    """
++    rows = await asyncio.to_thread(_method_rows, well, reference)
++    for row in rows:
++        yield row
++
++
++def _plan_rows(method: str, well: str, reference: str) -> Iterator[tuple]:
++    import kill_planner as k
++
++    w = _well(well, reference)
++    plan = k.kill_plan(w, method)
++    num = lambda value: float(value) if value is not None else 0.0  # noqa: E731
++    for reason in plan.applicability.blockers:
++        yield "flag", 0.0, 0.0, 0.0, 0.0, 0.0, f"Blocker. {reason}"
++    for reason in plan.applicability.warnings:
++        yield "flag", 0.0, 0.0, 0.0, 0.0, 0.0, f"Warning. {reason}"
++    for label, value in plan.summary.items():
++        if isinstance(value, (int, float)) and not isinstance(value, bool):
++            yield "summary", float(value), 0.0, 0.0, 0.0, 0.0, str(label)
++        else:
++            yield "summary", 0.0, 0.0, 0.0, 0.0, 0.0, f"{label}: {value}"
++    yield "limit", num(plan.shoe_frac_pressure_psi), num(plan.maasp_psi), 0.0, 0.0, 0.0, plan.x_label
++    for stage in plan.stages:
++        actions = " ".join(f"{n}. {a}" for n, a in enumerate(stage.actions, 1))
++        yield "stage", num(stage.strokes), 0.0, 0.0, 0.0, 0.0, f"{stage.name}. {stage.description} {actions}".strip()
++    for p in plan.trace:
++        yield "trace", float(p.x), num(p.drill_pipe_psi), num(p.casing_psi), num(p.shoe_psi), num(p.influx_volume_bbl), p.stage
++    for note in plan.notes:
++        yield "flag", 0.0, 0.0, 0.0, 0.0, 0.0, f"Note. {note}"
++
++
++@workflow.output_stream
++async def plan_kill(
++    method: str = "drillers",
++    well: str = "",
++    reference: str = "surface_vertical",
++) -> WorkflowStreamOutput[str, float, float, float, float, float, str]:
++    """Plan one kill method on one well with the quasi-static solver of the library.
++
++    ``method`` is one of ``drillers``, ``wait_and_weight``, ``volumetric``, ``stripping``, ``lube_and_bleed``, ``reverse`` and ``bullhead``. ``well`` and ``reference`` are those of ``kill_sheet``.
++
++    The answers are rows of seven fields, and field 0 names their kind.
++
++    - ``("flag", 0, 0, 0, 0, 0, text)`` for the blockers, the warnings and the notes, with the text starting "Blocker.", "Warning." or "Note."
++    - ``("summary", value, 0, 0, 0, 0, label)``
++    - ``("limit", shoe fracture psi, MAASP psi, 0, 0, 0, progress unit)``
++    - ``("stage", strokes, 0, 0, 0, 0, description and actions)``
++    - ``("trace", progress, drill pipe psi, casing psi, shoe psi, influx bbl, stage)``, with 0 where a reading does not apply
++    """
++    rows = await asyncio.to_thread(lambda: list(_plan_rows(method, well, reference)))
++    for row in rows:
++        yield row
++
++
++@workflow.output_stream
++async def kick_tolerance(
++    mud_weight_ppg: float = 9.6,
++    leak_off_pressure_psi: float = 1400.0,
++    leak_off_mud_weight_ppg: float = 9.0,
++    shoe_tvd_ft: float = 7000.0,
++    hole_tvd_ft: float = 10000.0,
++    annular_capacity_at_shoe_bbl_per_ft: float = 0.04892,
++    annular_capacity_at_td_bbl_per_ft: float = 0.02914,
++    influx_gradient_psi_per_ft: float = 0.1,
++    formation_pressure_psi: float = 5392.0,
++) -> WorkflowStreamOutput[str, str, float, float]:
++    """Compute the kick tolerance of an open hole section from a leak-off test.
++
++    The defaults are the vertical reference well of the library. The annular capacities are those around the drill pipe at the shoe and around the collars at total depth. A ``formation_pressure_psi`` of 0 leaves out the influx volumes.
++
++    The answers are ``("summary", label, 0, value)`` rows and ``("pit_gain", "", kick intensity ppg, tolerable pit gain bbl)`` rows.
++    """
++    import kill_planner as k
++
++    _check("mud_weight_ppg", mud_weight_ppg, 6.0, 22.0)
++    _check("leak_off_pressure_psi", leak_off_pressure_psi, 0.0, 20000.0)
++    _check("leak_off_mud_weight_ppg", leak_off_mud_weight_ppg, 6.0, 22.0)
++    _check("shoe_tvd_ft", shoe_tvd_ft, 1.0, 40000.0)
++    _check("hole_tvd_ft", hole_tvd_ft, 1.0, 40000.0)
++    _check("annular_capacity_at_shoe_bbl_per_ft", annular_capacity_at_shoe_bbl_per_ft, 0.001, 2.0)
++    _check("annular_capacity_at_td_bbl_per_ft", annular_capacity_at_td_bbl_per_ft, 0.001, 2.0)
++    _check("influx_gradient_psi_per_ft", influx_gradient_psi_per_ft, 0.0, 0.5)
++    _check("formation_pressure_psi", formation_pressure_psi, 0.0, 30000.0)
++    if shoe_tvd_ft >= hole_tvd_ft:
++        raise ValueError("shoe_tvd_ft must be shallower than hole_tvd_ft. Check the two depths.")
++    kt = k.kick_tolerance(
++        mud_weight_ppg,
++        leak_off_pressure_psi,
++        leak_off_mud_weight_ppg,
++        shoe_tvd_ft,
++        hole_tvd_ft,
++        annular_capacity_at_shoe_bbl_per_ft,
++        annular_capacity_at_td_bbl_per_ft,
++        influx_gradient_psi_per_ft,
++    )
++    try:
++        summary = kt.summary(formation_pressure_psi if formation_pressure_psi > 0 else None)
++    except ValueError as error:
++        raise ValueError(f"{error} Lower formation_pressure_psi or set it to 0.") from None
++    for label, value in summary.items():
++        yield "summary", label, 0.0, float(value)
++    top = kt.kick_intensity_ppg
++    if top > 0:
++        for i in range(1, 21):
++            intensity = top * i / 20
++            try:
++                gain = kt.max_pit_gain_bbl(intensity)
++            except ValueError:
++                gain = 0.0
++            yield "pit_gain", "", round(intensity, 4), float(gain)
++
++
++@workflow.unary
++async def example_well() -> str:
++    """The vertical reference well, described field by field as JSON text, as a template for ``well``."""
++    import kill_planner as k
++
++    return k.example_well_json()
++
++
++@workflow.unary
++async def scenarios() -> str:
++    """The built-in simulator scenarios as JSON text, with a flag for those the autopilot can fly."""
++    import kill_planner as k
++    from wellcontrol.sim.scenario import SCENARIOS
++
++    keys = ("key", "name", "objective", "briefing", "bop", "trajectory", "start", "has_faults")
++    listing = []
++    for scenario in SCENARIOS:
++        summary = scenario.summary()
++        item = {key: summary[key] for key in keys}
++        item["autopilot"] = scenario.key in k.AUTOPILOT_SCENARIOS
++        listing.append(item)
++    return json.dumps(listing)
++
++
++@workflow.output_stream
++async def autopilot(
++    scenario: str = "drillers",
++    pump_spm: float = 30.0,
++    margin_psi: float = 0.0,
++    hours: float = 0.0,
++    sample_s: float = 30.0,
++) -> WorkflowStreamOutput[float, float, float, float, float, float, float, float, float, float, float, float, str]:
++    """Fly one simulator scenario with a choke autopilot that holds bottomhole pressure.
++
++    The autopilot opens and closes the choke to keep bottomhole pressure at the formation pressure plus ``margin_psi``. A negative margin holds the well underbalanced, and more influx enters. ``hours`` of 0 runs one full circulation at ``pump_spm``. The answers are rows of ``(time s, strokes, drill pipe psi, casing psi, bottomhole psi, formation psi, shoe psi, shoe fracture psi, choke %, pump spm, influx bbl, pit gain bbl, events)``, one per ``sample_s`` of well time.
++    """
++    import kill_planner as k
++
++    if scenario not in k.AUTOPILOT_SCENARIOS:
++        raise ValueError(f"scenario must be one of {', '.join(k.AUTOPILOT_SCENARIOS)} for the autopilot, not {scenario!r}.")
++    _check("pump_spm", pump_spm, 5.0, 120.0)
++    _check("margin_psi", margin_psi, -500.0, 500.0)
++    _check("hours", hours, 0.0, k.MAX_WELL_SECONDS / 3600)
++    _check("sample_s", sample_s, 1.0, 600.0)
++    samples = k.fly_autopilot(scenario, pump_spm, margin_psi, hours * 3600.0, sample_s)
++    async for sample in _from_thread(s.row() for s in samples):
++        yield sample
++
++
++@workflow.bi_di
++async def drive(
++    commands: WorkflowStreamInput[float, float, float],
++    scenario: str = "drillers",
++    sample_s: float = 30.0,
++) -> WorkflowStreamOutput[float, float, float, float, float, float, float, float, float, float, float, float, str]:
++    """Drive one simulator scenario with a stream of choke and pump settings.
++
++    The input items are ``(seconds, choke %, pump spm)``. The settings of an item hold for its seconds of well time, at most 3,600 s per item and 12 hours in all. The answers are the rows of ``autopilot``, one per ``sample_s`` and one at the end of each item.
++    """
++    import kill_planner as k
++
++    if scenario not in k.scenario_keys():
++        raise ValueError(f"scenario must be one of {', '.join(k.scenario_keys())}, not {scenario!r}.")
++    _check("sample_s", sample_s, 1.0, 600.0)
++    session = await asyncio.to_thread(k.new_session, scenario)
++    first, seen = k.read_sample(session, 0)
++    yield first.row()
++    total = 0.0
++    async for item in commands:
++        seconds, choke, pump = (float(v) for v in item)
++        k.check_command(seconds, choke, pump)
++        total += seconds
++        if total > k.MAX_WELL_SECONDS:
++            raise ValueError("The commands run past 12 hours of well time. Send fewer or shorter steps.")
++        samples, seen = await asyncio.to_thread(k.advance, session, seen, seconds, choke, pump, sample_s)
++        for sample in samples:
++            yield sample.row()
