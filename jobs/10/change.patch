@@ -1,0 +1,1293 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..69db8d39276f95468bea4720c1af6a2959f6fa23
+--- /dev/null
++++ b/CHANGELOG.md
+@@ -0,0 +1,9 @@
++# Changelog
++
++## 0.1.0
++
++- First version as a PERD workflow, ported from the notebook of Blessing Ekeh on Utah FORGE well 58-32.
++- The default scoring holds out the deepest 20 % of the well as one depth interval, and the scaler is fitted on the training rows alone. An option restores the random split and the scaling of the notebook, which reproduces its MAE of 8.93 ft/h and its R² of 0.8524.
++- The forest trains over several seeds, and the training mean, the training median, a linear regression and the rate of the previous foot stand beside it as benchmarks.
++- Four operations evaluate the forest, explain one depth, score another log and predict a live stream of sensor rows.
++- The LightGBM comparison, the latency measurements and the plots of the notebook are left out.
+diff --git a/README.md b/README.md
+index 70ee2c27dfc9a1b0a7e332f8dd83da592ccdd5c6..6ad6f1d4974f91fd6391e61c62b9d661308249ed 100644
+--- a/README.md
++++ b/README.md
+@@ -1,35 +1,66 @@
+-# Real-Time ROP Prediction with Explainable Machine Learning
+-## A Random Forest–SHAP Framework for Drilling Optimization
++# ROP Prediction FORGE
+ 
+-### Project Overview
+-This repository contains a machine learning framework designed for real-time Rate of Penetration (ROP) prediction. The study focuses on balancing high predictive accuracy with model transparency using **Random Forest** and **SHAP (SHapley Additive exPlanations)**. 
++This workflow predicts the rate of penetration (ROP) of a drill bit from seven raw drilling parameters with a random forest, and it explains the predictions with SHAP values. It runs on the processed Pason log of Utah FORGE well 58-32, a geothermal well in granite, which comes with the workflow.
+ 
+-By utilizing raw operational data from the **Utah FORGE geothermal project**, this framework identifies the key mechanical and thermal drivers of drilling efficiency without requiring complex physics-based feature engineering.
++The method comes from the notebook [Explainable-ROP-Prediction-FORGE](https://github.com/Blessing-Ekeh/Explainable-ROP-Prediction-FORGE) by Blessing Ekeh, published under the MIT licence. The original README is kept in `docs/UPSTREAM_README.md`, and the notebooks and figures of the original stay at the root of the repository.
+ 
+-### Dataset
+-The model utilizes the **Well 58-32 Processed Pason Log** provided by the Utah FORGE repository.
+-*   **Resolution:** Downscaled to ~0.3m (1 ft) intervals [1].
+-*   **Source:** [GDR OpenEI - Utah FORGE Drilling Data](https://gdr.openei.org/files/1113/Well_58-32_processed_pason_log.csv).
+-*   **Key Parameters:** Weight on Bit (k-lbs), Rotary Speed (rpm), Surface Torque (psi), Pump Pressure (psi), and Temperature Out (degF).
++## Method
+ 
+-### Framework Workflow
+-1. **Data Cleaning:** Handling sensor anomalies (e.g., negative Wellhead Pressure readings and Flow Out offsets).
+-2. **EDA:** Correlation analysis of mechanical energy inputs vs. ROP.
+-3. **Model Training:** Primary implementation using Random Forest with LightGBM as a benchmark.
+-4. **Explainability:** Utilizing SHAP values to provide "feature importance" that aligns with field engineering experience.
++The log holds one row per foot of depth. The cleaning of the notebook drops rows without penetration and the single row with a rate above 1,000 ft/h, and it sets negative wellhead pressures to zero. The random forest has 100 trees and uses these inputs.
+ 
+-### Key Features
+-- **Simplicity:** Relies on raw operational data, avoiding the need for expert-crafted features like MSE.
+-- **Transparency:** SHAP interpretations explain *why* the model predicts a specific ROP at a specific depth.
+-- **Geothermal Insights:** Includes thermal parameters (`Temp In/Out`) unique to geothermal hard-rock drilling.
++- Depth (ft)
++- Weight on bit (klbf)
++- Surface torque (psi)
++- Rotary speed (rpm)
++- Pump pressure (psi)
++- Temperature out (degF)
++- Flow in (gal/min)
+ 
+-### Repository Structure
+-├── data/               # Link to Utah FORGE Well 58-32 CSV
++SHAP values split each prediction into a base value and one contribution per input, so that
+ 
+-├── notebooks/          # VS Code Jupyter Notebooks for EDA and Model Building
++$$\hat{y}(x) = \phi_0 + \sum_{j=1}^{7} \phi_j(x)$$
+ 
+-├── src/                # Python scripts for data cleaning and SHAP analysis
++where:
+ 
+-├── results/            # Performance metrics (MAE, RMSE, R²) and SHAP plots
++- $\hat{y}(x)$ is the predicted rate of penetration of row $x$ in ft/h
++- $\phi_0$ is the base value, the mean prediction over the training rows
++- $\phi_j(x)$ is the contribution of input $j$ to the prediction of row $x$
+ 
+-└── README.md
++## Results
++
++The notebook scores the forest on a random 20 % of the rows and reports an MAE of 8.93 ft/h, an RMSE of 28.45 ft/h and an $R^2$ of 0.8524. The workflow reproduces these three numbers exactly with the option "Score as in the original notebook" and the random split.
++
++Neighbouring feet of a log are nearly alike. With a random split, the forest has seen the rows one foot above and one foot below most test rows, so the random split overstates the accuracy at depths the model has not seen. The default of the workflow therefore holds out the deepest 20 % of the well (6,062 ft to 7,536 ft) as one interval, which is the situation of a model used while drilling ahead.
++
++| Model, deepest 20 % held out | MAE (ft/h) | RMSE (ft/h) | $R^2$ |
++| --- | --- | --- | --- |
++| Random forest, mean of seeds 42, 43 and 44 | 5.18 | 6.66 | −0.91 |
++| Random forest, range over the three seeds | 4.95 to 5.36 | 6.44 to 6.83 | −1.01 to −0.78 |
++| Training mean | 34.68 | 35.01 | −51.69 |
++| Training median | 10.39 | 11.19 | −4.39 |
++| Linear regression on the same inputs | 72.94 | 74.04 | −234.74 |
++| Rate of the previous foot | 2.17 | 3.46 | 0.48 |
++
++The forest beats the training mean, the training median and a linear regression on the held-out interval. Its $R^2$ is negative, however, so it predicts the deep interval worse than the mean of that interval would. The rate of the previous foot, which a real-time system also knows, is much more accurate than the forest. On the held-out interval, depth carries almost all of the SHAP importance, because the forest places all deep rows in the leaves of the deepest training rows. These results do not support the use of this model for drilling decisions in unseen rock.
++
++## Operations
++
++- `evaluate` (output stream) trains the forest over several seeds, scores it and the benchmarks on the test rows, streams the predicted and actual rates over the test depths and ranks the inputs by their mean absolute SHAP value.
++- `explain` (unary) returns the SHAP contributions to the prediction at one depth as JSON text.
++- `score_log` (input stream) scores a forest trained on one log against the rows of another log, sent as a stream.
++- `predict_live` (bidirectional) trains a forest on the rows above a chosen depth and answers a stream of sensor rows with the predicted rate and the input with the largest SHAP contribution.
++
++A log of another well can replace the bundled one as CSV text with the column names of the processed Pason log. An empty table stands for the bundled log of well 58-32.
++
++## Run time
++
++On two cores, `evaluate` takes about 25 seconds with the default settings, `explain` about 3 seconds and a live replay of 300 rows about 30 seconds. The worker stays below 600 MB of memory.
++
++## Data
++
++The file `Well_58-32_processed_pason_log.csv` is the processed Pason log of Utah FORGE well 58-32 from the [Geothermal Data Repository](https://gdr.openei.org/files/1113/Well_58-32_processed_pason_log.csv) of the U.S. Department of Energy. Utah FORGE data are published under the Creative Commons Attribution 4.0 licence (CC BY 4.0), and users of the data should credit the Utah FORGE project and the U.S. Department of Energy.
++
++## Credits
++
++- Original notebook and analysis by Blessing Ekeh, MIT licence, copyright (c) 2026 Blessing Ekeh. See `LICENSE`.
++- Data from the Utah FORGE project of the U.S. Department of Energy, CC BY 4.0.
+diff --git a/docs/UPSTREAM_README.md b/docs/UPSTREAM_README.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..70ee2c27dfc9a1b0a7e332f8dd83da592ccdd5c6
+--- /dev/null
++++ b/docs/UPSTREAM_README.md
+@@ -0,0 +1,35 @@
++# Real-Time ROP Prediction with Explainable Machine Learning
++## A Random Forest–SHAP Framework for Drilling Optimization
++
++### Project Overview
++This repository contains a machine learning framework designed for real-time Rate of Penetration (ROP) prediction. The study focuses on balancing high predictive accuracy with model transparency using **Random Forest** and **SHAP (SHapley Additive exPlanations)**. 
++
++By utilizing raw operational data from the **Utah FORGE geothermal project**, this framework identifies the key mechanical and thermal drivers of drilling efficiency without requiring complex physics-based feature engineering.
++
++### Dataset
++The model utilizes the **Well 58-32 Processed Pason Log** provided by the Utah FORGE repository.
++*   **Resolution:** Downscaled to ~0.3m (1 ft) intervals [1].
++*   **Source:** [GDR OpenEI - Utah FORGE Drilling Data](https://gdr.openei.org/files/1113/Well_58-32_processed_pason_log.csv).
++*   **Key Parameters:** Weight on Bit (k-lbs), Rotary Speed (rpm), Surface Torque (psi), Pump Pressure (psi), and Temperature Out (degF).
++
++### Framework Workflow
++1. **Data Cleaning:** Handling sensor anomalies (e.g., negative Wellhead Pressure readings and Flow Out offsets).
++2. **EDA:** Correlation analysis of mechanical energy inputs vs. ROP.
++3. **Model Training:** Primary implementation using Random Forest with LightGBM as a benchmark.
++4. **Explainability:** Utilizing SHAP values to provide "feature importance" that aligns with field engineering experience.
++
++### Key Features
++- **Simplicity:** Relies on raw operational data, avoiding the need for expert-crafted features like MSE.
++- **Transparency:** SHAP interpretations explain *why* the model predicts a specific ROP at a specific depth.
++- **Geothermal Insights:** Includes thermal parameters (`Temp In/Out`) unique to geothermal hard-rock drilling.
++
++### Repository Structure
++├── data/               # Link to Utah FORGE Well 58-32 CSV
++
++├── notebooks/          # VS Code Jupyter Notebooks for EDA and Model Building
++
++├── src/                # Python scripts for data cleaning and SHAP analysis
++
++├── results/            # Performance metrics (MAE, RMSE, R²) and SHAP plots
++
++└── README.md
+diff --git a/page.py b/page.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..731c39013f84b8bdcc23bf2a096bcffdfa0e100c
+--- /dev/null
++++ b/page.py
+@@ -0,0 +1,198 @@
++"""The page of the ROP Prediction FORGE workflow, with the data and settings on the left.
++
++The Evaluate tab runs ``evaluate`` and compares the random forest with simple
++benchmarks on held-out rows. The Explain tab runs ``explain`` for one depth.
++The Live tab replays the bottom of the well through ``predict_live`` and
++scores it with ``score_log``.
++"""
++
++import json
++
++import perdlit as pl
++
++import rop_forge as rf
++from workflow import evaluate, explain, predict_live, score_log
++
++# --------------------------------------------------------------------- sidebar
++table, log, problem = "", None, None
++with pl.sidebar:
++    pl.header("Drilling log")
++    source = pl.radio("Source", ["Utah FORGE well 58-32", "Upload CSV"], key="source")
++    if source == "Upload CSV":
++        uploaded = pl.file_uploader(
++            "Processed Pason log", type=["csv"], key="upload", help=f"Columns {', '.join(rf.REQUIRED)}, one row per foot."
++        )
++        if uploaded is not None:
++            table = uploaded.read().decode("utf-8", errors="replace")
++            try:
++                log = rf.clean(rf.read_log(table))
++            except ValueError as error:
++                problem = str(error)
++    else:
++        log = rf.clean(rf.read_log(""))
++
++    pl.header("Test rows")
++    split = pl.selectbox(
++        "Split",
++        ["depth", "random"],
++        key="split",
++        help="depth holds out the deepest rows as one interval. random draws the test rows at random, as the original notebook does.",
++    )
++    test_fraction = pl.number_input("Test fraction", 0.05, 0.5, 0.2, 0.05, key="test_fraction")
++    upstream_protocol = pl.checkbox(
++        "Score as in the original notebook",
++        False,
++        key="upstream_protocol",
++        help="Fits the scaler on all rows. Combined with the random split, it repeats the notebook exactly.",
++    )
++
++    pl.header("Random forest")
++    n_trees = pl.number_input("Trees", 1, 1000, 100, 10, key="n_trees")
++    seeds = pl.number_input("Seeds", 1, 10, 3, 1, key="seeds", help="The forest trains once per seed, and the page shows the range.")
++    seed = pl.number_input("First seed", 0, 2**31 - 1, 42, 1, key="seed")
++    shap_rows = pl.number_input("Rows for the SHAP ranking", 0, 2000, 200, 50, key="shap_rows")
++
++common = {"table": table, "split": split, "test_fraction": test_fraction, "n_trees": n_trees, "seed": seed, "upstream_protocol": upstream_protocol}
++
++
++def run_line(run: pl.Run, idle: str) -> None:
++    """The state of a run in words."""
++    if run.state == "running":
++        pl.caption("Running. The results fill in as the answers arrive.")
++    elif run.state == "error":
++        pl.markdown(f"**The run failed.** `{run.error}`")
++    elif run.state == "done" and run.started_at and run.finished_at:
++        pl.caption(f"Finished in {run.finished_at - run.started_at:.0f} s.")
++    elif run.state == "detached":
++        pl.caption("The page restarted during this run. Run it again for its results.")
++    else:
++        pl.caption(idle)
++
++
++# ------------------------------------------------------------------------ page
++pl.title("ROP prediction for Utah FORGE well 58-32")
++pl.markdown(
++    "A random forest predicts the **rate of penetration** from seven raw drilling parameters, and SHAP values show the "
++    "contribution of each parameter to a prediction. The method follows the notebook of Blessing Ekeh."
++)
++if problem:
++    pl.markdown(f"**The file cannot be used.** {problem}")
++elif log is None:
++    pl.caption("Upload a CSV file in the sidebar to begin.")
++
++evaluate_tab, explain_tab, live_tab = pl.tabs(["Evaluate", "Explain one depth", "Live replay"], key="tabs")
++
++with evaluate_tab:
++    run = pl.button(
++        "Train and score",
++        callable=evaluate,
++        kwargs={**common, "seeds": seeds, "shap_rows": shap_rows},
++        key="evaluate",
++        disabled=log is None,
++    )
++    run_line(run, "A run takes about 20 to 40 seconds with the default settings, most of it for the SHAP values.")
++    pl.progress(run, total=seeds + 3, field=2, where=(0, "progress"), label=1, key="evaluate_progress")
++
++    columns = pl.columns(4)
++    forest = [(0, "score"), (1, rf.FOREST)]
++    columns[0].metric("Forest MAE (ft/h)", run, field=2, fmt=".2f", where=forest)
++    columns[1].metric("Forest R²", run, field=4, fmt=".3f", where=forest)
++    columns[2].metric("Previous foot MAE (ft/h)", run, field=2, fmt=".2f", where=[(0, "score"), (1, rf.PERSISTENCE)])
++    columns[3].metric("Training median MAE (ft/h)", run, field=2, fmt=".2f", where=[(0, "score"), (1, rf.MEDIAN)])
++    pl.markdown(
++        "On the deepest 20 % of well 58-32, the forest averages an MAE of about 5.2 ft/h and an R² near −0.9 over three "
++        "seeds. It beats the training mean, the training median and a linear regression, but it loses clearly to the rate "
++        "of the previous foot (MAE 2.2 ft/h, R² 0.48). On a random split the forest reaches the R² of 0.85 of the notebook, "
++        "because neighbouring feet are nearly alike and the forest has seen the rows above and below each test row."
++    )
++
++    pl.subheader("Scores on the test rows")
++    pl.feed(
++        run,
++        fields=[1, 2, 3, 4],
++        labels=["Model", "MAE (ft/h)", "RMSE (ft/h)", "R²"],
++        where=(0, "score"),
++        height=220,
++        key="scores",
++        empty="The scores appear after the training.",
++    )
++    pl.feed(
++        run,
++        fields=[1, 2, 3, 4],
++        labels=["Forest", "MAE (ft/h)", "RMSE (ft/h)", "R²"],
++        where=(0, "seed"),
++        height=160,
++        key="seeds_feed",
++        empty="One row per seed.",
++    )
++    pl.subheader("Rate of penetration over the test depths")
++    pl.line_chart(
++        run,
++        x=2,
++        y=[3, 4, 5],
++        where=(0, "depth"),
++        labels=["Depth (ft)", "ROP (ft/h)"],
++        legend=["Actual", "Random forest", "Linear regression"],
++        y_scale="log",
++        key="track",
++    )
++    pl.subheader("Mean absolute SHAP value of the inputs")
++    pl.bar_chart(run, x=1, y=2, where=(0, "shap"), labels=["Input", "Mean |SHAP| (ft/h)"])
++
++with explain_tab:
++    depth_ft = pl.number_input("Depth (ft)", 0.0, 50000.0, 7000.0, 100.0, key="depth_ft")
++    answer = pl.button("Explain", callable=explain, kwargs={**common, "depth_ft": depth_ft}, key="explain", disabled=log is None)
++    run_line(answer, "An explanation takes about 5 seconds.")
++    if answer.state == "done" and answer.outputs:
++        result = json.loads(answer.last)
++        a, b, c = pl.columns(3)
++        a.metric("Depth (ft)", result["depth_ft"], fmt=".1f")
++        b.metric("Predicted ROP (ft/h)", result["predicted_ft_per_h"], fmt=".1f")
++        c.metric("Actual ROP (ft/h)", result["actual_ft_per_h"], fmt=".1f")
++        pl.caption(
++            f"Base value {result['base_value_ft_per_h']:.1f} ft/h. "
++            + ("This depth belongs to the test rows." if result["in_test_rows"] else "This depth belongs to the training rows, so the forest has seen its rate.")
++        )
++        pl.bar_chart([(item["input"], item["shap_ft_per_h"]) for item in result["contributions"]], labels=["Input", "SHAP (ft/h)"])
++        pl.table(result["contributions"])
++
++with live_tab:
++    pl.markdown(
++        "The forest trains on the rows above a chosen depth and then predicts the rows below it one by one, as while "
++        "drilling ahead. The answers name the input with the largest SHAP contribution to their prediction."
++    )
++    a, b = pl.columns(2)
++    start_ft = a.number_input("Replay from depth (ft)", 0.0, 50000.0, 6000.0, 100.0, key="start_ft")
++    step = b.number_input("Keep one row in", 1, 100, 5, 1, key="step")
++    rows = rf.stream_rows(log, start_ft, step) if log is not None else []
++    scored = rf.stream_rows(log, start_ft, 1, with_rate=True) if log is not None else []
++    live = pl.button(
++        "Replay",
++        callable=predict_live,
++        args=[rows],
++        kwargs={"table": table, "n_trees": n_trees, "seed": seed, "train_above_ft": start_ft},
++        key="live",
++        disabled=not rows,
++    )
++    run_line(live, f"The replay streams {len(rows)} rows and takes about {max(5, len(rows) // 10)} seconds.")
++    pl.line_chart(live, x=0, y=1, labels=["Depth (ft)", "Predicted ROP (ft/h)"], key="live_chart")
++    pl.feed(live, fields=[0, 1, 2, 3], labels=["Depth (ft)", "Predicted ROP (ft/h)", "Main driver", "SHAP (ft/h)"], newest_first=True, key="live_feed")
++    total = pl.button(
++        "Score the replay depths",
++        callable=score_log,
++        args=[scored],
++        kwargs={"table": table, "n_trees": n_trees, "seed": seed, "train_above_ft": start_ft},
++        key="score_log",
++        disabled=not scored,
++    )
++    run_line(total, "Scoring all rows below the depth takes about 5 seconds.")
++    if total.state == "done" and total.outputs:
++        result = json.loads(total.last)
++        a, b, c = pl.columns(3)
++        a.metric("Rows", result["rows"])
++        b.metric("Forest MAE (ft/h)", result[rf.FOREST]["mae"], fmt=".2f")
++        c.metric("Training mean MAE (ft/h)", result[rf.MEAN]["mae"], fmt=".2f")
++
++pl.caption(
++    "Data of Utah FORGE well 58-32 from the Geothermal Data Repository of the U.S. Department of Energy, under CC BY 4.0."
++)
+diff --git a/perd.toml b/perd.toml
+new file mode 100644
+index 0000000000000000000000000000000000000000..09b06782e44486f8d3ac7d445287386c920bb772
+--- /dev/null
++++ b/perd.toml
+@@ -0,0 +1,16 @@
++# PERD's build and Store settings for this workflow.
++# Guide: https://perd.app/docs/workflows/publishing/#compute-class-perdtoml
++
++[compute]
++# small is 2 vCPU and 8 GiB. Measured on two cores with the bundled log and the
++# default settings, evaluate takes about 25 s (three forests of 100 trees and
++# SHAP values of 200 rows), explain about 3 s, a live replay of 305 rows about
++# 32 s, and the worker peaks near 560 MB.
++class = "small"
++
++[workflow]
++summary = "Rate of penetration prediction for Utah FORGE well 58-32 with a random forest on seven raw drilling parameters, SHAP explanations and benchmarks on a held-out depth interval."
++tags = ["drilling", "rop", "random-forest", "shap", "explainable-ai", "geothermal", "utah-forge"]
++category = "Drilling"
++license = "MIT"
++homepage = "https://github.com/Blessing-Ekeh/Explainable-ROP-Prediction-FORGE"
+diff --git a/requirements.txt b/requirements.txt
+new file mode 100644
+index 0000000000000000000000000000000000000000..388ba646ba7a111dedf150710176ceff8513a62c
+--- /dev/null
++++ b/requirements.txt
+@@ -0,0 +1,6 @@
++# The workflow's own Python dependencies. The build installs perd-worker itself.
++# The original notebook ran with scikit-learn 1.6.1, pandas 2.2.3 and shap 0.50.0.
++numpy==2.4.1
++pandas==2.2.3
++scikit-learn==1.6.1
++shap==0.50.0
+diff --git a/rop_forge.py b/rop_forge.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..83f7ef3e5e651a25b4a3b3e20a0dee50ab755ade
+--- /dev/null
++++ b/rop_forge.py
+@@ -0,0 +1,341 @@
++"""Rate of penetration prediction with a random forest and SHAP values.
++
++This module holds the method of Blessing Ekeh's notebook on Utah FORGE well
++58-32, apart from PERD. It reads the processed Pason log, cleans it as the
++notebook does, trains a random forest on seven raw drilling parameters,
++scores it against simple benchmarks and explains its predictions with SHAP
++values.
++
++The notebook scores the forest on a random 20 % of the rows. Neighbouring
++depths are nearly alike, so a random split lets the forest look up the
++answer from the rows one foot above and below. The default here holds out a
++continuous depth interval at the bottom of the well instead. The option
++``upstream_protocol`` restores the random split and the scaling of the
++notebook.
++"""
++
++from __future__ import annotations
++
++import io
++import math
++from dataclasses import dataclass, field
++from pathlib import Path
++from typing import Iterator
++
++import numpy as np
++
++ROOT = Path(__file__).resolve().parent
++BUNDLED_LOG = ROOT / "Well_58-32_processed_pason_log.csv"
++
++DEPTH = "Depth(ft)"
++TARGET = "ROP(1 ft)"
++WH_PRESSURE = "WH Pressure (psi)"
++#: The seven inputs of the notebook, in its order.
++FEATURES = [
++    "Depth(ft)",
++    "weight on bit (k-lbs)",
++    "Surface Torque (psi)",
++    "Rotary Speed (rpm)",
++    "Pump Press (psi)",
++    "Temp Out( degF)",
++    "Flow In (gal/min)",
++]
++#: Short names of the inputs, for charts and tables.
++SHORT_NAMES = ["Depth (ft)", "WOB (klbf)", "Torque (psi)", "RPM", "Pump pressure (psi)", "Temp out (degF)", "Flow in (gpm)"]
++REQUIRED = [TARGET, *FEATURES]
++#: Rows with a rate above this value are treated as sensor spikes, as in the notebook.
++MAX_ROP = 1000.0
++
++FOREST = "Random forest"
++MEAN = "Training mean"
++MEDIAN = "Training median"
++LINEAR = "Linear regression"
++PERSISTENCE = "Previous foot"
++SPLITS = ("depth", "random")
++
++
++@dataclass
++class Score:
++    """Errors of one set of predictions, in ft/h."""
++
++    mae: float
++    rmse: float
++    r2: float
++
++
++@dataclass
++class Split:
++    """Training and test rows of a cleaned log, as positions in depth order."""
++
++    train: np.ndarray
++    test: np.ndarray
++    name: str
++
++
++@dataclass
++class Evaluation:
++    """Scores of the forest over several seeds and of the benchmarks on the same test rows."""
++
++    forest: list[Score]
++    benchmarks: dict[str, Score]
++    depth: np.ndarray
++    actual: np.ndarray
++    predicted: np.ndarray
++    linear: np.ndarray
++    seeds: list[int] = field(default_factory=list)
++
++
++def read_log(table: str = "") -> "pd.DataFrame":  # noqa: F821
++    """Read a drilling log from CSV text, or the bundled log of well 58-32 if the text is empty.
++
++    The table needs the columns of the processed Pason log that the model uses,
++    ``ROP(1 ft)`` and the seven inputs in :data:`FEATURES`, with depths in feet.
++    """
++    import pandas as pd
++
++    if table.strip():
++        try:
++            frame = pd.read_csv(io.StringIO(table))
++        except Exception as error:  # pandas raises several kinds of parser errors
++            raise ValueError(f"The table is not readable CSV text ({error}). Upload a comma separated file with a header row.") from None
++    else:
++        frame = pd.read_csv(BUNDLED_LOG)
++    missing = [name for name in REQUIRED if name not in frame.columns]
++    if missing:
++        raise ValueError(f"The table has no column {', '.join(repr(m) for m in missing)}. Name the columns as in the processed Pason log of well 58-32.")
++    for name in REQUIRED:
++        frame[name] = pd.to_numeric(frame[name], errors="coerce")
++    return frame
++
++
++def clean(frame: "pd.DataFrame") -> "pd.DataFrame":  # noqa: F821
++    """Clean a log as the notebook does.
++
++    Rows without penetration (rate of zero) and rows with a rate of 1,000 ft/h
++    or more are dropped, negative wellhead pressures are set to zero and rows
++    with missing values in the used columns are dropped. The rows keep their
++    order, so a random split draws the same rows as in the notebook.
++    """
++    rows = frame[frame[TARGET] > 0].copy()
++    if WH_PRESSURE in rows.columns:
++        rows.loc[rows[WH_PRESSURE] < 0, WH_PRESSURE] = 0
++    rows = rows.dropna(subset=REQUIRED)
++    rows = rows[rows[TARGET] < MAX_ROP]
++    return rows
++
++
++def split_rows(depths: np.ndarray, split: str = "depth", test_fraction: float = 0.2, seed: int = 42) -> Split:
++    """Choose the test rows of a cleaned log from its depths, as positions in the log.
++
++    ``"depth"`` holds out the deepest ``test_fraction`` of the rows, a
++    continuous interval below all training rows, as a model meets it while
++    drilling ahead. ``"random"`` draws the test rows at random, as
++    ``train_test_split`` of scikit-learn does in the notebook.
++    """
++    if split not in SPLITS:
++        raise ValueError(f"split must be 'depth' or 'random', not {split!r}.")
++    if not 0.05 <= test_fraction <= 0.5:
++        raise ValueError(f"test_fraction must lie between 0.05 and 0.5, not {test_fraction}.")
++    count = len(depths)
++    if count < 50:
++        raise ValueError(f"The cleaned log has {count} rows, and the model needs at least 50. Upload a longer log.")
++    positions = np.arange(count)
++    if split == "random":
++        from sklearn.model_selection import train_test_split
++
++        train, test = train_test_split(positions, test_size=test_fraction, random_state=seed)
++        return Split(np.asarray(train), np.asarray(test), split)
++    order = np.argsort(np.asarray(depths, dtype=float), kind="stable")
++    cut = int(round(count * (1 - test_fraction)))
++    return Split(np.sort(order[:cut]), np.sort(order[cut:]), split)
++
++
++def score(actual: np.ndarray, predicted: np.ndarray) -> Score:
++    """MAE, RMSE and :math:`R^2` of predictions."""
++    from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score
++
++    return Score(
++        float(mean_absolute_error(actual, predicted)),
++        float(math.sqrt(mean_squared_error(actual, predicted))),
++        float(r2_score(actual, predicted)),
++    )
++
++
++def fit_forest(inputs: np.ndarray, rates: np.ndarray, n_trees: int = 100, seed: int = 42, n_jobs: int = -1):
++    """A random forest of ``n_trees`` trees with the settings of the notebook."""
++    from sklearn.ensemble import RandomForestRegressor
++
++    return RandomForestRegressor(n_estimators=n_trees, random_state=seed, n_jobs=n_jobs).fit(inputs, rates)
++
++
++def prepare(cleaned: "pd.DataFrame", part: Split, upstream_protocol: bool):  # noqa: F821
++    """Scaled inputs and rates of a cleaned log.
++
++    The notebook fits the min-max scaler on all rows, test rows included. The
++    default fits it on the training rows alone. A forest splits on thresholds,
++    so the scaling changes its predictions only through the placement of the
++    thresholds between neighbouring values.
++    """
++    from sklearn.preprocessing import MinMaxScaler
++
++    inputs = cleaned[FEATURES].to_numpy(dtype=float)
++    rates = cleaned[TARGET].to_numpy(dtype=float)
++    scaler = MinMaxScaler().fit(inputs if upstream_protocol else inputs[part.train])
++    return scaler.transform(inputs), rates, scaler
++
++
++def evaluate(
++    cleaned: "pd.DataFrame",  # noqa: F821
++    split: str = "depth",
++    test_fraction: float = 0.2,
++    n_trees: int = 100,
++    seeds: int = 3,
++    seed: int = 42,
++    upstream_protocol: bool = False,
++) -> Iterator[tuple]:
++    """Train and score the forest over several seeds, then the benchmarks.
++
++    The generator yields ``("seed", index, seed, Score)`` after each forest
++    and ends with an :class:`Evaluation`. The first forest uses ``seed``, and
++    the split uses ``seed`` too when it is random. The benchmarks are the
++    mean and the median rate of the training rows, a linear regression on the
++    same seven inputs and the rate of the previous foot. The last one uses the
++    measured rate one row above, which a real-time model would know, so it
++    marks the accuracy that the recent rate alone provides.
++    """
++    from sklearn.linear_model import LinearRegression
++
++    part = split_rows(cleaned[DEPTH].to_numpy(dtype=float), split, test_fraction, seed)
++    inputs, rates, _ = prepare(cleaned, part, upstream_protocol)
++    train_x, train_y = inputs[part.train], rates[part.train]
++    test_x, test_y = inputs[part.test], rates[part.test]
++    used = [seed + k for k in range(seeds)]
++    scores, first = [], None
++    for index, s in enumerate(used):
++        predicted = fit_forest(train_x, train_y, n_trees, s).predict(test_x)
++        first = predicted if first is None else first
++        scores.append(score(test_y, predicted))
++        yield "seed", index, s, scores[-1]
++
++    linear = LinearRegression().fit(train_x, train_y).predict(test_x)
++    order = np.argsort(cleaned[DEPTH].to_numpy(), kind="stable")
++    previous = np.empty_like(rates)
++    previous[order[1:]] = rates[order[:-1]]
++    previous[order[0]] = rates[order[0]]
++    benchmarks = {
++        MEAN: score(test_y, np.full(len(test_y), train_y.mean())),
++        MEDIAN: score(test_y, np.full(len(test_y), np.median(train_y))),
++        LINEAR: score(test_y, linear),
++        PERSISTENCE: score(test_y, previous[part.test]),
++    }
++    depth = cleaned[DEPTH].to_numpy(dtype=float)[part.test]
++    sort = np.argsort(depth, kind="stable")
++    yield Evaluation(scores, benchmarks, depth[sort], test_y[sort], first[sort], linear[sort], used)
++
++
++def explainer(model):
++    """A SHAP tree explainer of a fitted forest."""
++    import shap
++
++    return shap.TreeExplainer(model)
++
++
++def shap_values(model, inputs: np.ndarray) -> tuple[np.ndarray, float]:
++    """SHAP values of the rows of ``inputs`` and the base value of the forest.
++
++    The SHAP values of a row add up to the prediction minus the base value,
++    the mean prediction over the training rows.
++
++    .. math:: \\hat{y}(x) = \\phi_0 + \\sum_{j=1}^{7} \\phi_j(x)
++
++    where:
++
++    - :math:`\\hat{y}(x)` is the predicted rate of row :math:`x`
++    - :math:`\\phi_0` is the base value
++    - :math:`\\phi_j(x)` is the contribution of input :math:`j`
++    """
++    tree = explainer(model)
++    values = np.asarray(tree.shap_values(inputs, check_additivity=False), dtype=float)
++    base = float(np.ravel(tree.expected_value)[0])
++    return values, base
++
++
++def global_importance(model, inputs: np.ndarray, rows: int = 200, seed: int = 42) -> list[tuple[str, float]]:
++    """Mean absolute SHAP value of the inputs over a sample of ``rows`` rows, largest first."""
++    pick = np.random.default_rng(seed).choice(len(inputs), size=min(rows, len(inputs)), replace=False)
++    values, _ = shap_values(model, inputs[np.sort(pick)])
++    mean = np.abs(values).mean(axis=0)
++    return sorted(zip(SHORT_NAMES, (float(v) for v in mean)), key=lambda item: -item[1])
++
++
++def explain_depth(
++    cleaned: "pd.DataFrame",  # noqa: F821
++    depth_ft: float,
++    split: str = "depth",
++    test_fraction: float = 0.2,
++    n_trees: int = 100,
++    seed: int = 42,
++    upstream_protocol: bool = False,
++) -> dict:
++    """SHAP contributions to the prediction at the logged depth nearest to ``depth_ft``.
++
++    The forest trains on the training rows of the chosen split, and the
++    answer says whether the explained row belongs to the test rows.
++    """
++    part = split_rows(cleaned[DEPTH].to_numpy(dtype=float), split, test_fraction, seed)
++    inputs, rates, _ = prepare(cleaned, part, upstream_protocol)
++    model = fit_forest(inputs[part.train], rates[part.train], n_trees, seed)
++    depths = cleaned[DEPTH].to_numpy(dtype=float)
++    row = int(np.argmin(np.abs(depths - depth_ft)))
++    values, base = shap_values(model, inputs[row : row + 1])
++    raw = cleaned[FEATURES].to_numpy(dtype=float)[row]
++    return {
++        "depth_ft": float(depths[row]),
++        "in_test_rows": bool(np.isin(row, part.test)),
++        "actual_ft_per_h": float(rates[row]),
++        "predicted_ft_per_h": float(model.predict(inputs[row : row + 1])[0]),
++        "base_value_ft_per_h": base,
++        "contributions": [
++            {"input": name, "value": float(v), "shap_ft_per_h": float(s)}
++            for name, v, s in sorted(zip(SHORT_NAMES, raw, values[0]), key=lambda item: -abs(item[2]))
++        ],
++    }
++
++
++def synthetic_log(rows: int = 600, seed: int = 0) -> "pd.DataFrame":  # noqa: F821
++    """A small synthetic drilling log with the columns of the processed Pason log, for tests.
++
++    The rate falls with depth and rises with rotary speed and flow, with noise.
++    """
++    import pandas as pd
++
++    rng = np.random.default_rng(seed)
++    depth = np.linspace(100, 7000, rows)
++    rpm = rng.uniform(40, 160, rows)
++    flow = rng.uniform(500, 1100, rows)
++    wob = 2 + depth / 1000 + rng.normal(0, 0.5, rows)
++    rop = 300 * np.exp(-depth / 1500) + 0.1 * rpm + 0.02 * flow + rng.normal(0, 2, rows)
++    return pd.DataFrame(
++        {
++            DEPTH: depth,
++            TARGET: np.clip(rop, 0.5, None),
++            FEATURES[1]: wob,
++            FEATURES[2]: 200 + 0.05 * depth + rng.normal(0, 20, rows),
++            FEATURES[3]: rpm,
++            FEATURES[4]: 400 + 0.25 * depth + rng.normal(0, 30, rows),
++            FEATURES[5]: 90 + depth / 150 + rng.normal(0, 1, rows),
++            FEATURES[6]: flow,
++            WH_PRESSURE: rng.normal(0, 5, rows),
++        }
++    )
++
++
++def stream_rows(cleaned: "pd.DataFrame", below_ft: float, step: int = 1, with_rate: bool = False) -> list[tuple]:  # noqa: F821
++    """Rows of a cleaned log at and below ``below_ft``, as tuples for the streaming operations.
++
++    The tuples hold the seven inputs in the order of :data:`FEATURES`, and the
++    measured rate last if ``with_rate`` is set. ``step`` keeps one row in that many.
++    """
++    rows = cleaned[cleaned[DEPTH] >= below_ft].sort_values(DEPTH, kind="stable")
++    columns = FEATURES + ([TARGET] if with_rate else [])
++    return [tuple(float(v) for v in row) for row in rows[columns].to_numpy()[:: max(1, int(step))]]
+diff --git a/tests/conftest.py b/tests/conftest.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..8982b6e723c8f9c8eb6cfa4a95bdec6838e8abcf
+--- /dev/null
++++ b/tests/conftest.py
+@@ -0,0 +1,5 @@
++import sys
++from pathlib import Path
++
++# The workflow and the page import as top-level modules, as on PERD.
++sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+diff --git a/tests/test_perd_checks.py b/tests/test_perd_checks.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..7d76b5e4b00b1a2a0d9e74994c8056f10ee14892
+--- /dev/null
++++ b/tests/test_perd_checks.py
+@@ -0,0 +1,44 @@
++"""PERD's pre-publish checks, run locally. Copy this file unchanged."""
++
++import tomllib
++from pathlib import Path
++
++from perd_worker.compiler import compile_contract
++
++import workflow
++
++ROOT = Path(__file__).resolve().parents[1]
++
++
++def test_the_operations_compile_as_on_perd():
++    assert workflow.workflow.ops
++    assert compile_contract("rework", workflow.workflow) is not None
++
++
++def test_perd_toml_passes_the_build_schema():
++    data = tomllib.loads((ROOT / "perd.toml").read_text())
++    assert set(data) <= {"compute", "workflow"}
++    assert set(data["compute"]) <= {"class", "disk"}
++    assert data["compute"]["class"] in {"small", "medium", "large", "gpu_t4"}
++    meta = data["workflow"]
++    assert set(meta) <= {"summary", "tags", "category", "license", "homepage"}
++    assert 0 < len(meta["summary"]) <= 500
++    assert len(meta["tags"]) <= 12 and all(len(tag) <= 32 for tag in meta["tags"])
++    assert all(len(meta.get(key, "")) <= 200 for key in ("category", "license", "homepage"))
++
++
++def test_the_requirements_leave_perd_worker_to_the_build():
++    lines = (ROOT / "requirements.txt").read_text().splitlines()
++    assert not any(line.strip().lower().startswith(("perd-worker", "perd_worker")) for line in lines)
++
++
++def test_the_icon_is_within_the_limit():
++    icon = ROOT / "favicon.ico"
++    assert not icon.exists() or icon.stat().st_size <= 256 * 1024
++
++
++def test_the_page_renders_and_runs_an_operation():
++    from perdlit._script import check_page
++
++    summary = check_page("page", "workflow")
++    assert summary["buttons"]
+diff --git a/tests/test_rop_forge.py b/tests/test_rop_forge.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..0489d95eb633b2ffd2fbdb4c3da2135da093d81f
+--- /dev/null
++++ b/tests/test_rop_forge.py
+@@ -0,0 +1,100 @@
++"""Tests of the method, apart from PERD."""
++
++import numpy as np
++import pytest
++
++import rop_forge as rf
++
++
++def synthetic_table(rows: int = 400, seed: int = 0) -> str:
++    return rf.synthetic_log(rows, seed).to_csv(index=False)
++
++
++def test_the_bundled_log_cleans_as_in_the_notebook():
++    raw = rf.read_log("")
++    assert len(raw) == 7311
++    assert len(rf.clean(raw)) == 7305
++
++
++def test_the_original_result_is_reproduced():
++    """The notebook reports MAE 8.93 ft/h, RMSE 28.45 ft/h and R2 0.8524 on its random split."""
++    cleaned = rf.clean(rf.read_log(""))
++    *_, result = rf.evaluate(cleaned, "random", 0.2, 100, 1, 42, upstream_protocol=True)
++    first = result.forest[0]
++    assert first.mae == pytest.approx(8.93, abs=0.005)
++    assert first.rmse == pytest.approx(28.45, abs=0.005)
++    assert first.r2 == pytest.approx(0.8524, abs=0.00005)
++
++
++def test_the_depth_split_holds_out_the_deepest_rows():
++    depths = np.array([5.0, 1.0, 3.0, 2.0, 4.0] * 20) + np.repeat(np.arange(20) * 10.0, 5)
++    part = rf.split_rows(depths, "depth", 0.2)
++    assert len(part.test) == 20 and len(part.train) == 80
++    assert depths[part.test].min() > depths[part.train].max()
++
++
++def test_the_random_split_matches_scikit_learn():
++    from sklearn.model_selection import train_test_split
++
++    part = rf.split_rows(np.arange(100.0), "random", 0.25, 7)
++    train, test = train_test_split(np.arange(100), test_size=0.25, random_state=7)
++    assert list(part.test) == list(test) and list(part.train) == list(train)
++
++
++def test_cleaning_drops_stops_and_spikes_and_zeroes_negative_wellhead_pressure():
++    frame = rf.synthetic_log(10)
++    frame.loc[0, rf.TARGET] = 0.0
++    frame.loc[1, rf.TARGET] = 2500.0
++    frame.loc[2, rf.FEATURES[3]] = np.nan
++    frame.loc[3, rf.WH_PRESSURE] = -1230.69
++    cleaned = rf.clean(frame)
++    assert len(cleaned) == 7
++    assert cleaned[rf.WH_PRESSURE].min() >= 0
++
++
++def test_evaluate_scores_the_forest_and_the_benchmarks():
++    cleaned = rf.clean(rf.read_log(synthetic_table()))
++    items = list(rf.evaluate(cleaned, "depth", 0.2, 20, 3, 1))
++    assert [item[0] for item in items[:3]] == ["seed"] * 3
++    result = items[-1]
++    assert result.seeds == [1, 2, 3] and len(result.forest) == 3
++    assert set(result.benchmarks) == {rf.MEAN, rf.MEDIAN, rf.LINEAR, rf.PERSISTENCE}
++    assert len(result.depth) == 80 and np.all(np.diff(result.depth) >= 0)
++    # The synthetic rate falls smoothly with depth, so the forest beats the training mean.
++    assert result.forest[0].mae < result.benchmarks[rf.MEAN].mae
++
++
++def test_shap_values_add_up_to_the_prediction():
++    cleaned = rf.clean(rf.read_log(synthetic_table()))
++    inputs = cleaned[rf.FEATURES].to_numpy(float)
++    model = rf.fit_forest(inputs, cleaned[rf.TARGET].to_numpy(float), 10, 0)
++    values, base = rf.shap_values(model, inputs[:5])
++    assert values.shape == (5, 7)
++    assert np.allclose(base + values.sum(axis=1), model.predict(inputs[:5]), atol=1e-6)
++
++
++def test_explain_depth_picks_the_nearest_row():
++    cleaned = rf.clean(rf.read_log(synthetic_table()))
++    answer = rf.explain_depth(cleaned, 6999.0, n_trees=10)
++    assert answer["depth_ft"] == pytest.approx(cleaned[rf.DEPTH].max())
++    assert answer["in_test_rows"]
++    total = answer["base_value_ft_per_h"] + sum(item["shap_ft_per_h"] for item in answer["contributions"])
++    assert total == pytest.approx(answer["predicted_ft_per_h"], abs=1e-6)
++
++
++@pytest.mark.parametrize(
++    "table, message",
++    [("a,b\n1,2\n", "no column"), ("\x00\x01", "no column|not readable")],
++)
++def test_bad_tables_are_refused(table, message):
++    with pytest.raises(ValueError, match=message):
++        rf.read_log(table)
++
++
++def test_bad_splits_are_refused():
++    with pytest.raises(ValueError, match="split"):
++        rf.split_rows(np.arange(100.0), "kfold")
++    with pytest.raises(ValueError, match="test_fraction"):
++        rf.split_rows(np.arange(100.0), "depth", 0.9)
++    with pytest.raises(ValueError, match="at least 50"):
++        rf.split_rows(np.arange(10.0), "depth")
+diff --git a/tests/test_workflow.py b/tests/test_workflow.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..050fa926bb66260a3ee1fd689bb224e601782c58
+--- /dev/null
++++ b/tests/test_workflow.py
+@@ -0,0 +1,96 @@
++"""Tests of the operations, called as the worker calls them."""
++
++import asyncio
++import json
++
++import pytest
++from test_rop_forge import synthetic_table
++
++import rop_forge as rf
++import workflow
++
++
++def collect(stream):
++    async def run():
++        return [item async for item in stream]
++
++    return asyncio.run(run())
++
++
++async def feed(rows):
++    for row in rows:
++        yield row
++
++
++def test_the_four_operations_are_registered():
++    assert sorted(workflow.workflow.ops) == ["evaluate", "explain", "predict_live", "score_log"]
++    modes = {name: op.mode for name, op in workflow.workflow.ops.items()}
++    assert modes == {"evaluate": "output_stream", "explain": "unary", "score_log": "input_stream", "predict_live": "bi_di"}
++
++
++def test_evaluate_streams_typed_rows_of_all_kinds():
++    rows = collect(workflow.evaluate(table=synthetic_table(), n_trees=10, seeds=3, shap_rows=20))
++    types = workflow.workflow.ops["evaluate"].output_item_types
++    assert all(tuple(type(v) for v in row) == types for row in rows)
++    kinds = [row[0] for row in rows]
++    assert kinds.count("seed") == 3 and kinds.count("range") == 1 and kinds.count("shap") == 7
++    assert kinds.count("depth") == 80
++    scores = {row[1]: row for row in rows if row[0] == "score"}
++    assert set(scores) == {rf.FOREST, rf.MEAN, rf.MEDIAN, rf.LINEAR, rf.PERSISTENCE}
++    low, high = next(row for row in rows if row[0] == "range")[2:4]
++    assert low <= scores[rf.FOREST][2] <= high
++    assert rows[-1][:2] == ("progress", "Done")
++
++
++def test_evaluate_repeats_the_notebook_on_the_bundled_log():
++    rows = collect(workflow.evaluate(split="random", seeds=1, shap_rows=0, upstream_protocol=True))
++    forest = next(row for row in rows if row[0] == "score" and row[1] == rf.FOREST)
++    assert forest[2] == pytest.approx(8.93, abs=0.005)
++    assert forest[4] == pytest.approx(0.8524, abs=0.00005)
++
++
++def test_explain_answers_json_that_adds_up():
++    answer = json.loads(asyncio.run(workflow.explain(depth_ft=500.0, table=synthetic_table(), n_trees=10)))
++    total = answer["base_value_ft_per_h"] + sum(item["shap_ft_per_h"] for item in answer["contributions"])
++    assert total == pytest.approx(answer["predicted_ft_per_h"], abs=1e-6)
++    assert len(answer["contributions"]) == 7 and not answer["in_test_rows"]
++
++
++def test_score_log_scores_streamed_rows():
++    table = synthetic_table()
++    cleaned = rf.clean(rf.read_log(table))
++    rows = rf.stream_rows(cleaned, 5000.0, 1, with_rate=True) + [(1.0,) * 7 + (0.0,)]
++    answer = json.loads(asyncio.run(workflow.score_log(feed(rows), table=table, n_trees=10, train_above_ft=5000.0)))
++    assert answer["rows"] == len(rows) - 1
++    assert set(answer) == {"rows", rf.FOREST, rf.MEAN}
++    assert answer[rf.FOREST]["mae"] < answer[rf.MEAN]["mae"]
++
++
++def test_predict_live_answers_each_row():
++    table = synthetic_table()
++    cleaned = rf.clean(rf.read_log(table))
++    rows = rf.stream_rows(cleaned, 6000.0, 5)
++    answers = collect(workflow.predict_live(feed(rows), table=table, n_trees=10, train_above_ft=6000.0))
++    types = workflow.workflow.ops["predict_live"].output_item_types
++    assert len(answers) == len(rows)
++    assert all(tuple(type(v) for v in a) == types for a in answers)
++    assert [a[0] for a in answers] == [r[0] for r in rows]
++    assert all(a[2] in rf.SHORT_NAMES for a in answers)
++
++
++@pytest.mark.parametrize(
++    "call, message",
++    [
++        (lambda: collect(workflow.evaluate(split="kfold")), "split"),
++        (lambda: collect(workflow.evaluate(test_fraction=0.9)), "test_fraction"),
++        (lambda: collect(workflow.evaluate(n_trees=0)), "n_trees"),
++        (lambda: collect(workflow.evaluate(seeds=float("nan"))), "seeds"),
++        (lambda: collect(workflow.evaluate(table="a,b\n1,2")), "no column"),
++        (lambda: asyncio.run(workflow.explain(depth_ft=-5.0)), "depth_ft"),
++        (lambda: asyncio.run(workflow.score_log(feed([]))), "usable rows"),
++        (lambda: collect(workflow.predict_live(feed([]), train_above_ft=50.0)), "at least 50"),
++    ],
++)
++def test_bad_arguments_are_refused(call, message):
++    with pytest.raises(ValueError, match=message):
++        call()
+diff --git a/workflow.py b/workflow.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..40ccfd502031f6a566131143d07aa607ea255577
+--- /dev/null
++++ b/workflow.py
+@@ -0,0 +1,281 @@
++"""ROP Prediction FORGE as a PERD workflow.
++
++Four operations serve the random forest and SHAP method of Blessing Ekeh's
++notebook on Utah FORGE well 58-32. ``evaluate`` trains and scores the forest
++against simple benchmarks and ranks the inputs by their SHAP values.
++``explain`` breaks one prediction down into the contributions of the inputs.
++``score_log`` scores a forest trained on one log against another log sent as
++a stream of rows. ``predict_live`` answers a stream of sensor rows with
++predicted rates and their main driver. The method itself lives in
++``rop_forge.py``.
++"""
++
++from __future__ import annotations
++
++import asyncio
++import json
++import math
++import threading
++from typing import Any, AsyncIterator, Iterator
++
++from perd_worker import WorkflowStreamInput, WorkflowStreamOutput, workflow
++
++import rop_forge as rf
++
++
++def _check(name: str, value: float, low: float, high: float) -> None:
++    if not (isinstance(value, (int, float)) and math.isfinite(value) and low <= value <= high):
++        raise ValueError(f"{name} must lie between {low} and {high}, not {value}.")
++
++
++def _check_split(split: str, test_fraction: float) -> None:
++    if split not in rf.SPLITS:
++        raise ValueError(f"split must be 'depth' or 'random', not {split!r}.")
++    _check("test_fraction", test_fraction, 0.05, 0.5)
++
++
++async def _from_thread(items: Iterator[Any]) -> AsyncIterator[Any]:
++    """Run a blocking iterator in a thread, so the worker stays responsive.
++
++    The thread stops at its next item after the caller cancels the job.
++    """
++    loop = asyncio.get_running_loop()
++    queue: asyncio.Queue[Any] = asyncio.Queue()
++    cancelled = threading.Event()
++    finished = object()
++
++    def work() -> None:
++        try:
++            for item in items:
++                if cancelled.is_set():
++                    return
++                loop.call_soon_threadsafe(queue.put_nowait, item)
++        finally:
++            if not cancelled.is_set():
++                loop.call_soon_threadsafe(queue.put_nowait, finished)
++
++    task = asyncio.ensure_future(asyncio.to_thread(work))
++    try:
++        while (item := await queue.get()) is not finished:
++            yield item
++        await task  # raises the error of the thread, if any
++    finally:
++        cancelled.set()
++
++
++def _evaluate(
++    table: str,
++    split: str,
++    test_fraction: float,
++    n_trees: int,
++    seeds: int,
++    seed: int,
++    shap_rows: int,
++    upstream_protocol: bool,
++) -> Iterator[tuple]:
++    total = seeds + 2 + (1 if shap_rows else 0)
++    yield "progress", "Reading and cleaning the log", 0.0, float(total), 0.0, 0.0
++    cleaned = rf.clean(rf.read_log(table))
++    yield "progress", f"{len(cleaned)} rows after cleaning", 1.0, float(total), 0.0, 0.0
++    result = None
++    for item in rf.evaluate(cleaned, split, test_fraction, n_trees, seeds, seed, upstream_protocol):
++        if isinstance(item, rf.Evaluation):
++            result = item
++            continue
++        _, index, used, s = item
++        yield "seed", f"Seed {used}", s.mae, s.rmse, s.r2, float(used)
++        yield "progress", f"Forest {index + 1} of {seeds} trained", float(index + 2), float(total), 0.0, 0.0
++    assert result is not None
++    maes = [s.mae for s in result.forest]
++    r2s = [s.r2 for s in result.forest]
++    mean = rf.Score(sum(maes) / seeds, sum(s.rmse for s in result.forest) / seeds, sum(r2s) / seeds)
++    yield "score", rf.FOREST, mean.mae, mean.rmse, mean.r2, 1.0
++    yield "range", rf.FOREST, min(maes), max(maes), min(r2s), max(r2s)
++    for rank, (name, s) in enumerate(result.benchmarks.items(), 2):
++        yield "score", name, s.mae, s.rmse, s.r2, float(rank)
++    for d, a, p, lin in zip(result.depth, result.actual, result.predicted, result.linear):
++        yield "depth", "test", float(d), float(a), float(p), float(lin)
++    if shap_rows:
++        yield "progress", "Computing SHAP values", float(total - 1), float(total), 0.0, 0.0
++        part = rf.split_rows(cleaned[rf.DEPTH].to_numpy(dtype=float), split, test_fraction, seed)
++        inputs, rates, _ = rf.prepare(cleaned, part, upstream_protocol)
++        model = rf.fit_forest(inputs[part.train], rates[part.train], n_trees, seed)
++        ranked = rf.global_importance(model, inputs[part.test], shap_rows, seed)
++        for rank, (name, value) in enumerate(ranked, 1):
++            yield "shap", name, value, float(rank), 0.0, 0.0
++    yield "progress", "Done", float(total), float(total), 0.0, 0.0
++
++
++@workflow.output_stream
++async def evaluate(
++    table: str = "",
++    split: str = "depth",
++    test_fraction: float = 0.2,
++    n_trees: int = 100,
++    seeds: int = 3,
++    seed: int = 42,
++    shap_rows: int = 200,
++    upstream_protocol: bool = False,
++) -> WorkflowStreamOutput[str, str, float, float, float, float]:
++    """Train the random forest, score it against benchmarks on held-out rows and rank the inputs by SHAP value.
++
++    ``table`` is the CSV text of a processed Pason log with the columns
++    ``ROP(1 ft)``, ``Depth(ft)``, ``weight on bit (k-lbs)``, ``Surface Torque
++    (psi)``, ``Rotary Speed (rpm)``, ``Pump Press (psi)``, ``Temp Out( degF)``
++    and ``Flow In (gal/min)``. Empty, it stands for the bundled log of Utah
++    FORGE well 58-32. ``split`` is ``"depth"`` to hold out the deepest
++    ``test_fraction`` of the rows, or ``"random"`` to draw them at random as
++    the notebook does. ``upstream_protocol`` also fits the scaler on all rows
++    and so repeats the notebook exactly. The forest trains ``seeds`` times,
++    from ``seed`` upward. ``shap_rows`` test rows give the SHAP ranking, and 0
++    skips it.
++
++    The answers are rows of six fields, and field 0 names their kind.
++
++    - ``("progress", text, step, total, 0, 0)``
++    - ``("seed", "Seed n", MAE, RMSE, R2, seed)``
++    - ``("score", model, MAE, RMSE, R2, rank)``, with the forest averaged over the seeds
++    - ``("range", model, lowest MAE, highest MAE, lowest R2, highest R2)``
++    - ``("depth", "test", depth ft, actual ft/h, forest ft/h, linear ft/h)``
++    - ``("shap", input, mean absolute SHAP ft/h, rank, 0, 0)``
++    """
++    _check_split(split, test_fraction)
++    _check("n_trees", n_trees, 1, 1000)
++    _check("seeds", seeds, 1, 10)
++    _check("seed", seed, 0, 2**31 - 1)
++    _check("shap_rows", shap_rows, 0, 2000)
++    rows = _evaluate(table, split, test_fraction, int(n_trees), int(seeds), int(seed), int(shap_rows), upstream_protocol)
++    async for row in _from_thread(rows):
++        yield row
++
++
++@workflow.unary
++async def explain(
++    depth_ft: float = 7000.0,
++    table: str = "",
++    split: str = "depth",
++    test_fraction: float = 0.2,
++    n_trees: int = 100,
++    seed: int = 42,
++    upstream_protocol: bool = False,
++) -> str:
++    """Explain the predicted rate at one depth with the SHAP contributions of the seven inputs.
++
++    The forest trains on the training rows of ``split``, as in ``evaluate``,
++    and explains the logged row nearest to ``depth_ft``. The answer is JSON
++    text with the depth, the actual and predicted rates in ft/h, the base
++    value, a flag for a test row and the contributions sorted by size. The
++    base value and the contributions add up to the prediction.
++    """
++    _check("depth_ft", depth_ft, 0, 50000)
++    _check_split(split, test_fraction)
++    _check("n_trees", n_trees, 1, 1000)
++    _check("seed", seed, 0, 2**31 - 1)
++
++    def work() -> str:
++        cleaned = rf.clean(rf.read_log(table))
++        answer = rf.explain_depth(cleaned, depth_ft, split, test_fraction, int(n_trees), int(seed), upstream_protocol)
++        return json.dumps(answer)
++
++    return await asyncio.to_thread(work)
++
++
++def _training_rows(table: str, train_above_ft: float):
++    """The cleaned rows of a log above ``train_above_ft``, or all of them if it is 0."""
++    cleaned = rf.clean(rf.read_log(table))
++    if train_above_ft > 0:
++        cleaned = cleaned[cleaned[rf.DEPTH] < train_above_ft]
++    if len(cleaned) < 50:
++        raise ValueError(f"{len(cleaned)} cleaned rows lie above {train_above_ft} ft, and the forest needs at least 50. Raise train_above_ft or set it to 0.")
++    return cleaned
++
++
++def _forest_on(cleaned, n_trees: int, seed: int):
++    """A forest on cleaned rows, on raw inputs, for prediction on other rows."""
++    return rf.fit_forest(cleaned[rf.FEATURES].to_numpy(dtype=float), cleaned[rf.TARGET].to_numpy(dtype=float), n_trees, seed)
++
++
++@workflow.input_stream
++async def score_log(
++    rows: WorkflowStreamInput[float, float, float, float, float, float, float, float],
++    table: str = "",
++    n_trees: int = 100,
++    seed: int = 42,
++    train_above_ft: float = 0.0,
++) -> str:
++    """Score a forest trained on one log against the rows of another log.
++
++    The stream carries one row per foot, as ``(depth ft, WOB klbf, surface
++    torque psi, rotary speed rpm, pump pressure psi, temperature out degF,
++    flow in gpm, measured rate ft/h)``. The forest trains on all cleaned rows
++    of ``table`` above ``train_above_ft``, or of the bundled log of well 58-32
++    if ``table`` is empty, and 0 stands for all depths. Rows with
++    a rate of zero, of 1,000 ft/h or more, or with missing values are skipped,
++    as in the cleaning of the notebook. The answer is JSON text with the
++    number of rows used and the MAE, RMSE and R2 of the forest and of the
++    training mean.
++    """
++    _check("n_trees", n_trees, 1, 1000)
++    _check("seed", seed, 0, 2**31 - 1)
++    _check("train_above_ft", train_above_ft, 0, 50000)
++    received = []
++    async for row in rows:
++        values = [float(v) for v in row]
++        if all(math.isfinite(v) for v in values) and 0 < values[7] < rf.MAX_ROP:
++            received.append(values)
++    if len(received) < 2:
++        raise ValueError(f"The stream brought {len(received)} usable rows, and scoring needs at least 2. Send rows with a measured rate above zero.")
++
++    def work() -> str:
++        import numpy as np
++
++        cleaned = _training_rows(table, train_above_ft)
++        model = _forest_on(cleaned, int(n_trees), int(seed))
++        data = np.asarray(received)
++        predicted = model.predict(data[:, :7])
++        training_mean = float(cleaned[rf.TARGET].mean())
++        forest = rf.score(data[:, 7], predicted)
++        mean = rf.score(data[:, 7], np.full(len(data), training_mean))
++        return json.dumps({"rows": len(data), rf.FOREST: forest.__dict__, rf.MEAN: mean.__dict__})
++
++    return await asyncio.to_thread(work)
++
++
++@workflow.bi_di
++async def predict_live(
++    rows: WorkflowStreamInput[float, float, float, float, float, float, float],
++    table: str = "",
++    n_trees: int = 100,
++    seed: int = 42,
++    train_above_ft: float = 0.0,
++) -> WorkflowStreamOutput[float, float, str, float]:
++    """Predict the rate of penetration for a stream of sensor rows, with the main driver of each prediction.
++
++    The stream carries ``(depth ft, WOB klbf, surface torque psi, rotary speed
++    rpm, pump pressure psi, temperature out degF, flow in gpm)``. The forest
++    trains once on the cleaned rows of ``table`` above ``train_above_ft``, or
++    of the bundled log of well 58-32 if ``table`` is empty, and 0 stands for
++    all depths. A depth limit above the streamed rows replays drilling ahead
++    into unseen rock. The answers are ``(depth ft, predicted rate
++    ft/h, input with the largest SHAP contribution, that contribution ft/h)``.
++    A forest predicts no rate outside the range of its training rates.
++    """
++    _check("n_trees", n_trees, 1, 1000)
++    _check("seed", seed, 0, 2**31 - 1)
++    _check("train_above_ft", train_above_ft, 0, 50000)
++    import numpy as np
++
++    cleaned = await asyncio.to_thread(_training_rows, table, train_above_ft)
++    model = await asyncio.to_thread(_forest_on, cleaned, int(n_trees), int(seed))
++    tree = await asyncio.to_thread(rf.explainer, model)
++    async for row in rows:
++        values = np.asarray([[float(v) for v in row]])
++        if not np.isfinite(values).all():
++            raise ValueError(f"The row {list(row)} holds a value that is not a finite number. Send seven numbers per row.")
++
++        def one() -> tuple[float, float, str, float]:
++            contributions = np.asarray(tree.shap_values(values, check_additivity=False), dtype=float)[0]
++            top = int(np.argmax(np.abs(contributions)))
++            return float(values[0, 0]), float(model.predict(values)[0]), rf.SHORT_NAMES[top], float(contributions[top])
++
++        yield await asyncio.to_thread(one)
