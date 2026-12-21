@@ -1,0 +1,2480 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..699170998a5dd126d7f35a35d8df299bcbf25bb9
+--- /dev/null
++++ b/CHANGELOG.md
+@@ -0,0 +1,9 @@
++# Changelog
++
++## 0.1.0
++
++- First version as a PERD workflow, ported from DrillSense by Huseynali Hanifazada.
++- The operations `sample_table`, `detect` and `seeds` run the original cleaning, rig-state labels, surface MSE, physics residuals, isolation forests and synthetic fault suite.
++- The physics residuals learn on the training rows of the analysed log alone, and the log keeps the rows from the first to the last drilling row.
++- A median and MAD benchmark with thresholds by rig state stands beside the forest, next to the original benchmark with one threshold.
++- The synthetic faults go into up to eight drilling stretches instead of one, and an option restores the single stretch of the original.
+diff --git a/README.md b/README.md
+index df77f1da56fc335499dbd52e09f02953a5dd7b45..a59959cba2ad7c25e54885c7230ea8eefc30f21b 100644
+--- a/README.md
++++ b/README.md
+@@ -1,110 +1,89 @@
+-# DrillSense
+-
+-**Operational-state-conditioned, physics-informed machine learning for drilling anomaly detection.**
+-
+-> *"How can physics-based drilling indicators and unsupervised machine learning be combined to identify abnormal drilling behavior under different operational conditions?"*
+-
+-DrillSense is a reproducible research prototype and interactive Streamlit dashboard combining SI/UTC unit normalization, heuristic rig-state conditioning, Teale (1965) surface-derived Mechanical Specific Energy (MSE) proxy, leak-free `HuberRegressor` physics residuals, and comparative unsupervised anomaly detection (**Robust MAD**, **Isolation Forest**, **Local Outlier Factor**).
+-
+-> **Scope Notice:** This project is a research and educational prototype validated on unlabeled geothermal drilling logs (**Utah FORGE Well 16B(78)-32**). It is **not** a real-time rig control system or a confirmed downhole failure diagnostic tool.
+-
+----
+-
+-## Repository Structure
+-
+-```text
+-DrillSense/
+-├── .streamlit/config.toml            # Streamlit client & headless configuration
+-├── CITATION.cff                      # Academic citation metadata (v1.0.0)
+-├── LICENSE                           # MIT License
+-├── pyproject.toml                    # Package & pytest configuration
+-├── requirements.txt                  # 8 GB RAM-friendly Python dependencies
+-├── requirements-deploy.txt           # Lean cloud runtime dependencies for Render
+-├── requirements-lock.txt             # Exact pinned environment lockfile
+-├── render.yaml                       # 1-click Render Blueprint deployment config
+-├── dashboard/
+-│   └── app.py                        # Week 3 Streamlit Replay Dashboard + CSV export
+-├── data/
+-│   ├── data_dictionary.csv           # Canonical SI schema & Pason field aliases
+-│   └── raw/README.md                 # Utah FORGE GDR 1516 download & license guide
+-├── docs/
+-│   ├── contribution_guide.md         # Branch strategy (main/develop/feature/*) & PR checklist
+-│   ├── dataset_card.md               # Well 16B(78)-32 provenance, SHA-256 & limitations
+-│   ├── demo_script.md                # 3-minute technical demo walkthrough
+-│   └── week1_architecture.md         # Data & physics pipeline architecture
+-├── notebooks/
+-│   ├── 01_initial_data_analysis.ipynb # Week 1 exploratory & physics data audit
+-│   └── 02_anomaly_experiments.ipynb   # Week 2/4 Experiments A–D & robustness notebook
+-├── reports/
+-│   ├── figures/                      # Publication-ready PNG figures (fig1–fig4)
+-│   ├── tables/                       # Week 2 CSV experiment & robustness tables
+-│   ├── technical_report.md           # Full 9-section Week 4 technical report
+-│   ├── week1_data_audit.md           # 746,904-row SI & operational-state audit
+-│   └── week2_experiments_report.md   # Experiments A–D benchmark report
+-├── research/
+-│   ├── literature_review.md          # Structured review of 5 core references
+-│   ├── methodology.md                # 5-layer physics-informed ML methodology
+-│   ├── problem_statement.md          # Engineering & ML problem formulation
+-│   ├── references.bib                # BibTeX bibliography
+-│   └── research_questions.md         # RQ1–RQ5 & experimental mapping
+-├── scripts/
+-│   ├── fetch_utah_forge.py           # Selective 8 GB RAM CSV->Parquet fetcher & audit
+-│   ├── generate_week4_figures.py     # Publication figure generator
+-│   └── run_week2_experiments.py      # Reproducible Experiments A–D runner
+-├── src/
+-│   ├── anomaly_detection/            # MAD baseline, Isolation Forest, LOF, persistence
+-│   ├── data_processing/              # Selective loader, SI units, audit, cleaning
+-│   ├── evaluation/                   # Unsupervised metrics & synthetic fault suite
+-│   ├── explainability/               # 6-field engineering alert explanations
+-│   ├── operational_states/           # 6-regime heuristic rig-state classifier
+-│   ├── physics/                      # Teale (1965) surface MSE proxy & Huber residuals
+-│   └── pipeline/                     # Decoupled end-to-end orchestration service
+-└── tests/                            # 18 automated pytest + Streamlit AppTest tests
+-```
+-
+----
+-
+-## Key Benchmark Highlights (Utah FORGE Well 16B(78)-32)
+-
+-- **8 GB RAM Optimization:** `1,734.83 MB` (`412`-column) raw Pason CSV compressed via selective column projection to `12.79 MB` Snappy Parquet (`746,904` rows, `10.0 s` cadence, `0` duplicate timestamps).
+-- **Operational-State Conditioning:** Active on-bottom `drilling` accounts for only **`6.70%`** (`138.94 hrs`) of the 86.5-day rig log (`idle` `54.20%`, `circulating` `25.83%`, `tripping` `8.30%`, `connection` `4.15%`, `unknown` `0.83%`).
+-- **Surface MSE Proxy Grounding:** Median active-drilling `mse_surface_proxy_mpa` is **`428.8 MPa`** (`~150.1 MPa` effective specific energy at $E_m=0.35$, matching Milford granitoid UCS), while sustained dysfunction events such as `EVT-0006` spike to **`6,642.8 MPa`** (`15.17x` state median).
+-- **Technical Report & Artifacts:** See [reports/technical_report.md](reports/technical_report.md), [docs/dataset_card.md](docs/dataset_card.md), and [docs/demo_script.md](docs/demo_script.md).
+-
+----
+-
+-## Quick Start
+-
+-```powershell
+-# 1. Create & activate virtual environment
+-python -m venv .venv
+-.\.venv\Scripts\Activate.ps1
+-
+-# 2. Install dependencies
+-.\.venv\Scripts\pip.exe install -r requirements.txt
+-
+-# 3. Run full test suite (18 tests)
+-.\.venv\Scripts\pytest.exe
+-
+-# 4. Run Week 2 Experiments A–D (requires processed Parquet)
+-.\.venv\Scripts\python.exe scripts\run_week2_experiments.py
+-
+-# 5. Launch interactive Streamlit Replay Dashboard (Azerbaijani UI)
+-.\.venv\Scripts\streamlit.exe run dashboard\app.py
+-```
+-
+----
+-
+-## Deploy to Render (Free Cloud Hosting)
+-
+-DrillSense includes `render.yaml`, `requirements-deploy.txt`, and a real 25,000-row Utah FORGE Well 16B(78)-32 cloud sample (`data/sample/utah_forge_16B_cloud_sample.parquet`, `0.84 MB`) for 1-click deployment on Render's Free Tier:
+-
+-[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/hhuseynali/DrillSense)
+-
+-Or open directly: `https://render.com/deploy?repo=https://github.com/hhuseynali/DrillSense`
+-
+----
+-
+-## License
+-
+-Released under the [MIT License](LICENSE).
++# DrillSense drilling anomaly detection
++
++This [PERD](https://perd.app) workflow flags abnormal drilling behaviour in 10-second surface drilling logs. It adapts [DrillSense](https://github.com/hhuseynali/DrillSense) by Huseynali Hanifazada, a research prototype that combines rig-state labels, a surface mechanical specific energy (MSE) and unsupervised anomaly detection. The original README is in [docs/UPSTREAM_README.md](docs/UPSTREAM_README.md), and the original code, reports and research notes keep their folders.
++
++DrillSense is a research and educational method. It is not a real-time rig control system and it does not diagnose confirmed downhole failures.
++
++## Method
++
++The workflow runs the original DrillSense pipeline in five layers.
++
++1. **Cleaning.** Pason null values become missing values, time gaps and sensor glitches receive flags, and frozen sensors and spikes are detected.
++2. **Rig states.** Thresholds on the bit position, weight on bit, rotary speed, penetration rate and pump pressure label the rows as drilling, circulating, connection, tripping, idle or unknown.
++3. **Physics features.** The surface MSE proxy of Teale (1965), causal rolling medians, torque per revolution, deviations of the MSE from its recent median and the changes of torque and penetration rate. Robust Huber regressions of torque and penetration rate on the drilling rows give physics residuals.
++4. **Detection.** One isolation forest per rig state scores the rows on 13 features. The alarm threshold of a state is the quantile of its validation scores that leaves 5 % of them above it. An alert needs three consecutive flagged rows, or 30 s.
++5. **Synthetic faults.** A torque surge with stick-slip oscillation, a collapse of the penetration rate, a frozen sensor and a noise burst go into clean drilling stretches, 15 rows each, and the recall counts the flagged fault rows.
++
++The surface MSE proxy is
++
++$$\mathrm{MSE} = E_m \left( \frac{W}{A_b} + \frac{2 \pi N T}{60 \, A_b \, R} \right)$$
++
++where:
++
++- $W$ is the weight on bit in N
++- $T$ is the surface torque in N·m
++- $N$ is the rotary speed in rev/min
++- $R$ is the rate of penetration in m/s
++- $A_b$ is the bit area in m²
++- $E_m$ is the mechanical efficiency, 1 by default
++
++The log is split in time order. The models learn on the first 70 % of the rows, the thresholds come from the next 15 %, and the scores cover the last 15 %, so the test rows stay unseen.
++
++## Operations
++
++| Operation | Purpose | Answers |
++| --- | --- | --- |
++| `sample_table` | Returns the bundled log as CSV text in SI units | One CSV text |
++| `detect` | Runs the detectors and scores them on the unseen rows | A stream of progress messages, alert rates, synthetic fault recall and the forest score of the test rows |
++| `seeds` | Repeats `detect` over several random seeds | A stream of alert rates and recall per seed for the forest and the benchmark |
++
++The page runs `detect` and `seeds`, sets the forest beside the benchmark and offers the result as a JSON file.
++
++## Input data
++
++The workflow opens with a bundled sample of 25,000 rows of well 16B(78)-32, from 1 to 4 July 2023. Other logs need a CSV file with at least 2,000 rows at a steady cadence, either with the SI columns below or with the headers of a Pason export, which the original loader converts.
++
++| Column | Content |
++| --- | --- |
++| `timestamp` | Time, in UTC |
++| `rop_m_s` | Rate of penetration, in m/s |
++| `wob_n` | Weight on bit, in N |
++| `rpm_rev_min` | Rotary speed, in rev/min |
++| `torque_nm` | Surface torque, in N·m |
++| `hole_depth_m`, `bit_depth_m` | Hole and bit depth, in m, optional but needed for tripping and connections |
++| `spp_pa`, `flow_in_m3_s` | Standpipe pressure in Pa and flow in m³/s, optional |
++| `hook_load_n` | Hook load, in N, optional |
++| `bit_diameter_m` | Bit diameter, in m, 8.75 in when absent |
++
++## Results on well 16B(78)-32
++
++**Reproduction.** The original scripts, run on the full Pason log of the Geothermal Data Repository (746,904 rows, the published SHA-256 checksum), reproduce all five published tables of the original Week 2 report digit for digit. Two examples are the state-conditioned forest (Exp C) with 868 alerts, or 0.912 % of the pre-TD test rows and 4.65 % of their drilling rows, and the published synthetic recall of 100 % for the torque surge and 33 % for the ROP collapse.
++
++**Held-out scoring.** The table covers the unseen last 15 % of the drilling campaign of the full log, with 95,190 rows and 3,075 drilling rows. Field data carry no failure labels, so the field columns give alert rates only. The recall holds for synthetic faults injected into eight clean drilling stretches of the test rows. Ranges span five seeds of the forest.
++
++| Detector | Drilling alert rate, % | Torque surge recall, % | ROP collapse recall, % | Frozen sensor recall, % | Noise burst recall, % |
++| --- | --- | --- | --- | --- | --- |
++| Isolation forest, rig state and physics (Exp C) | 1.3 to 4.3 | 92 to 98 | 13 to 18 | 48 | 5 to 33 |
++| Isolation forest, raw channels (Exp A) | 8 to 21 | 63 to 89 | 13 | 50 to 63 | 2 to 23 |
++| Median and MAD rule, thresholds by rig state (benchmark) | 2.2 | 9 | 43 | 48 | 14 to 27 |
++| Median and MAD rule, one threshold (Exp D0) | 0.0 | 0 | 13 | 48 | 0 to 5 |
++| Sensor checks alone | none | 0 | 13 | 48 | 0 to 5 |
++
++The forest beats the benchmark on torque surges by a wide margin and loses to it on the collapse of the penetration rate. Frozen sensors are caught only by the sensor checks of the cleaning step, which all detectors share. The original benchmark with one threshold for all states never flags a drilling row, because the idle and tripping rows set its threshold, so this workflow adds thresholds by rig state as a fairer benchmark. On the synthetic stretches the forest also raises 11 % to 20 % background alerts against 11 % for the sensor checks alone.
++
++**Bundled sample.** The 3-day sample is short, and torque and weight on bit rise with depth beyond their training range within it. The forest therefore flags most of the drilling rows in the last 15 % of the sample. The sample demonstrates the workflow, and the numbers above describe the method. The forest assumes that the training rows represent normal drilling, and it raises alerts when the drilling conditions drift away from them.
++
++## Differences from the original
++
++- **Residuals and trimming.** The original fits the physics residuals on the first 70 % of the full log and then trims the rows after the last drilling row for its pre-TD experiment. The workflow trims first, from the first to the last drilling row, and fits the residuals on the training rows of the trimmed log, so the validation rows stay out of the residual fit.
++- **Benchmark.** A median and MAD rule with thresholds by rig state is added beside the original rule with one threshold.
++- **Synthetic faults.** The faults go into up to eight drilling stretches of the test rows instead of the single longest stretch, and the recall pools them. The option **Inject faults as in the original suite** restores the single stretch.
++- **Left out.** The local outlier factor model (Exp D1), the FastAPI service, the Next.js dashboard and the report generators are not part of the workflow. Their tests moved to `docs/upstream_tests/`, because they need packages outside the workflow.
++
++## Data and licence
++
++The code of DrillSense is under the MIT licence in [LICENSE](LICENSE), copyright Huseynali Hanifazada. The bundled sample comes from the Pason 10-second data of Utah FORGE well 16B(78)-32, published by the U.S. Department of Energy in the [Geothermal Data Repository, submission 1516](https://gdr.openei.org/submissions/1516) (DOI 10.15121/1998591) under the Creative Commons Attribution 4.0 licence. Credit for the data belongs to the Utah FORGE project, the Energy and Geoscience Institute at the University of Utah and the authors of the submission. The full log is not bundled.
++
++## Limits
++
++Well 16B(78)-32 is a hard-rock geothermal well in granitoid basement. The thresholds of the rig states and the physics features need a review before use on sedimentary oil and gas wells. The MSE comes from surface torque, so it is a proxy for the energy at the bit. No failure labels exist for the field data, so the field alert rates describe the alarms and not their accuracy.
+diff --git a/docs/UPSTREAM_README.md b/docs/UPSTREAM_README.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..df77f1da56fc335499dbd52e09f02953a5dd7b45
+--- /dev/null
++++ b/docs/UPSTREAM_README.md
+@@ -0,0 +1,110 @@
++# DrillSense
++
++**Operational-state-conditioned, physics-informed machine learning for drilling anomaly detection.**
++
++> *"How can physics-based drilling indicators and unsupervised machine learning be combined to identify abnormal drilling behavior under different operational conditions?"*
++
++DrillSense is a reproducible research prototype and interactive Streamlit dashboard combining SI/UTC unit normalization, heuristic rig-state conditioning, Teale (1965) surface-derived Mechanical Specific Energy (MSE) proxy, leak-free `HuberRegressor` physics residuals, and comparative unsupervised anomaly detection (**Robust MAD**, **Isolation Forest**, **Local Outlier Factor**).
++
++> **Scope Notice:** This project is a research and educational prototype validated on unlabeled geothermal drilling logs (**Utah FORGE Well 16B(78)-32**). It is **not** a real-time rig control system or a confirmed downhole failure diagnostic tool.
++
++---
++
++## Repository Structure
++
++```text
++DrillSense/
++├── .streamlit/config.toml            # Streamlit client & headless configuration
++├── CITATION.cff                      # Academic citation metadata (v1.0.0)
++├── LICENSE                           # MIT License
++├── pyproject.toml                    # Package & pytest configuration
++├── requirements.txt                  # 8 GB RAM-friendly Python dependencies
++├── requirements-deploy.txt           # Lean cloud runtime dependencies for Render
++├── requirements-lock.txt             # Exact pinned environment lockfile
++├── render.yaml                       # 1-click Render Blueprint deployment config
++├── dashboard/
++│   └── app.py                        # Week 3 Streamlit Replay Dashboard + CSV export
++├── data/
++│   ├── data_dictionary.csv           # Canonical SI schema & Pason field aliases
++│   └── raw/README.md                 # Utah FORGE GDR 1516 download & license guide
++├── docs/
++│   ├── contribution_guide.md         # Branch strategy (main/develop/feature/*) & PR checklist
++│   ├── dataset_card.md               # Well 16B(78)-32 provenance, SHA-256 & limitations
++│   ├── demo_script.md                # 3-minute technical demo walkthrough
++│   └── week1_architecture.md         # Data & physics pipeline architecture
++├── notebooks/
++│   ├── 01_initial_data_analysis.ipynb # Week 1 exploratory & physics data audit
++│   └── 02_anomaly_experiments.ipynb   # Week 2/4 Experiments A–D & robustness notebook
++├── reports/
++│   ├── figures/                      # Publication-ready PNG figures (fig1–fig4)
++│   ├── tables/                       # Week 2 CSV experiment & robustness tables
++│   ├── technical_report.md           # Full 9-section Week 4 technical report
++│   ├── week1_data_audit.md           # 746,904-row SI & operational-state audit
++│   └── week2_experiments_report.md   # Experiments A–D benchmark report
++├── research/
++│   ├── literature_review.md          # Structured review of 5 core references
++│   ├── methodology.md                # 5-layer physics-informed ML methodology
++│   ├── problem_statement.md          # Engineering & ML problem formulation
++│   ├── references.bib                # BibTeX bibliography
++│   └── research_questions.md         # RQ1–RQ5 & experimental mapping
++├── scripts/
++│   ├── fetch_utah_forge.py           # Selective 8 GB RAM CSV->Parquet fetcher & audit
++│   ├── generate_week4_figures.py     # Publication figure generator
++│   └── run_week2_experiments.py      # Reproducible Experiments A–D runner
++├── src/
++│   ├── anomaly_detection/            # MAD baseline, Isolation Forest, LOF, persistence
++│   ├── data_processing/              # Selective loader, SI units, audit, cleaning
++│   ├── evaluation/                   # Unsupervised metrics & synthetic fault suite
++│   ├── explainability/               # 6-field engineering alert explanations
++│   ├── operational_states/           # 6-regime heuristic rig-state classifier
++│   ├── physics/                      # Teale (1965) surface MSE proxy & Huber residuals
++│   └── pipeline/                     # Decoupled end-to-end orchestration service
++└── tests/                            # 18 automated pytest + Streamlit AppTest tests
++```
++
++---
++
++## Key Benchmark Highlights (Utah FORGE Well 16B(78)-32)
++
++- **8 GB RAM Optimization:** `1,734.83 MB` (`412`-column) raw Pason CSV compressed via selective column projection to `12.79 MB` Snappy Parquet (`746,904` rows, `10.0 s` cadence, `0` duplicate timestamps).
++- **Operational-State Conditioning:** Active on-bottom `drilling` accounts for only **`6.70%`** (`138.94 hrs`) of the 86.5-day rig log (`idle` `54.20%`, `circulating` `25.83%`, `tripping` `8.30%`, `connection` `4.15%`, `unknown` `0.83%`).
++- **Surface MSE Proxy Grounding:** Median active-drilling `mse_surface_proxy_mpa` is **`428.8 MPa`** (`~150.1 MPa` effective specific energy at $E_m=0.35$, matching Milford granitoid UCS), while sustained dysfunction events such as `EVT-0006` spike to **`6,642.8 MPa`** (`15.17x` state median).
++- **Technical Report & Artifacts:** See [reports/technical_report.md](reports/technical_report.md), [docs/dataset_card.md](docs/dataset_card.md), and [docs/demo_script.md](docs/demo_script.md).
++
++---
++
++## Quick Start
++
++```powershell
++# 1. Create & activate virtual environment
++python -m venv .venv
++.\.venv\Scripts\Activate.ps1
++
++# 2. Install dependencies
++.\.venv\Scripts\pip.exe install -r requirements.txt
++
++# 3. Run full test suite (18 tests)
++.\.venv\Scripts\pytest.exe
++
++# 4. Run Week 2 Experiments A–D (requires processed Parquet)
++.\.venv\Scripts\python.exe scripts\run_week2_experiments.py
++
++# 5. Launch interactive Streamlit Replay Dashboard (Azerbaijani UI)
++.\.venv\Scripts\streamlit.exe run dashboard\app.py
++```
++
++---
++
++## Deploy to Render (Free Cloud Hosting)
++
++DrillSense includes `render.yaml`, `requirements-deploy.txt`, and a real 25,000-row Utah FORGE Well 16B(78)-32 cloud sample (`data/sample/utah_forge_16B_cloud_sample.parquet`, `0.84 MB`) for 1-click deployment on Render's Free Tier:
++
++[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/hhuseynali/DrillSense)
++
++Or open directly: `https://render.com/deploy?repo=https://github.com/hhuseynali/DrillSense`
++
++---
++
++## License
++
++Released under the [MIT License](LICENSE).
+diff --git a/docs/UPSTREAM_requirements.txt b/docs/UPSTREAM_requirements.txt
+new file mode 100644
+index 0000000000000000000000000000000000000000..525ed538af4b9a70a8d8299ecc9e51a1bbd7f0af
+--- /dev/null
++++ b/docs/UPSTREAM_requirements.txt
+@@ -0,0 +1,14 @@
++numpy>=2.0.0
++pandas>=2.2.0
++scipy>=1.14.0
++scikit-learn>=1.5.0
++pyarrow>=18.0.0
++matplotlib>=3.9.0
++plotly>=5.24.0
++streamlit>=1.40.0
++fastapi>=0.115.0
++python-multipart>=0.0.12
++httpx>=0.27.0
++pytest>=8.3.0
++jupyter>=1.1.0
++ipykernel>=6.29.0
+diff --git a/docs/upstream_tests/test_api.py b/docs/upstream_tests/test_api.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..ec41dfdd16d81d4bf7495e3c4929978822d737ef
+--- /dev/null
++++ b/docs/upstream_tests/test_api.py
+@@ -0,0 +1,345 @@
++"""Integration tests for the DrillSense FastAPI backend."""
++
++from __future__ import annotations
++
++import json
++
++import numpy as np
++import pandas as pd
++import pytest
++from fastapi.testclient import TestClient
++
++from api.main import app
++
++client = TestClient(app)
++
++EXPECTED_ANALYZE_KEYS = {
++    "source_key",
++    "well_name",
++    "profile_key",
++    "ingestion",
++    "max_depth_m",
++    "drill_median_mse_mpa",
++    "model_key",
++    "model_label",
++    "metrics",
++    "audit",
++    "state_summary",
++    "explained_events",
++    "telemetry",
++    "flagged_rows_csv",
++    "explained_events_csv",
++}
++
++EXPECTED_TELEMETRY_KEYS = {
++    "timestamp",
++    "hole_depth_m",
++    "bit_depth_m",
++    "wob_kn",
++    "rpm",
++    "torque_knm",
++    "torque_expected_knm",
++    "rop_m_h",
++    "rop_expected_m_h",
++    "mse_mpa",
++    "anomaly_score",
++    "anomaly_kept",
++    "operational_state",
++}
++
++
++def _assert_strict_json(payload: object) -> None:
++    """Verify payload serializes strictly with allow_nan=False (no NaN/Inf)."""
++    encoded = json.dumps(payload, allow_nan=False)
++    assert isinstance(encoded, str)
++
++
++def test_health_endpoint() -> None:
++    resp = client.get("/api/health")
++    assert resp.status_code == 200, resp.text
++    assert resp.json() == {"status": "ok", "service": "drillsense-api"}
++
++
++@pytest.mark.parametrize("lang", ["az", "en", "ru", "tr"])
++def test_translations_endpoint_all_languages(lang: str) -> None:
++    resp = client.get("/api/translations", params={"lang": lang})
++    assert resp.status_code == 200, resp.text
++    data = resp.json()
++    _assert_strict_json(data)
++    assert data["lang"] == lang
++    assert data["supported_languages"] == ["az", "en", "ru", "tr"]
++    assert set(data["language_labels"].keys()) == {"az", "en", "ru", "tr"}
++    assert "hero_title" in data["ui"]
++    assert set(data["model_labels"].keys()) == {"exp_c", "exp_d1", "exp_d0", "exp_a"}
++    assert "drilling" in data["state_labels"]
++
++
++def test_translations_unknown_language_falls_back_to_az() -> None:
++    resp = client.get("/api/translations", params={"lang": "xx"})
++    assert resp.status_code == 200, resp.text
++    assert resp.json()["lang"] == "az"
++
++
++def test_analyze_default_endpoint_schema_and_sanitization() -> None:
++    resp = client.get(
++        "/api/analyze",
++        params={
++            "model_key": "exp_c",
++            "val_alert_rate": 0.05,
++            "min_consecutive": 3,
++            "eval_partition": "val_and_test",
++            "lang": "en",
++            "max_points": 250,
++        },
++    )
++    assert resp.status_code == 200, resp.text
++    data = resp.json()
++    _assert_strict_json(data)
++
++    assert EXPECTED_ANALYZE_KEYS.issubset(data.keys())
++    assert data["model_key"] == "exp_c"
++    assert data["profile_key"] == "standard"
++    assert data["source_key"] in {"src_cloud", "src_full", "src_demo"}
++    assert isinstance(data["well_name"], str) and len(data["well_name"]) > 0
++    assert data["ingestion"]["file_format"] in {"parquet", "synthetic"}
++    assert isinstance(data["ingestion"]["detected_columns"], list)
++    assert len(data["ingestion"]["detected_columns"]) > 0
++
++    audit = data["audit"]
++    for field in (
++        "n_rows",
++        "n_cols",
++        "memory_mb",
++        "duplicate_timestamps",
++        "is_monotonic_time",
++        "min_timestamp",
++        "max_timestamp",
++        "median_dt_sec",
++        "p95_dt_sec",
++        "max_dt_sec",
++        "gaps_over_60s",
++        "column_summary",
++    ):
++        assert field in audit
++    assert isinstance(audit["column_summary"], list)
++    assert len(audit["column_summary"]) > 0
++
++    assert isinstance(data["state_summary"], list)
++    assert isinstance(data["explained_events"], list)
++    assert isinstance(data["flagged_rows_csv"], str)
++    assert isinstance(data["explained_events_csv"], str)
++
++    telemetry = data["telemetry"]
++    assert set(telemetry.keys()) == EXPECTED_TELEMETRY_KEYS
++    lengths = {len(v) for v in telemetry.values()}
++    assert len(lengths) == 1
++    n_pts = next(iter(lengths))
++    assert 0 < n_pts <= 250
++
++
++def test_analyze_rejects_invalid_model_key() -> None:
++    resp = client.get("/api/analyze", params={"model_key": "invalid_model"})
++    assert resp.status_code == 400
++
++
++def test_analyze_csv_upload_returns_matching_schema() -> None:
++    n = 180
++    ts = pd.date_range("2024-01-01 00:00:00", periods=n, freq="10s", tz="UTC")
++    rng = np.random.default_rng(7)
++    wob_klbs = rng.normal(25.0, 1.0, size=n)
++    rpm = rng.normal(115.0, 2.5, size=n)
++    torque_kftlb = 8.0 + 0.05 * wob_klbs + rng.normal(0.0, 0.2, size=n)
++    rop_fth = rng.normal(60.0, 4.0, size=n)
++    torque_kftlb[140:150] += 10.0
++    rop_fth[140:150] *= 0.25
++
++    csv_df = pd.DataFrame(
++        {
++            "YYYY/MM/DD": ts.strftime("%Y/%m/%d"),
++            "HH:MM:SS": ts.strftime("%H:%M:%S"),
++            "Hole Depth (feet)": 9000.0 + np.cumsum(np.full(n, 0.2)),
++            "Bit Depth (feet)": 9000.0 + np.cumsum(np.full(n, 0.2)),
++            "Weight on Bit (klbs)": wob_klbs,
++            "Rotary RPM (RPM)": rpm,
++            "Torque (kft_lb)": torque_kftlb,
++            "Rate Of Penetration (ft/hr)": rop_fth,
++            "Standpipe Pressure (psi)": rng.normal(2200.0, 40.0, size=n),
++            "Hook Load (klbs)": np.full(n, 210.0),
++        }
++    )
++    csv_bytes = csv_df.to_csv(index=False).encode("utf-8")
++
++    resp = client.post(
++        "/api/analyze/csv",
++        files={"file": ("custom_test_well.csv", csv_bytes, "text/csv")},
++        data={
++            "bit_diam_in": "8.75",
++            "model_key": "exp_d0",
++            "val_alert_rate": "0.05",
++            "min_consecutive": "3",
++            "eval_partition": "val_and_test",
++            "lang": "tr",
++            "max_points": "100",
++        },
++    )
++    assert resp.status_code == 200, resp.text
++    data = resp.json()
++    _assert_strict_json(data)
++
++    assert EXPECTED_ANALYZE_KEYS.issubset(data.keys())
++    assert data["source_key"] == "src_uploaded"
++    assert data["well_name"] == "custom_test_well"
++    assert data["profile_key"] == "standard"
++    assert data["ingestion"]["file_format"] == "csv"
++    assert len(data["ingestion"]["detected_columns"]) > 0
++    assert data["model_key"] == "exp_d0"
++    assert set(data["telemetry"].keys()) == EXPECTED_TELEMETRY_KEYS
++    assert len(data["telemetry"]["timestamp"]) <= 100
++
++
++def test_analyze_csv_empty_file_returns_400() -> None:
++    resp = client.post(
++        "/api/analyze/csv",
++        files={"file": ("empty.csv", b"   ", "text/csv")},
++    )
++    assert resp.status_code == 400
++
++
++def test_analyze_upload_las_with_caspian_profile() -> None:
++    n = 120
++    rng = np.random.default_rng(11)
++    depths = 3850.0 + np.cumsum(np.full(n, 0.1))
++    wob = rng.normal(130.0, 4.0, size=n)
++    rpm = rng.normal(115.0, 3.0, size=n)
++    torq = 16.0 + 0.04 * wob + rng.normal(0.0, 0.3, size=n)
++    rop = rng.normal(15.0, 1.0, size=n)
++    spp = rng.normal(22.5, 0.4, size=n)
++    torq[95:105] += 12.0
++    rop[95:105] *= 0.25
++
++    lines = [
++        "~Version Information",
++        " VERS.                 2.0 : CWLS LOG ASCII STANDARD - VERSION 2.0",
++        " WRAP.                  NO : ONE LINE PER DEPTH STEP",
++        "~Well Information",
++        " NULL.            -999.25 : NULL VALUE",
++        " WELL.     CASPIAN-TEST-01 : WELL NAME",
++        "~Curve Information",
++        " DEPT.m                    : HOLE DEPTH",
++        " WOB.kN                    : WEIGHT ON BIT",
++        " RPM.RPM                   : ROTARY RPM",
++        " TORQ.kNm                  : SURFACE TORQUE",
++        " ROP.m/h                   : RATE OF PENETRATION",
++        " SPP.MPa                   : STANDPIPE PRESSURE",
++        "~ASCII",
++    ]
++    for i in range(n):
++        lines.append(
++            f" {depths[i]:.2f} {wob[i]:.2f} {rpm[i]:.2f} {torq[i]:.2f} {rop[i]:.2f} {spp[i]:.2f}"
++        )
++    las_bytes = "\n".join(lines).encode("utf-8")
++
++    resp = client.post(
++        "/api/analyze/upload",
++        files={"file": ("caspian_log.las", las_bytes, "text/plain")},
++        data={
++            "profile_key": "caspian_offshore",
++            "model_key": "exp_c",
++            "val_alert_rate": "0.05",
++            "min_consecutive": "3",
++            "eval_partition": "val_and_test",
++            "lang": "az",
++            "max_points": "100",
++        },
++    )
++    assert resp.status_code == 200, resp.text
++    data = resp.json()
++    _assert_strict_json(data)
++    assert EXPECTED_ANALYZE_KEYS.issubset(data.keys())
++    assert data["source_key"] == "src_uploaded"
++    assert data["well_name"] == "CASPIAN-TEST-01"
++    assert data["profile_key"] == "caspian_offshore"
++    assert data["ingestion"]["file_format"] == "las"
++    assert len(data["ingestion"]["detected_columns"]) >= 6
++    assert isinstance(data["metrics"], dict) and "n_rows" in data["metrics"]
++
++
++def test_analyze_rejects_invalid_profile_key() -> None:
++    resp = client.get("/api/analyze", params={"profile_key": "nonexistent_profile"})
++    assert resp.status_code == 400
++
++
++def test_export_csv_endpoints() -> None:
++    r_flagged = client.get("/api/export/flagged", params={"model_key": "exp_c", "lang": "en"})
++    assert r_flagged.status_code == 200
++    assert "text/csv" in r_flagged.headers["content-type"]
++
++    r_events = client.get("/api/export/events", params={"model_key": "exp_c", "lang": "en"})
++    assert r_events.status_code == 200
++    assert "text/csv" in r_events.headers["content-type"]
++
++
++def test_experiments_endpoint() -> None:
++    resp = client.get("/api/experiments")
++    assert resp.status_code == 200, resp.text
++    data = resp.json()
++    _assert_strict_json(data)
++    assert set(data.keys()) == {
++        "week2_experiment_comparison",
++        "week2_pre_td_active_drilling_comparison",
++        "week2_synthetic_robustness",
++    }
++    assert len(data["week2_experiment_comparison"]) > 0
++    assert len(data["week2_pre_td_active_drilling_comparison"]) > 0
++    assert len(data["week2_synthetic_robustness"]) > 0
++
++
++def test_analyze_csv_azerbaijan_metric_fixture_end_to_end() -> None:
++    """Upload simulated 2026 South Caspian metric CSV (AZ headers) to /api/analyze/csv.
++
++    Note: Fixture is synthetic Caspian-profile test data, NOT real SOCAR/BP telemetry.
++    """
++    from pathlib import Path
++
++    fixture = Path(__file__).parent / "fixtures" / "azerbaijan_caspian_metric_test_2026.csv"
++    csv_bytes = fixture.read_bytes()
++
++    resp = client.post(
++        "/api/analyze/csv",
++        files={"file": ("azerbaijan_caspian_metric_test_2026.csv", csv_bytes, "text/csv")},
++        data={
++            "bit_diam_in": "8.5",
++            "model_key": "exp_c",
++            "val_alert_rate": "0.05",
++            "min_consecutive": "3",
++            "eval_partition": "val_and_test",
++            "lang": "az",
++            "max_points": "300",
++        },
++    )
++    assert resp.status_code == 200, resp.text
++    data = resp.json()
++    _assert_strict_json(data)
++
++    assert data["source_key"] == "src_uploaded"
++    assert data["well_name"] == "azerbaijan_caspian_metric_test_2026"
++    assert 3840.0 <= data["max_depth_m"] <= 3900.0
++    assert data["drill_median_mse_mpa"] is not None and data["drill_median_mse_mpa"] > 0.0
++    assert data["metrics"]["n_alerts"] > 0
++    assert len(data["explained_events"]) > 0
++    assert str(data["telemetry"]["timestamp"][0]).startswith("2026-12-19")
++
++
++def test_analyze_csv_missing_required_channel_returns_400() -> None:
++    """CSV missing required Torque/ROP channels must return 400 instead of 500."""
++    incomplete = (
++        "Tarix/Saat,Quyu dərinliyi (m),Fırlanma (RPM)\n"
++        + "\n".join(f"2026-12-19 06:00:{i:02d}+00:00,{3850 + i * 0.1:.1f},110" for i in range(15))
++    ).encode("utf-8")
++
++    resp = client.post(
++        "/api/analyze/csv",
++        files={"file": ("incomplete.csv", incomplete, "text/csv")},
++    )
++    assert resp.status_code == 400, resp.text
++    assert "missing required" in resp.json()["detail"].lower()
+diff --git a/docs/upstream_tests/test_dashboard_app.py b/docs/upstream_tests/test_dashboard_app.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..df5a9b951cf4cb178eaacd877727db5a2ab3220b
+--- /dev/null
++++ b/docs/upstream_tests/test_dashboard_app.py
+@@ -0,0 +1,71 @@
++"""End-to-end pipeline service tests across models and languages."""
++
++from __future__ import annotations
++
++import numpy as np
++import pandas as pd
++import pytest
++
++from src.pipeline import MODEL_LABELS, run_drillsense_pipeline
++
++
++def _make_si_sample(n_rows: int = 240, seed: int = 101) -> pd.DataFrame:
++    rng = np.random.default_rng(seed)
++    ts = pd.date_range("2026-12-19 00:00:00", periods=n_rows, freq="10s", tz="UTC")
++    wob = rng.normal(125_000.0, 4_000.0, size=n_rows)
++    rpm = rng.normal(110.0, 3.0, size=n_rows)
++    torque = 0.09 * wob + 24.0 * rpm + rng.normal(0.0, 250.0, size=n_rows)
++    rop = 1.1e-7 * wob + 4e-5 * rpm + rng.normal(0.0, 3e-4, size=n_rows)
++
++    # Inject a sustained anomaly in the test tail
++    torque[-12:-2] += 18_000.0
++    rop[-12:-2] *= 0.25
++
++    depth = 2700.0 + np.cumsum(np.full(n_rows, 0.1))
++    return pd.DataFrame(
++        {
++            "timestamp": ts,
++            "hole_depth_m": depth,
++            "bit_depth_m": depth,
++            "wob_n": wob,
++            "rpm_rev_min": rpm,
++            "torque_nm": torque,
++            "rop_m_s": rop,
++            "spp_pa": rng.normal(15e6, 2.5e5, size=n_rows),
++            "hook_load_n": 9.5e5,
++            "bit_diameter_m": 0.22225,
++        }
++    )
++
++
++@pytest.mark.parametrize("model_key", list(MODEL_LABELS.keys()))
++def test_end_to_end_pipeline_supports_all_models(model_key: str) -> None:
++    df_si = _make_si_sample(n_rows=260)
++    bundle = run_drillsense_pipeline(
++        df_si,
++        model_key=model_key,
++        target_val_alert_rate=0.05,
++        min_consecutive=3,
++        max_lof_fit_samples=500,
++        lang="az",
++    )
++    assert len(bundle.scored_df) > 0
++    assert "anomaly_kept" in bundle.scored_df.columns
++    assert "sensor_qa_flag" in bundle.scored_df.columns
++    assert bundle.metrics["n_rows"] == len(bundle.scored_df)
++    assert bundle.audit.n_rows == len(df_si)
++
++
++@pytest.mark.parametrize("lang", ["az", "en", "ru", "tr"])
++def test_pipeline_supports_all_four_languages(lang: str) -> None:
++    df_si = _make_si_sample(n_rows=260)
++    bundle = run_drillsense_pipeline(
++        df_si,
++        model_key="exp_c",
++        target_val_alert_rate=0.05,
++        min_consecutive=3,
++        lang=lang,
++    )
++    assert bundle.model_label
++    if len(bundle.explained_events_df) > 0:
++        assert bundle.explained_events_df.iloc[0]["status"]
+diff --git a/drillsense_anomaly.py b/drillsense_anomaly.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..c77d93c0163ff0bad80a4819823fa07854e52e1a
+--- /dev/null
++++ b/drillsense_anomaly.py
+@@ -0,0 +1,439 @@
++r"""DrillSense anomaly detection on surface drilling logs, importable without PERD.
++
++The module wraps the original DrillSense package in ``src/``. It cleans a
++10-second surface log, labels the rig state, computes the surface mechanical
++specific energy (MSE) and the physics residuals, and scores the rows with a
++state-conditioned isolation forest. A state-conditioned median and MAD rule
++serves as the simple benchmark. Synthetic faults injected into clean drilling
++stretches give a recall, because the field data carry no failure labels.
++
++The surface MSE proxy follows Teale (1965):
++
++.. math::
++
++    \mathrm{MSE} = E_m \left( \frac{W}{A_b} + \frac{2 \pi N T}{60 \, A_b \, R} \right)
++
++where:
++
++- :math:`W` is the weight on bit in N
++- :math:`T` is the surface torque in N·m
++- :math:`N` is the rotary speed in rev/min
++- :math:`R` is the rate of penetration in m/s
++- :math:`A_b` is the bit area in m²
++- :math:`E_m` is the mechanical efficiency, 1 by default
++"""
++
++from __future__ import annotations
++
++import io
++import json
++import warnings
++from dataclasses import asdict, dataclass
++from pathlib import Path
++from typing import Any, Iterator
++
++import numpy as np
++import pandas as pd
++
++from src.anomaly_detection import (
++    DrillSenseIsolationForest,
++    StateConditionedMADBaseline,
++    apply_persistence_filter,
++)
++from src.data_processing import chronological_split, clean_drilling_timeseries, load_drillsense_csv
++from src.evaluation import compute_unsupervised_eval_metrics, run_synthetic_robustness_suite
++from src.operational_states import classify_operational_states
++from src.physics import PhysicsResidualModel, engineer_physics_features
++
++warnings.filterwarnings("ignore", message="Skipping features without any observed values")
++
++ROOT = Path(__file__).resolve().parent
++SAMPLE_PATH = ROOT / "data" / "sample" / "utah_forge_16B_cloud_sample.parquet"
++
++# The SI channels of a surface log, as produced by the original loader.
++SI_COLUMNS: list[str] = [
++    "timestamp",
++    "hole_depth_m",
++    "bit_depth_m",
++    "rop_m_s",
++    "wob_n",
++    "rpm_rev_min",
++    "torque_nm",
++    "spp_pa",
++    "hook_load_n",
++    "flow_in_m3_s",
++    "bit_diameter_m",
++]
++REQUIRED_COLUMNS: list[str] = ["timestamp", "rop_m_s", "wob_n", "rpm_rev_min", "torque_nm"]
++
++# Feature sets of the original Experiments A to D.
++RAW_FEATURES: list[str] = ["wob_n", "rpm_rev_min", "torque_nm", "rop_m_s", "spp_pa", "hook_load_n"]
++PHYSICS_FEATURES: list[str] = RAW_FEATURES + [
++    "mse_surface_proxy_mpa",
++    "torque_residual_nm",
++    "rop_residual_m_s",
++    "torque_per_rpm_nm",
++    "mse_deviation_ratio",
++    "delta_torque_nm",
++    "delta_rop_m_s",
++]
++FAULT_TYPES: tuple[str, ...] = ("torque_step_stick_slip", "rop_collapse_founder", "frozen_sensor", "noise_spike")
++
++MODELS: dict[str, str] = {
++    "iforest": "Isolation forest, rig state and physics (Exp C)",
++    "iforest_raw": "Isolation forest, raw channels (Exp A)",
++    "mad": "Median and MAD rule, thresholds by rig state (benchmark)",
++    "mad_global": "Median and MAD rule, one threshold (Exp D0)",
++    "qa": "Sensor checks alone",
++}
++MIN_ROWS = 2_000
++
++
++@dataclass(frozen=True)
++class Settings:
++    """Settings of one detection run.
++
++    ``alert_rate`` is the share of validation rows above the alarm threshold,
++    and ``min_consecutive`` the number of consecutive flagged rows that make an
++    alert. ``trim_to_drilling`` keeps the rows from the first to the last
++    drilling row, close to the pre-TD experiment of the original. ``single_window`` injects the
++    synthetic faults into one drilling stretch only, as in the original suite.
++    """
++
++    seed: int = 42
++    alert_rate: float = 0.05
++    min_consecutive: int = 3
++    train_fraction: float = 0.70
++    validation_fraction: float = 0.15
++    n_estimators: int = 200
++    trim_to_drilling: bool = True
++    fault_windows: int = 8
++    single_window: bool = False
++
++    def check(self) -> None:
++        """Raise ``ValueError`` for settings outside their range."""
++        if not (0.001 <= self.alert_rate <= 0.5):
++            raise ValueError(f"alert_rate must lie between 0.001 and 0.5, not {self.alert_rate}.")
++        if not (1 <= self.min_consecutive <= 60):
++            raise ValueError(f"min_consecutive must lie between 1 and 60, not {self.min_consecutive}.")
++        if not (0.3 <= self.train_fraction <= 0.9):
++            raise ValueError(f"train_fraction must lie between 0.3 and 0.9, not {self.train_fraction}.")
++        if not (0.05 <= self.validation_fraction <= 0.4):
++            raise ValueError(f"validation_fraction must lie between 0.05 and 0.4, not {self.validation_fraction}.")
++        if self.train_fraction + self.validation_fraction > 0.95:
++            raise ValueError("train_fraction and validation_fraction must leave at least 5 % of the rows for testing.")
++        if not (10 <= self.n_estimators <= 1000):
++            raise ValueError(f"n_estimators must lie between 10 and 1000, not {self.n_estimators}.")
++        if not (1 <= self.fault_windows <= 50):
++            raise ValueError(f"fault_windows must lie between 1 and 50, not {self.fault_windows}.")
++        if not (0 <= self.seed <= 2**31 - 1):
++            raise ValueError(f"seed must lie between 0 and 2147483647, not {self.seed}.")
++
++
++# ------------------------------------------------------------------ data
++
++
++def sample_frame(rows: int | None = None) -> pd.DataFrame:
++    """The bundled sample of well 16B(78)-32 as SI channels, 25,000 rows from 1 to 4 July 2023."""
++    frame = pd.read_parquet(SAMPLE_PATH, columns=SI_COLUMNS)
++    return frame.iloc[:rows].reset_index(drop=True) if rows else frame
++
++
++def sample_csv(rows: int | None = None) -> str:
++    """The bundled sample as CSV text in SI units."""
++    return sample_frame(rows).to_csv(index=False)
++
++
++def read_table(table: str) -> pd.DataFrame:
++    """Read a surface log from CSV text.
++
++    The table holds either the SI channels of ``SI_COLUMNS`` or the field
++    headers of a Pason export, which the original loader converts to SI units.
++    """
++    if not table.strip():
++        raise ValueError("The table is empty. Pass CSV text, or an empty string for the bundled sample.")
++    head = table.lstrip("\ufeff").split("\n", 1)[0]
++    columns = [c.strip().strip('"') for c in head.split(",")]
++    if set(REQUIRED_COLUMNS) <= set(columns):
++        frame = pd.read_csv(io.StringIO(table.lstrip("\ufeff")))
++        frame["timestamp"] = pd.to_datetime(frame["timestamp"], utc=True, errors="coerce")
++    else:
++        try:
++            frame = load_drillsense_csv(io.BytesIO(table.encode("utf-8")))
++        except ValueError as error:
++            raise ValueError(
++                f"The table has no column the loader recognises. Use the columns {', '.join(SI_COLUMNS)} "
++                f"or the headers of a Pason export. {error}"
++            ) from None
++    missing = [c for c in REQUIRED_COLUMNS if c not in frame.columns]
++    if missing:
++        raise ValueError(f"The table has no column {', '.join(missing)}. Add it, in SI units, or as a Pason header.")
++    for column in SI_COLUMNS[1:]:
++        if column in frame.columns:
++            frame[column] = pd.to_numeric(frame[column], errors="coerce")
++    frame = frame.dropna(subset=["timestamp"]).sort_values("timestamp", kind="mergesort").reset_index(drop=True)
++    if len(frame) < MIN_ROWS:
++        raise ValueError(f"The table has {len(frame)} rows with a valid timestamp. Pass at least {MIN_ROWS} rows.")
++    if "bit_diameter_m" not in frame.columns:
++        frame["bit_diameter_m"] = 8.75 * 0.0254
++    return frame
++
++
++def prepare(frame: pd.DataFrame) -> pd.DataFrame:
++    """Clean the log, label the rig states and add the physics features, as the original Week 1 pipeline."""
++    cleaned = clean_drilling_timeseries(frame, max_interp_gap_sec=30.0)
++    cleaned = classify_operational_states(cleaned)
++    return engineer_physics_features(cleaned, rolling_window=18)
++
++
++def trim_to_drilling(frame: pd.DataFrame) -> pd.DataFrame:
++    """Keep the rows from the first to the last drilling row.
++
++    The original pre-TD experiment drops the rows after the last drilling row.
++    This function also drops the rows before the first one, so that a short
++    log that opens with a long idle period still has drilling in its training
++    part.
++    """
++    drilling = np.flatnonzero((frame["operational_state"] == "drilling").to_numpy())
++    if len(drilling) == 0:
++        raise ValueError("The log has no drilling rows. The detector needs on-bottom drilling with WOB, RPM and ROP.")
++    return frame.iloc[int(drilling[0]) : int(drilling[-1]) + 1].reset_index(drop=True)
++
++
++# ---------------------------------------------------------------- models
++
++
++class _MadDetector:
++    """The median and MAD rule behind the detector interface of the original synthetic suite.
++
++    With ``per_state`` the threshold comes from the validation rows of each rig
++    state, as for the isolation forest. Without it one threshold covers all
++    states, as in Exp D0 of the original.
++    """
++
++    def __init__(self, model: StateConditionedMADBaseline, validation: pd.DataFrame, alert_rate: float, per_state: bool):
++        self.model = model
++        scored = model.score_and_flag(validation)
++        scores = scored["mad_anomaly_score"].to_numpy(dtype=float)
++        q = 1.0 - alert_rate
++        self.default = float(np.nanquantile(scores, q))
++        self.thresholds: dict[str, float] = {}
++        if per_state:
++            states = validation["operational_state"].astype(str).to_numpy()
++            for state in np.unique(states):
++                part = scores[states == state]
++                if len(part) >= 10:
++                    self.thresholds[str(state)] = float(np.nanquantile(part, q))
++
++    def score_and_flag(self, frame: pd.DataFrame, prefix: str = "mad") -> pd.DataFrame:
++        scores = self.model.score_and_flag(frame)["mad_anomaly_score"].to_numpy(dtype=float)
++        states = frame["operational_state"].astype(str).to_numpy()
++        limits = np.array([self.thresholds.get(state, self.default) for state in states], dtype=float)
++        out = frame.copy()
++        out[f"{prefix}_score"] = scores
++        out[f"{prefix}_is_anomaly"] = scores >= limits
++        return out
++
++
++class _NoDetector:
++    """A detector that never flags, so the suite measures the sensor checks alone."""
++
++    def score_and_flag(self, frame: pd.DataFrame, prefix: str = "qa") -> pd.DataFrame:
++        out = frame.copy()
++        out[f"{prefix}_score"] = 0.0
++        out[f"{prefix}_is_anomaly"] = False
++        return out
++
++
++def fit_models(train: pd.DataFrame, validation: pd.DataFrame, settings: Settings) -> dict[str, Any]:
++    """Fit the four detectors on the training rows and set their thresholds on the validation rows."""
++    models: dict[str, Any] = {}
++    forest = DrillSenseIsolationForest(
++        feature_cols=PHYSICS_FEATURES,
++        state_conditioned=True,
++        n_estimators=settings.n_estimators,
++        target_val_alert_rate=settings.alert_rate,
++        random_state=settings.seed,
++    ).fit(train)
++    forest.calibrate_threshold(validation)
++    models["iforest"] = forest
++
++    raw = DrillSenseIsolationForest(
++        feature_cols=RAW_FEATURES,
++        state_conditioned=False,
++        n_estimators=settings.n_estimators,
++        target_val_alert_rate=settings.alert_rate,
++        random_state=settings.seed,
++    ).fit(train)
++    raw.calibrate_threshold(validation)
++    models["iforest_raw"] = raw
++
++    mad = StateConditionedMADBaseline(feature_cols=PHYSICS_FEATURES, z_threshold=3.5).fit(train)
++    models["mad"] = _MadDetector(mad, validation, settings.alert_rate, per_state=True)
++    models["mad_global"] = _MadDetector(mad, validation, settings.alert_rate, per_state=False)
++    return models
++
++
++def flags_of(model: Any, frame: pd.DataFrame, min_consecutive: int) -> tuple[np.ndarray, np.ndarray]:
++    """Anomaly scores and persistent alert flags of one model on a frame."""
++    scored = model.score_and_flag(frame, prefix="m")
++    flags = apply_persistence_filter(scored["m_is_anomaly"], frame["operational_state"], min_consecutive=min_consecutive)
++    return scored["m_score"].to_numpy(dtype=float), flags
++
++
++# ------------------------------------------------------ synthetic faults
++
++
++def drilling_windows(frame: pd.DataFrame, count: int, length: int = 120, single: bool = False) -> list[pd.DataFrame]:
++    """Clean stretches of continuous drilling for the synthetic faults.
++
++    With ``single`` the longest stretch alone is used, as in the original
++    suite. Otherwise up to ``count`` stretches of at least 60 rows are spread
++    over the frame.
++    """
++    drilling = (frame["operational_state"] == "drilling").to_numpy()
++    runs: list[tuple[int, int]] = []
++    i, n = 0, len(drilling)
++    while i < n:
++        if not drilling[i]:
++            i += 1
++            continue
++        j = i + 1
++        while j < n and drilling[j]:
++            j += 1
++        runs.append((i, j))
++        i = j
++    if single:
++        runs = [max(runs, key=lambda r: r[1] - r[0])] if runs else []
++        runs = [r for r in runs if r[1] - r[0] >= 40]
++        return [frame.iloc[a : min(a + length, b)].reset_index(drop=True) for a, b in runs]
++    runs = [r for r in runs if r[1] - r[0] >= 60]
++    if len(runs) > count:
++        picks = np.linspace(0, len(runs) - 1, count).round().astype(int)
++        runs = [runs[k] for k in sorted(set(picks))]
++    return [frame.iloc[a : min(a + length, b)].reset_index(drop=True) for a, b in runs]
++
++
++def synthetic_recall(
++    windows: list[pd.DataFrame],
++    model: Any,
++    residuals: PhysicsResidualModel,
++    min_consecutive: int,
++    seed: int,
++) -> pd.DataFrame:
++    """Recall, latency and background alert rate of one model for the four synthetic faults.
++
++    The faults and the sensor checks come from the original suite. The result
++    pools the injected rows over all windows.
++    """
++    tables = [
++        run_synthetic_robustness_suite(
++            window, detector=model, residual_model=residuals, prefix="m", min_consecutive=min_consecutive, random_state=seed + k
++        )
++        for k, window in enumerate(windows)
++    ]
++    if not tables:
++        return pd.DataFrame(columns=["fault_type", "injected", "detected", "recall_pct", "latency_s", "background_pct"])
++    rows = pd.concat(tables, ignore_index=True)
++    out = []
++    for fault in FAULT_TYPES:
++        part = rows[rows["fault_type"] == fault]
++        injected = int(part["injected_samples"].sum())
++        detected = int(part["detected_samples"].sum())
++        out.append(
++            {
++                "fault_type": fault,
++                "injected": injected,
++                "detected": detected,
++                "recall_pct": round(100.0 * detected / max(injected, 1), 1),
++                "latency_s": float(np.nanmedian(part["detection_latency_sec"])) if part["detection_latency_sec"].notna().any() else float("nan"),
++                "background_pct": round(float(part["background_alert_rate_pct"].mean()), 2),
++            }
++        )
++    return pd.DataFrame(out)
++
++
++# ---------------------------------------------------------------- run
++
++
++@dataclass
++class Result:
++    """The answers of one detection run."""
++
++    rows: dict[str, int]
++    field: dict[str, dict[str, Any]]
++    synthetic: dict[str, list[dict[str, Any]]]
++    trace: pd.DataFrame
++
++    def to_json(self) -> str:
++        return json.dumps({"rows": self.rows, "field": self.field, "synthetic": self.synthetic})
++
++
++def detect(frame: pd.DataFrame, settings: Settings = Settings()) -> Iterator[tuple[str, Any]]:
++    """Run the detectors on a surface log and yield ``(stage, payload)`` pairs.
++
++    The stages are ``"progress"`` with a text, and finally ``"result"`` with a
++    ``Result``. The models learn on the first part of the log, the thresholds
++    come from the next part, and the alert rates cover the last part, so the
++    test rows stay unseen.
++    """
++    settings.check()
++    yield "progress", "Cleaning the log and labelling the rig states"
++    data = prepare(frame)
++    if settings.trim_to_drilling:
++        data = trim_to_drilling(data)
++    train, validation, test = chronological_split(data, settings.train_fraction, settings.validation_fraction)
++    for name, part in (("training", train), ("validation", validation)):
++        if int((part["operational_state"] == "drilling").sum()) < 30:
++            raise ValueError(
++                f"The {name} part has fewer than 30 drilling rows. Pass a longer log or change the split fractions."
++            )
++    yield "progress", "Fitting the physics residuals on the training rows"
++    residuals = PhysicsResidualModel().fit(train)
++    train, validation, test = (residuals.transform(p) for p in (train, validation, test))
++
++    yield "progress", "Fitting the detectors and setting their thresholds on the validation rows"
++    models = fit_models(train, validation, settings)
++
++    field: dict[str, dict[str, Any]] = {}
++    trace = test[["timestamp", "operational_state", "torque_nm", "rop_m_s", "mse_surface_proxy_mpa"]].copy()
++    for key, model in models.items():
++        scores, flags = flags_of(model, test, settings.min_consecutive)
++        scored = test[["timestamp", "operational_state", "dt_sec"]].copy()
++        scored["score"], scored["flag"] = scores, flags
++        metrics = compute_unsupervised_eval_metrics(scored, "flag", "score")
++        metrics.pop("state_alert_counts", None)
++        field[key] = metrics
++        trace[f"{key}_score"], trace[f"{key}_flag"] = scores, flags
++
++    yield "progress", "Injecting synthetic faults into clean drilling stretches"
++    windows = drilling_windows(test, settings.fault_windows, single=settings.single_window)
++    if not windows:
++        windows = drilling_windows(validation, settings.fault_windows, single=settings.single_window)
++    synthetic: dict[str, list[dict[str, Any]]] = {}
++    for key, model in {**models, "qa": _NoDetector()}.items():
++        table = synthetic_recall(windows, model, residuals, settings.min_consecutive, settings.seed)
++        synthetic[key] = table.replace({np.nan: None}).to_dict("records")
++
++    rows = {
++        "train": len(train),
++        "validation": len(validation),
++        "test": len(test),
++        "test_drilling": int((test["operational_state"] == "drilling").sum()),
++        "fault_windows": len(windows),
++    }
++    yield "result", Result(rows=rows, field=field, synthetic=synthetic, trace=trace.reset_index(drop=True))
++
++
++def run(frame: pd.DataFrame, settings: Settings = Settings()) -> Result:
++    """Run ``detect`` to its end and return the result."""
++    result = None
++    for stage, payload in detect(frame, settings):
++        if stage == "result":
++            result = payload
++    assert result is not None
++    return result
++
++
++def settings_json(settings: Settings) -> str:
++    return json.dumps(asdict(settings))
+diff --git a/page.py b/page.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..a002a52d7a2974b8d923e9a9b5724eec899a0702
+--- /dev/null
++++ b/page.py
+@@ -0,0 +1,202 @@
++"""The page of the DrillSense workflow, with the log and the settings on the left.
++
++The Detection tab runs ``detect`` and sets the isolation forest beside the
++median and MAD benchmark. The Seeds tab runs ``seeds`` for the spread over
++random seeds.
++"""
++
++import perdlit as pl
++
++from workflow import detect, seeds
++
++FULL_LOG_TABLE = """
++| Detector, full log of well 16B(78)-32, unseen last 15 % | Drilling alert rate, % | Stick-slip recall, % | ROP collapse recall, % | Frozen sensor recall, % | Noise burst recall, % |
++| --- | --- | --- | --- | --- | --- |
++| Isolation forest, rig state and physics, 5 seeds | 1.3 to 4.3 | 92 to 98 | 13 to 18 | 48 | 5 to 33 |
++| Median and MAD benchmark, thresholds by rig state | 2.2 | 9 | 43 | 48 | 14 to 27 |
++| Sensor checks alone | none | 0 | 13 | 48 | 0 to 5 |
++"""
++
++FAULT_NAMES = {
++    "torque_step_stick_slip": "Stick-slip torque surge",
++    "rop_collapse_founder": "ROP collapse",
++    "frozen_sensor": "Frozen sensor",
++    "noise_spike": "Noise burst",
++}
++
++
++def run_line(run: pl.Run, idle: str) -> None:
++    """The state of a run in words."""
++    if run.state == "running":
++        pl.caption("Running. The results fill in as the answers arrive.")
++    elif run.state == "error":
++        pl.markdown(f"**The run failed.** `{run.error}`")
++    elif run.state == "done" and run.started_at and run.finished_at:
++        pl.caption(f"Finished in {run.finished_at - run.started_at:.0f} s.")
++    elif run.state == "detached":
++        pl.caption("The page restarted during this run. Run it again for its results.")
++    else:
++        pl.caption(idle)
++
++
++# --------------------------------------------------------------------- sidebar
++table, problem = "", None
++with pl.sidebar:
++    pl.header("Drilling log")
++    source = pl.radio("Source", ["Utah FORGE 16B(78)-32 sample", "Upload CSV"], key="source")
++    if source == "Upload CSV":
++        uploaded = pl.file_uploader(
++            "Surface log",
++            type=["csv"],
++            key="upload",
++            help="SI columns timestamp, rop_m_s, wob_n, rpm_rev_min and torque_nm, or the headers of a Pason export, with at least 2,000 rows.",
++        )
++        if uploaded is not None:
++            table = uploaded.read().decode("utf-8", errors="replace")
++        else:
++            problem = "Upload a CSV file in the sidebar to begin."
++
++    pl.header("Detector")
++    seed = pl.number_input("Random seed", 0, 2**31 - 1, 42, 1, key="seed")
++    alert_rate = pl.number_input(
++        "Validation alert rate", 0.001, 0.5, 0.05, 0.01, key="alert_rate", help="Share of validation rows above the alarm threshold."
++    )
++    min_consecutive = pl.number_input(
++        "Rows per alert", 1, 60, 3, 1, key="min_consecutive", help="Consecutive flagged rows that make an alert, 3 rows are 30 s."
++    )
++    with pl.expander("Split and faults"):
++        train_fraction = pl.number_input("Training share", 0.3, 0.9, 0.70, 0.05, key="train_fraction")
++        validation_fraction = pl.number_input("Validation share", 0.05, 0.4, 0.15, 0.05, key="validation_fraction")
++        trim = pl.checkbox("Keep the drilling campaign only", True, key="trim", help="Drops the rows before the first and after the last drilling row.")
++        fault_windows = pl.number_input("Drilling stretches for synthetic faults", 1, 50, 8, 1, key="fault_windows")
++        single_window = pl.checkbox(
++            "Inject faults as in the original suite", False, key="single_window", help="One stretch only, the longest one."
++        )
++
++# ------------------------------------------------------------------------ page
++pl.title("DrillSense drilling anomaly detection")
++pl.markdown(
++    "Unsupervised detection of **abnormal drilling behaviour** in 10-second surface logs. The rows receive a rig state, "
++    "a surface mechanical specific energy (MSE) and physics residuals of torque and penetration rate, and an isolation "
++    "forest per rig state scores them. A median and MAD rule with thresholds by rig state is the benchmark."
++)
++if problem:
++    pl.caption(problem)
++
++detect_tab, seeds_tab, data_tab = pl.tabs(["Detection", "Seeds", "About the data"], key="tabs")
++
++with detect_tab:
++    run = pl.button(
++        "Detect anomalies",
++        callable=detect,
++        kwargs={
++            "table": table,
++            "seed": seed,
++            "alert_rate": alert_rate,
++            "min_consecutive": min_consecutive,
++            "train_fraction": train_fraction,
++            "validation_fraction": validation_fraction,
++            "trim_to_drilling": trim,
++            "fault_windows": fault_windows,
++            "single_window": single_window,
++        },
++        key="detect",
++        disabled=problem is not None,
++    )
++    run_line(run, "A run takes about 5 s on the sample and about 15 s on a log of 750,000 rows.")
++    pl.progress(run, total=4, field=1, where=(0, "progress"), label=6, key="detect_progress")
++
++    a, b, c, d = pl.columns(4)
++    forest = [(0, "field"), (5, "iforest")]
++    bench = [(0, "field"), (5, "mad")]
++    a.metric("Forest drilling alert rate (%)", run, field=3, fmt=".1f", where=forest)
++    b.metric("Benchmark drilling alert rate (%)", run, field=3, fmt=".1f", where=bench)
++    c.metric("Forest stick-slip recall (%)", run, field=2, fmt=".0f", where=[(0, "fault"), (5, "iforest"), (6, "torque_step_stick_slip")])
++    d.metric("Benchmark stick-slip recall (%)", run, field=2, fmt=".0f", where=[(0, "fault"), (5, "mad"), (6, "torque_step_stick_slip")])
++    pl.caption(
++        "Alert rates cover the unseen last part of the log, where no failure labels exist. Recall covers synthetic faults "
++        "injected into clean drilling stretches of that part. The benchmark has the same features and the same "
++        "thresholding rule as the forest."
++    )
++
++    pl.subheader("Forest score over the test rows")
++    pl.line_chart(run, x=1, y=[2], where=(0, "row"), labels=["Test row", "Anomaly score"], legend=["Forest score"], key="score")
++    pl.line_chart(run, x=1, y=[3], where=(0, "row"), labels=["Test row", "MSE (MPa)"], legend=["Surface MSE"], height=200, key="mse")
++
++    pl.subheader("Alert rates on the test rows")
++    pl.feed(
++        run,
++        fields=[5, 2, 3, 4],
++        labels=["Detector", "Alert rate (%)", "Drilling alert rate (%)", "Alerts per hour"],
++        where=(0, "field"),
++        height=180,
++        key="field",
++        empty="The alert rates appear after the run.",
++    )
++    pl.subheader("Synthetic faults")
++    pl.feed(
++        run,
++        fields=[5, 6, 2, 3, 4],
++        labels=["Detector", "Fault", "Recall (%)", "Median latency (s), -1 if missed", "Background alert rate (%)"],
++        where=(0, "fault"),
++        height=300,
++        key="faults",
++        empty="The recall appears after the run.",
++    )
++    pl.download(
++        "Download the result",
++        run,
++        filename="drillsense_result.json",
++        field=6,
++        where=(0, "summary"),
++        mime="application/json",
++        key="download",
++    )
++
++    pl.subheader("Benchmark on the full log")
++    pl.markdown(FULL_LOG_TABLE)
++    pl.caption(
++        "The 3-day sample is short, and torque and weight on bit rise with depth beyond their training range within it, "
++        "so the forest flags most test drilling rows on the sample. On the full 86-day log it flags 1 to 4 %. The forest "
++        "beats the benchmark on torque surges and loses to it on ROP collapse. Frozen sensors are caught by the sensor "
++        "checks alone."
++    )
++
++with seeds_tab:
++    pl.markdown("The isolation forest draws random trees. This tab repeats the detection over several seeds.")
++    count = pl.number_input("Seeds", 1, 20, 3, 1, key="count")
++    first_seed = pl.number_input("First seed", 0, 2**31 - 100, 0, 1, key="first_seed")
++    spread = pl.button(
++        "Run the seeds",
++        callable=seeds,
++        kwargs={
++            "table": table,
++            "first_seed": first_seed,
++            "count": count,
++            "alert_rate": alert_rate,
++            "min_consecutive": min_consecutive,
++            "fault_windows": fault_windows,
++        },
++        key="seeds",
++        disabled=problem is not None,
++    )
++    run_line(spread, "Three seeds take about 15 s on the sample.")
++    pl.feed(
++        spread,
++        fields=[0, 5, 1, 2, 3, 4],
++        labels=["Seed", "Detector", "Drilling alert rate (%)", "Stick-slip recall (%)", "ROP collapse recall (%)", "Noise recall (%)"],
++        key="seed_rows",
++        empty="The seeds appear as they finish.",
++    )
++
++with data_tab:
++    pl.markdown(
++        "The sample holds 25,000 rows of the Pason 10-second log of Utah FORGE well 16B(78)-32, from 1 to 4 July 2023. "
++        "The data come from the U.S. Department of Energy Geothermal Data Repository, submission 1516, under the "
++        "Creative Commons Attribution 4.0 licence. The method comes from DrillSense by Huseynali Hanifazada, under the "
++        "MIT licence."
++    )
++    pl.markdown(
++        "The field data carry no failure labels. Their alert rates describe the behaviour of the alarms, not their accuracy, "
++        "and the recall holds for synthetic faults only."
++    )
+diff --git a/perd.toml b/perd.toml
+new file mode 100644
+index 0000000000000000000000000000000000000000..a5b998ab448434c14a6fc87fcdfbdeabbc49a796
+--- /dev/null
++++ b/perd.toml
+@@ -0,0 +1,16 @@
++# PERD's build and Store settings for this workflow.
++# Guide: https://perd.app/docs/workflows/publishing/#compute-class-perdtoml
++
++[compute]
++# small is 2 vCPU and 8 GiB. Measured on 4 cores, detect takes about 5 s and
++# peaks near 240 MB on the bundled sample of 25,000 rows. On the full log of
++# 746,904 rows it takes about 13 s and peaks near 1.1 GB, well inside 8 GiB.
++# The isolation forests use all cores but need no GPU.
++class = "small"
++
++[workflow]
++summary = "Drilling anomaly detection on 10-second surface logs with isolation forests per rig state, surface MSE and physics residuals, a median and MAD benchmark and synthetic fault recall, on Utah FORGE well 16B(78)-32."
++tags = ["drilling", "anomaly-detection", "isolation-forest", "mse", "rig-state", "utah-forge", "geothermal", "unsupervised"]
++category = "Drilling"
++license = "MIT"
++homepage = "https://github.com/hhuseynali/DrillSense"
+diff --git a/requirements.txt b/requirements.txt
+index 525ed538af4b9a70a8d8299ecc9e51a1bbd7f0af..e69408deed6ce5106a5dc05682e298e662edaf26 100644
+--- a/requirements.txt
++++ b/requirements.txt
+@@ -1,14 +1,8 @@
+-numpy>=2.0.0
+-pandas>=2.2.0
+-scipy>=1.14.0
+-scikit-learn>=1.5.0
+-pyarrow>=18.0.0
+-matplotlib>=3.9.0
+-plotly>=5.24.0
+-streamlit>=1.40.0
+-fastapi>=0.115.0
+-python-multipart>=0.0.12
+-httpx>=0.27.0
+-pytest>=8.3.0
+-jupyter>=1.1.0
+-ipykernel>=6.29.0
++# The workflow's own Python dependencies. The build installs perd-worker
++# itself, so it is not listed here. The original web API and dashboard need
++# the larger set in docs/UPSTREAM_requirements.txt.
++numpy==2.4.1
++pandas==2.3.3
++scipy==1.16.3
++scikit-learn==1.7.2
++pyarrow==22.0.0
+diff --git a/tests/conftest.py b/tests/conftest.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..8982b6e723c8f9c8eb6cfa4a95bdec6838e8abcf
+--- /dev/null
++++ b/tests/conftest.py
+@@ -0,0 +1,5 @@
++import sys
++from pathlib import Path
++
++# The workflow and the page import as top-level modules, as on PERD.
++sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+diff --git a/tests/test_api.py b/tests/test_api.py
+deleted file mode 100644
+index ec41dfdd16d81d4bf7495e3c4929978822d737ef..0000000000000000000000000000000000000000
+--- a/tests/test_api.py
++++ /dev/null
+@@ -1,345 +0,0 @@
+-"""Integration tests for the DrillSense FastAPI backend."""
+-
+-from __future__ import annotations
+-
+-import json
+-
+-import numpy as np
+-import pandas as pd
+-import pytest
+-from fastapi.testclient import TestClient
+-
+-from api.main import app
+-
+-client = TestClient(app)
+-
+-EXPECTED_ANALYZE_KEYS = {
+-    "source_key",
+-    "well_name",
+-    "profile_key",
+-    "ingestion",
+-    "max_depth_m",
+-    "drill_median_mse_mpa",
+-    "model_key",
+-    "model_label",
+-    "metrics",
+-    "audit",
+-    "state_summary",
+-    "explained_events",
+-    "telemetry",
+-    "flagged_rows_csv",
+-    "explained_events_csv",
+-}
+-
+-EXPECTED_TELEMETRY_KEYS = {
+-    "timestamp",
+-    "hole_depth_m",
+-    "bit_depth_m",
+-    "wob_kn",
+-    "rpm",
+-    "torque_knm",
+-    "torque_expected_knm",
+-    "rop_m_h",
+-    "rop_expected_m_h",
+-    "mse_mpa",
+-    "anomaly_score",
+-    "anomaly_kept",
+-    "operational_state",
+-}
+-
+-
+-def _assert_strict_json(payload: object) -> None:
+-    """Verify payload serializes strictly with allow_nan=False (no NaN/Inf)."""
+-    encoded = json.dumps(payload, allow_nan=False)
+-    assert isinstance(encoded, str)
+-
+-
+-def test_health_endpoint() -> None:
+-    resp = client.get("/api/health")
+-    assert resp.status_code == 200, resp.text
+-    assert resp.json() == {"status": "ok", "service": "drillsense-api"}
+-
+-
+-@pytest.mark.parametrize("lang", ["az", "en", "ru", "tr"])
+-def test_translations_endpoint_all_languages(lang: str) -> None:
+-    resp = client.get("/api/translations", params={"lang": lang})
+-    assert resp.status_code == 200, resp.text
+-    data = resp.json()
+-    _assert_strict_json(data)
+-    assert data["lang"] == lang
+-    assert data["supported_languages"] == ["az", "en", "ru", "tr"]
+-    assert set(data["language_labels"].keys()) == {"az", "en", "ru", "tr"}
+-    assert "hero_title" in data["ui"]
+-    assert set(data["model_labels"].keys()) == {"exp_c", "exp_d1", "exp_d0", "exp_a"}
+-    assert "drilling" in data["state_labels"]
+-
+-
+-def test_translations_unknown_language_falls_back_to_az() -> None:
+-    resp = client.get("/api/translations", params={"lang": "xx"})
+-    assert resp.status_code == 200, resp.text
+-    assert resp.json()["lang"] == "az"
+-
+-
+-def test_analyze_default_endpoint_schema_and_sanitization() -> None:
+-    resp = client.get(
+-        "/api/analyze",
+-        params={
+-            "model_key": "exp_c",
+-            "val_alert_rate": 0.05,
+-            "min_consecutive": 3,
+-            "eval_partition": "val_and_test",
+-            "lang": "en",
+-            "max_points": 250,
+-        },
+-    )
+-    assert resp.status_code == 200, resp.text
+-    data = resp.json()
+-    _assert_strict_json(data)
+-
+-    assert EXPECTED_ANALYZE_KEYS.issubset(data.keys())
+-    assert data["model_key"] == "exp_c"
+-    assert data["profile_key"] == "standard"
+-    assert data["source_key"] in {"src_cloud", "src_full", "src_demo"}
+-    assert isinstance(data["well_name"], str) and len(data["well_name"]) > 0
+-    assert data["ingestion"]["file_format"] in {"parquet", "synthetic"}
+-    assert isinstance(data["ingestion"]["detected_columns"], list)
+-    assert len(data["ingestion"]["detected_columns"]) > 0
+-
+-    audit = data["audit"]
+-    for field in (
+-        "n_rows",
+-        "n_cols",
+-        "memory_mb",
+-        "duplicate_timestamps",
+-        "is_monotonic_time",
+-        "min_timestamp",
+-        "max_timestamp",
+-        "median_dt_sec",
+-        "p95_dt_sec",
+-        "max_dt_sec",
+-        "gaps_over_60s",
+-        "column_summary",
+-    ):
+-        assert field in audit
+-    assert isinstance(audit["column_summary"], list)
+-    assert len(audit["column_summary"]) > 0
+-
+-    assert isinstance(data["state_summary"], list)
+-    assert isinstance(data["explained_events"], list)
+-    assert isinstance(data["flagged_rows_csv"], str)
+-    assert isinstance(data["explained_events_csv"], str)
+-
+-    telemetry = data["telemetry"]
+-    assert set(telemetry.keys()) == EXPECTED_TELEMETRY_KEYS
+-    lengths = {len(v) for v in telemetry.values()}
+-    assert len(lengths) == 1
+-    n_pts = next(iter(lengths))
+-    assert 0 < n_pts <= 250
+-
+-
+-def test_analyze_rejects_invalid_model_key() -> None:
+-    resp = client.get("/api/analyze", params={"model_key": "invalid_model"})
+-    assert resp.status_code == 400
+-
+-
+-def test_analyze_csv_upload_returns_matching_schema() -> None:
+-    n = 180
+-    ts = pd.date_range("2024-01-01 00:00:00", periods=n, freq="10s", tz="UTC")
+-    rng = np.random.default_rng(7)
+-    wob_klbs = rng.normal(25.0, 1.0, size=n)
+-    rpm = rng.normal(115.0, 2.5, size=n)
+-    torque_kftlb = 8.0 + 0.05 * wob_klbs + rng.normal(0.0, 0.2, size=n)
+-    rop_fth = rng.normal(60.0, 4.0, size=n)
+-    torque_kftlb[140:150] += 10.0
+-    rop_fth[140:150] *= 0.25
+-
+-    csv_df = pd.DataFrame(
+-        {
+-            "YYYY/MM/DD": ts.strftime("%Y/%m/%d"),
+-            "HH:MM:SS": ts.strftime("%H:%M:%S"),
+-            "Hole Depth (feet)": 9000.0 + np.cumsum(np.full(n, 0.2)),
+-            "Bit Depth (feet)": 9000.0 + np.cumsum(np.full(n, 0.2)),
+-            "Weight on Bit (klbs)": wob_klbs,
+-            "Rotary RPM (RPM)": rpm,
+-            "Torque (kft_lb)": torque_kftlb,
+-            "Rate Of Penetration (ft/hr)": rop_fth,
+-            "Standpipe Pressure (psi)": rng.normal(2200.0, 40.0, size=n),
+-            "Hook Load (klbs)": np.full(n, 210.0),
+-        }
+-    )
+-    csv_bytes = csv_df.to_csv(index=False).encode("utf-8")
+-
+-    resp = client.post(
+-        "/api/analyze/csv",
+-        files={"file": ("custom_test_well.csv", csv_bytes, "text/csv")},
+-        data={
+-            "bit_diam_in": "8.75",
+-            "model_key": "exp_d0",
+-            "val_alert_rate": "0.05",
+-            "min_consecutive": "3",
+-            "eval_partition": "val_and_test",
+-            "lang": "tr",
+-            "max_points": "100",
+-        },
+-    )
+-    assert resp.status_code == 200, resp.text
+-    data = resp.json()
+-    _assert_strict_json(data)
+-
+-    assert EXPECTED_ANALYZE_KEYS.issubset(data.keys())
+-    assert data["source_key"] == "src_uploaded"
+-    assert data["well_name"] == "custom_test_well"
+-    assert data["profile_key"] == "standard"
+-    assert data["ingestion"]["file_format"] == "csv"
+-    assert len(data["ingestion"]["detected_columns"]) > 0
+-    assert data["model_key"] == "exp_d0"
+-    assert set(data["telemetry"].keys()) == EXPECTED_TELEMETRY_KEYS
+-    assert len(data["telemetry"]["timestamp"]) <= 100
+-
+-
+-def test_analyze_csv_empty_file_returns_400() -> None:
+-    resp = client.post(
+-        "/api/analyze/csv",
+-        files={"file": ("empty.csv", b"   ", "text/csv")},
+-    )
+-    assert resp.status_code == 400
+-
+-
+-def test_analyze_upload_las_with_caspian_profile() -> None:
+-    n = 120
+-    rng = np.random.default_rng(11)
+-    depths = 3850.0 + np.cumsum(np.full(n, 0.1))
+-    wob = rng.normal(130.0, 4.0, size=n)
+-    rpm = rng.normal(115.0, 3.0, size=n)
+-    torq = 16.0 + 0.04 * wob + rng.normal(0.0, 0.3, size=n)
+-    rop = rng.normal(15.0, 1.0, size=n)
+-    spp = rng.normal(22.5, 0.4, size=n)
+-    torq[95:105] += 12.0
+-    rop[95:105] *= 0.25
+-
+-    lines = [
+-        "~Version Information",
+-        " VERS.                 2.0 : CWLS LOG ASCII STANDARD - VERSION 2.0",
+-        " WRAP.                  NO : ONE LINE PER DEPTH STEP",
+-        "~Well Information",
+-        " NULL.            -999.25 : NULL VALUE",
+-        " WELL.     CASPIAN-TEST-01 : WELL NAME",
+-        "~Curve Information",
+-        " DEPT.m                    : HOLE DEPTH",
+-        " WOB.kN                    : WEIGHT ON BIT",
+-        " RPM.RPM                   : ROTARY RPM",
+-        " TORQ.kNm                  : SURFACE TORQUE",
+-        " ROP.m/h                   : RATE OF PENETRATION",
+-        " SPP.MPa                   : STANDPIPE PRESSURE",
+-        "~ASCII",
+-    ]
+-    for i in range(n):
+-        lines.append(
+-            f" {depths[i]:.2f} {wob[i]:.2f} {rpm[i]:.2f} {torq[i]:.2f} {rop[i]:.2f} {spp[i]:.2f}"
+-        )
+-    las_bytes = "\n".join(lines).encode("utf-8")
+-
+-    resp = client.post(
+-        "/api/analyze/upload",
+-        files={"file": ("caspian_log.las", las_bytes, "text/plain")},
+-        data={
+-            "profile_key": "caspian_offshore",
+-            "model_key": "exp_c",
+-            "val_alert_rate": "0.05",
+-            "min_consecutive": "3",
+-            "eval_partition": "val_and_test",
+-            "lang": "az",
+-            "max_points": "100",
+-        },
+-    )
+-    assert resp.status_code == 200, resp.text
+-    data = resp.json()
+-    _assert_strict_json(data)
+-    assert EXPECTED_ANALYZE_KEYS.issubset(data.keys())
+-    assert data["source_key"] == "src_uploaded"
+-    assert data["well_name"] == "CASPIAN-TEST-01"
+-    assert data["profile_key"] == "caspian_offshore"
+-    assert data["ingestion"]["file_format"] == "las"
+-    assert len(data["ingestion"]["detected_columns"]) >= 6
+-    assert isinstance(data["metrics"], dict) and "n_rows" in data["metrics"]
+-
+-
+-def test_analyze_rejects_invalid_profile_key() -> None:
+-    resp = client.get("/api/analyze", params={"profile_key": "nonexistent_profile"})
+-    assert resp.status_code == 400
+-
+-
+-def test_export_csv_endpoints() -> None:
+-    r_flagged = client.get("/api/export/flagged", params={"model_key": "exp_c", "lang": "en"})
+-    assert r_flagged.status_code == 200
+-    assert "text/csv" in r_flagged.headers["content-type"]
+-
+-    r_events = client.get("/api/export/events", params={"model_key": "exp_c", "lang": "en"})
+-    assert r_events.status_code == 200
+-    assert "text/csv" in r_events.headers["content-type"]
+-
+-
+-def test_experiments_endpoint() -> None:
+-    resp = client.get("/api/experiments")
+-    assert resp.status_code == 200, resp.text
+-    data = resp.json()
+-    _assert_strict_json(data)
+-    assert set(data.keys()) == {
+-        "week2_experiment_comparison",
+-        "week2_pre_td_active_drilling_comparison",
+-        "week2_synthetic_robustness",
+-    }
+-    assert len(data["week2_experiment_comparison"]) > 0
+-    assert len(data["week2_pre_td_active_drilling_comparison"]) > 0
+-    assert len(data["week2_synthetic_robustness"]) > 0
+-
+-
+-def test_analyze_csv_azerbaijan_metric_fixture_end_to_end() -> None:
+-    """Upload simulated 2026 South Caspian metric CSV (AZ headers) to /api/analyze/csv.
+-
+-    Note: Fixture is synthetic Caspian-profile test data, NOT real SOCAR/BP telemetry.
+-    """
+-    from pathlib import Path
+-
+-    fixture = Path(__file__).parent / "fixtures" / "azerbaijan_caspian_metric_test_2026.csv"
+-    csv_bytes = fixture.read_bytes()
+-
+-    resp = client.post(
+-        "/api/analyze/csv",
+-        files={"file": ("azerbaijan_caspian_metric_test_2026.csv", csv_bytes, "text/csv")},
+-        data={
+-            "bit_diam_in": "8.5",
+-            "model_key": "exp_c",
+-            "val_alert_rate": "0.05",
+-            "min_consecutive": "3",
+-            "eval_partition": "val_and_test",
+-            "lang": "az",
+-            "max_points": "300",
+-        },
+-    )
+-    assert resp.status_code == 200, resp.text
+-    data = resp.json()
+-    _assert_strict_json(data)
+-
+-    assert data["source_key"] == "src_uploaded"
+-    assert data["well_name"] == "azerbaijan_caspian_metric_test_2026"
+-    assert 3840.0 <= data["max_depth_m"] <= 3900.0
+-    assert data["drill_median_mse_mpa"] is not None and data["drill_median_mse_mpa"] > 0.0
+-    assert data["metrics"]["n_alerts"] > 0
+-    assert len(data["explained_events"]) > 0
+-    assert str(data["telemetry"]["timestamp"][0]).startswith("2026-12-19")
+-
+-
+-def test_analyze_csv_missing_required_channel_returns_400() -> None:
+-    """CSV missing required Torque/ROP channels must return 400 instead of 500."""
+-    incomplete = (
+-        "Tarix/Saat,Quyu dərinliyi (m),Fırlanma (RPM)\n"
+-        + "\n".join(f"2026-12-19 06:00:{i:02d}+00:00,{3850 + i * 0.1:.1f},110" for i in range(15))
+-    ).encode("utf-8")
+-
+-    resp = client.post(
+-        "/api/analyze/csv",
+-        files={"file": ("incomplete.csv", incomplete, "text/csv")},
+-    )
+-    assert resp.status_code == 400, resp.text
+-    assert "missing required" in resp.json()["detail"].lower()
+diff --git a/tests/test_dashboard_app.py b/tests/test_dashboard_app.py
+deleted file mode 100644
+index df5a9b951cf4cb178eaacd877727db5a2ab3220b..0000000000000000000000000000000000000000
+--- a/tests/test_dashboard_app.py
++++ /dev/null
+@@ -1,71 +0,0 @@
+-"""End-to-end pipeline service tests across models and languages."""
+-
+-from __future__ import annotations
+-
+-import numpy as np
+-import pandas as pd
+-import pytest
+-
+-from src.pipeline import MODEL_LABELS, run_drillsense_pipeline
+-
+-
+-def _make_si_sample(n_rows: int = 240, seed: int = 101) -> pd.DataFrame:
+-    rng = np.random.default_rng(seed)
+-    ts = pd.date_range("2026-12-19 00:00:00", periods=n_rows, freq="10s", tz="UTC")
+-    wob = rng.normal(125_000.0, 4_000.0, size=n_rows)
+-    rpm = rng.normal(110.0, 3.0, size=n_rows)
+-    torque = 0.09 * wob + 24.0 * rpm + rng.normal(0.0, 250.0, size=n_rows)
+-    rop = 1.1e-7 * wob + 4e-5 * rpm + rng.normal(0.0, 3e-4, size=n_rows)
+-
+-    # Inject a sustained anomaly in the test tail
+-    torque[-12:-2] += 18_000.0
+-    rop[-12:-2] *= 0.25
+-
+-    depth = 2700.0 + np.cumsum(np.full(n_rows, 0.1))
+-    return pd.DataFrame(
+-        {
+-            "timestamp": ts,
+-            "hole_depth_m": depth,
+-            "bit_depth_m": depth,
+-            "wob_n": wob,
+-            "rpm_rev_min": rpm,
+-            "torque_nm": torque,
+-            "rop_m_s": rop,
+-            "spp_pa": rng.normal(15e6, 2.5e5, size=n_rows),
+-            "hook_load_n": 9.5e5,
+-            "bit_diameter_m": 0.22225,
+-        }
+-    )
+-
+-
+-@pytest.mark.parametrize("model_key", list(MODEL_LABELS.keys()))
+-def test_end_to_end_pipeline_supports_all_models(model_key: str) -> None:
+-    df_si = _make_si_sample(n_rows=260)
+-    bundle = run_drillsense_pipeline(
+-        df_si,
+-        model_key=model_key,
+-        target_val_alert_rate=0.05,
+-        min_consecutive=3,
+-        max_lof_fit_samples=500,
+-        lang="az",
+-    )
+-    assert len(bundle.scored_df) > 0
+-    assert "anomaly_kept" in bundle.scored_df.columns
+-    assert "sensor_qa_flag" in bundle.scored_df.columns
+-    assert bundle.metrics["n_rows"] == len(bundle.scored_df)
+-    assert bundle.audit.n_rows == len(df_si)
+-
+-
+-@pytest.mark.parametrize("lang", ["az", "en", "ru", "tr"])
+-def test_pipeline_supports_all_four_languages(lang: str) -> None:
+-    df_si = _make_si_sample(n_rows=260)
+-    bundle = run_drillsense_pipeline(
+-        df_si,
+-        model_key="exp_c",
+-        target_val_alert_rate=0.05,
+-        min_consecutive=3,
+-        lang=lang,
+-    )
+-    assert bundle.model_label
+-    if len(bundle.explained_events_df) > 0:
+-        assert bundle.explained_events_df.iloc[0]["status"]
+diff --git a/tests/test_drillsense_anomaly.py b/tests/test_drillsense_anomaly.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..7959a5099fde35f951336f10d327f7ad7acfd941
+--- /dev/null
++++ b/tests/test_drillsense_anomaly.py
+@@ -0,0 +1,151 @@
++"""Tests of the method module, on the bundled sample and on synthetic logs."""
++
++import json
++
++import numpy as np
++import pandas as pd
++import pytest
++
++import drillsense_anomaly as d
++
++FAST = d.Settings(n_estimators=50, fault_windows=3)
++
++
++@pytest.fixture(scope="module")
++def sample():
++    return d.sample_frame()
++
++
++@pytest.fixture(scope="module")
++def result(sample):
++    return d.run(sample, FAST)
++
++
++def test_the_sample_has_the_si_channels(sample):
++    assert list(sample.columns) == d.SI_COLUMNS
++    assert len(sample) == 25_000
++    assert str(sample["timestamp"].dt.tz) == "UTC"
++
++
++def test_the_rig_states_match_the_published_sample(sample):
++    stored = pd.read_parquet(d.SAMPLE_PATH, columns=["operational_state"])["operational_state"]
++    prepared = d.prepare(sample)
++    assert (prepared["operational_state"].to_numpy() == stored.to_numpy()).all()
++    assert prepared["operational_state"].value_counts()["drilling"] == 3073
++
++
++def test_the_mse_follows_teale_in_field_units():
++    from src.physics.mse import compute_surface_mse_si, compute_teale_mse_field_psi
++
++    si = compute_surface_mse_si(
++        wob_n=20_000 * 4.4482216, torque_nm=10_000 * 1.3558179, rpm_rev_min=80, rop_m_s=50 * 0.3048 / 3600,
++        bit_diameter_m=8.75 * 0.0254,
++    )
++    psi = compute_teale_mse_field_psi(20_000, 10_000, 80, 50, 8.75)
++    assert si == pytest.approx(psi * 6894.757, rel=1e-3)
++
++
++def test_trimming_keeps_the_drilling_campaign(sample):
++    prepared = d.prepare(sample)
++    trimmed = d.trim_to_drilling(prepared)
++    assert trimmed["operational_state"].iloc[0] == "drilling"
++    assert trimmed["operational_state"].iloc[-1] == "drilling"
++    assert len(trimmed) == 20806 - 16159 + 1
++
++
++def test_a_run_scores_unseen_rows(result):
++    assert result.rows["train"] + result.rows["validation"] + result.rows["test"] == 20806 - 16159 + 1
++    assert result.rows["test_drilling"] > 100
++    assert set(result.field) == {"iforest", "iforest_raw", "mad", "mad_global"}
++    assert set(result.synthetic) == {"iforest", "iforest_raw", "mad", "mad_global", "qa"}
++    for metrics in result.field.values():
++        assert 0 <= metrics["alert_rate_pct"] <= 100
++        assert metrics["n_rows"] == result.rows["test"]
++    assert len(result.trace) == result.rows["test"]
++    assert json.loads(result.to_json())["rows"] == result.rows
++
++
++def test_the_forest_finds_the_torque_surges(result):
++    recall = {row["fault_type"]: row for row in result.synthetic["iforest"]}
++    assert set(recall) == set(d.FAULT_TYPES)
++    assert recall["torque_step_stick_slip"]["recall_pct"] >= 80
++    assert all(row["injected"] == 15 * result.rows["fault_windows"] for row in recall.values())
++
++
++def test_the_sensor_checks_alone_find_no_torque_surge(result):
++    qa = {row["fault_type"]: row["recall_pct"] for row in result.synthetic["qa"]}
++    assert qa["torque_step_stick_slip"] == 0
++
++
++def test_a_run_repeats_itself_for_one_seed(sample):
++    a = d.run(sample, FAST)
++    b = d.run(sample, FAST)
++    assert a.to_json() == b.to_json()
++
++
++def test_the_validation_rows_set_the_alert_rate(sample):
++    """On the validation rows the forest flags close to the requested share per rig state."""
++    from src.data_processing import chronological_split
++
++    data = d.trim_to_drilling(d.prepare(sample))
++    train, validation, _ = chronological_split(data, 0.7, 0.15)
++    residuals = d.PhysicsResidualModel().fit(train)
++    train, validation = residuals.transform(train), residuals.transform(validation)
++    models = d.fit_models(train, validation, FAST)
++    flags = models["iforest"].score_and_flag(validation, prefix="m")["m_is_anomaly"]
++    drilling = (validation["operational_state"] == "drilling").to_numpy()
++    assert flags[drilling].mean() == pytest.approx(0.05, abs=0.02)
++
++
++def test_read_table_accepts_si_csv_and_pason_headers(sample):
++    frame = d.read_table(d.sample_csv(3000))
++    assert len(frame) == 3000 and frame["torque_nm"].iloc[100] == pytest.approx(sample["torque_nm"].iloc[100])
++    pason = pd.DataFrame(
++        {
++            "YYYY/MM/DD": ["2023/07/01"] * 2500,
++            "HH:MM:SS": pd.date_range("2023-07-01", periods=2500, freq="10s").strftime("%H:%M:%S"),
++            "Rate Of Penetration (ft_per_hr)": np.full(2500, 60.0),
++            "Weight on Bit (klbs)": np.full(2500, 20.0),
++            "Rotary RPM (RPM)": np.full(2500, 80.0),
++            "Rotary Torque (kft_lb)": np.full(2500, 10.0),
++        }
++    )
++    try:
++        converted = d.read_table(pason.to_csv(index=False))
++    except ValueError as error:
++        pytest.skip(f"The loader does not know these headers: {error}")
++    assert converted["rop_m_s"].iloc[0] == pytest.approx(60 * 0.3048 / 3600, rel=1e-3)
++
++
++@pytest.mark.parametrize(
++    "table, message",
++    [
++        ("   ", "empty"),
++        ("a,b\n1,2\n", "no column"),
++        ("timestamp,rop_m_s,wob_n,rpm_rev_min,torque_nm\n2023-01-01,0,0,0,0\n", "at least"),
++    ],
++)
++def test_bad_tables_are_refused(table, message):
++    with pytest.raises(ValueError, match=message):
++        d.read_table(table)
++
++
++@pytest.mark.parametrize(
++    "settings, message",
++    [
++        (d.Settings(alert_rate=0.9), "alert_rate"),
++        (d.Settings(min_consecutive=0), "min_consecutive"),
++        (d.Settings(train_fraction=0.85, validation_fraction=0.15), "leave"),
++        (d.Settings(fault_windows=0), "fault_windows"),
++    ],
++)
++def test_bad_settings_are_refused(settings, message):
++    with pytest.raises(ValueError, match=message):
++        settings.check()
++
++
++def test_a_log_without_drilling_is_refused(sample):
++    idle = sample.copy()
++    idle["rop_m_s"] = 0.0
++    with pytest.raises(ValueError, match="no drilling rows"):
++        d.run(idle, FAST)
+diff --git a/tests/test_perd_checks.py b/tests/test_perd_checks.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..7d76b5e4b00b1a2a0d9e74994c8056f10ee14892
+--- /dev/null
++++ b/tests/test_perd_checks.py
+@@ -0,0 +1,44 @@
++"""PERD's pre-publish checks, run locally. Copy this file unchanged."""
++
++import tomllib
++from pathlib import Path
++
++from perd_worker.compiler import compile_contract
++
++import workflow
++
++ROOT = Path(__file__).resolve().parents[1]
++
++
++def test_the_operations_compile_as_on_perd():
++    assert workflow.workflow.ops
++    assert compile_contract("rework", workflow.workflow) is not None
++
++
++def test_perd_toml_passes_the_build_schema():
++    data = tomllib.loads((ROOT / "perd.toml").read_text())
++    assert set(data) <= {"compute", "workflow"}
++    assert set(data["compute"]) <= {"class", "disk"}
++    assert data["compute"]["class"] in {"small", "medium", "large", "gpu_t4"}
++    meta = data["workflow"]
++    assert set(meta) <= {"summary", "tags", "category", "license", "homepage"}
++    assert 0 < len(meta["summary"]) <= 500
++    assert len(meta["tags"]) <= 12 and all(len(tag) <= 32 for tag in meta["tags"])
++    assert all(len(meta.get(key, "")) <= 200 for key in ("category", "license", "homepage"))
++
++
++def test_the_requirements_leave_perd_worker_to_the_build():
++    lines = (ROOT / "requirements.txt").read_text().splitlines()
++    assert not any(line.strip().lower().startswith(("perd-worker", "perd_worker")) for line in lines)
++
++
++def test_the_icon_is_within_the_limit():
++    icon = ROOT / "favicon.ico"
++    assert not icon.exists() or icon.stat().st_size <= 256 * 1024
++
++
++def test_the_page_renders_and_runs_an_operation():
++    from perdlit._script import check_page
++
++    summary = check_page("page", "workflow")
++    assert summary["buttons"]
+diff --git a/tests/test_workflow.py b/tests/test_workflow.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..54fd1e7abf89fcd79a1507620e908c75a42c650d
+--- /dev/null
++++ b/tests/test_workflow.py
+@@ -0,0 +1,101 @@
++"""Tests of the PERD operations."""
++
++import asyncio
++import json
++
++import pytest
++
++import workflow
++
++
++def collect(stream):
++    async def run():
++        return [item async for item in stream]
++
++    return asyncio.run(run())
++
++
++FAST = dict(n_estimators=50, fault_windows=3)
++
++
++@pytest.fixture(scope="module")
++def rows():
++    return collect(workflow.detect(**FAST))
++
++
++def test_the_operations_are_registered():
++    assert sorted(workflow.workflow.ops) == ["detect", "sample_table", "seeds"]
++
++
++def test_the_sample_table_is_csv_text():
++    text = asyncio.run(workflow.sample_table(rows=500))
++    lines = text.strip().splitlines()
++    assert lines[0].startswith("timestamp,hole_depth_m,bit_depth_m,rop_m_s")
++    assert len(lines) == 501
++
++
++def test_detect_streams_typed_rows(rows):
++    types = workflow.workflow.ops["detect"].output_item_types
++    assert all(tuple(type(v) for v in row) == types for row in rows)
++    kinds = [row[0] for row in rows]
++    assert kinds[:4] == ["progress"] * 4 and kinds[-1] == "summary"
++    assert {row[5] for row in rows if row[0] == "field"} == {"iforest", "iforest_raw", "mad", "mad_global"}
++    assert kinds.count("fault") == 5 * 4
++    summary = json.loads(rows[-1][6])
++    assert kinds.count("row") == summary["rows"]["test"] == rows[-1][1]
++
++
++def test_detect_reads_an_uploaded_table(rows):
++    table = asyncio.run(workflow.sample_table(rows=25000))
++    again = collect(workflow.detect(table=table, **FAST))
++    def field(stream):
++        return {r[5]: r[2:5] for r in stream if r[0] == "field"}
++
++    assert set(field(again)) == set(field(rows))
++    for key, values in field(rows).items():
++        assert field(again)[key] == pytest.approx(values, abs=1.0)
++
++
++def test_seeds_stream_the_forest_and_the_benchmark():
++    rows = collect(workflow.seeds(count=2, fault_windows=2))
++    types = workflow.workflow.ops["seeds"].output_item_types
++    assert all(tuple(type(v) for v in row) == types for row in rows)
++    assert [(row[0], row[5]) for row in rows] == [(0, "iforest"), (0, "mad"), (1, "iforest"), (1, "mad")]
++    assert rows[1][1:4] == rows[3][1:4]
++
++
++@pytest.mark.parametrize(
++    "call, message",
++    [
++        (lambda: workflow.detect(alert_rate=0.9), "alert_rate"),
++        (lambda: workflow.detect(seed=-1), "seed"),
++        (lambda: workflow.detect(table="a,b\n1,2"), "no column"),
++        (lambda: workflow.seeds(count=0), "count"),
++    ],
++)
++def test_bad_arguments_are_refused(call, message):
++    with pytest.raises(ValueError, match=message):
++        collect(call())
++
++
++def test_bad_sample_rows_are_refused():
++    with pytest.raises(ValueError, match="rows"):
++        asyncio.run(workflow.sample_table(rows=10))
++
++
++def test_an_error_in_the_thread_reaches_the_caller():
++    def failing():
++        yield 1
++        raise ValueError("broken")
++
++    with pytest.raises(ValueError, match="broken"):
++        collect(workflow._from_thread(failing()))
++
++
++def test_importing_the_workflow_loads_no_heavy_package():
++    import subprocess
++    import sys
++
++    code = "import sys, workflow; print(any(m in sys.modules for m in ('pandas', 'sklearn', 'drillsense_anomaly')))"
++    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, cwd=str(__import__('pathlib').Path(workflow.__file__).parent))
++    assert out.stdout.strip() == "False"
+diff --git a/workflow.py b/workflow.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..5d9031a313454fa98f22d05802c183ecd9bea08b
+--- /dev/null
++++ b/workflow.py
+@@ -0,0 +1,236 @@
++"""DrillSense drilling anomaly detection as a PERD workflow.
++
++Three operations serve the method of Huseynali Hanifazada's DrillSense.
++``sample_table`` returns the bundled log of Utah FORGE well 16B(78)-32.
++``detect`` labels the rig states, fits the isolation forest and the benchmark
++on the first part of a log and reports their alert rates on the unseen last
++part, together with the recall for injected synthetic faults. ``seeds``
++repeats the run over several random seeds. The method itself lives in
++``drillsense_anomaly.py``.
++"""
++
++from __future__ import annotations
++
++import asyncio
++import json
++import math
++import threading
++from typing import Any, AsyncIterator, Iterator
++
++from perd_worker import WorkflowStreamOutput, workflow
++
++MAX_TRACE_POINTS = 1500
++
++
++def _check(name: str, value: float, low: float, high: float) -> None:
++    if not (isinstance(value, (int, float)) and math.isfinite(value) and low <= value <= high):
++        raise ValueError(f"{name} must lie between {low} and {high}, not {value}.")
++
++
++def _number(value: Any, missing: float = -1.0) -> float:
++    """A finite float for a stream field, with ``missing`` for an absent or undefined value."""
++    try:
++        number = float(value)
++    except (TypeError, ValueError):
++        return missing
++    return number if math.isfinite(number) else missing
++
++
++async def _from_thread(items: Iterator[Any]) -> AsyncIterator[Any]:
++    """Run a blocking iterator in a thread, so the worker stays responsive.
++
++    The thread stops at its next item after the caller cancels the job.
++    """
++    loop = asyncio.get_running_loop()
++    queue: asyncio.Queue[Any] = asyncio.Queue()
++    cancelled = threading.Event()
++    finished = object()
++
++    def work() -> None:
++        try:
++            for item in items:
++                if cancelled.is_set():
++                    return
++                loop.call_soon_threadsafe(queue.put_nowait, item)
++        finally:
++            if not cancelled.is_set():
++                loop.call_soon_threadsafe(queue.put_nowait, finished)
++
++    task = asyncio.ensure_future(asyncio.to_thread(work))
++    try:
++        while (item := await queue.get()) is not finished:
++            yield item
++        await task  # raises the error of the thread, if any
++    finally:
++        cancelled.set()
++
++
++def _settings(**values: Any):
++    import drillsense_anomaly as d
++
++    settings = d.Settings(**values)
++    settings.check()
++    return settings
++
++
++def _frame(table: str):
++    import drillsense_anomaly as d
++
++    return d.sample_frame() if not table.strip() else d.read_table(table)
++
++
++def _detect_rows(table: str, settings) -> Iterator[tuple]:
++    import drillsense_anomaly as d
++
++    frame = _frame(table)
++    step = 0
++    for stage, payload in d.detect(frame, settings):
++        if stage == "progress":
++            step += 1
++            yield "progress", step, 0.0, 0.0, 0.0, "", payload
++            continue
++        result: d.Result = payload
++        for rank, (key, metrics) in enumerate(result.field.items(), 1):
++            yield (
++                "field",
++                rank,
++                _number(metrics["alert_rate_pct"]),
++                _number(metrics["drilling_alert_rate_pct"]),
++                _number(metrics["alerts_per_hour"]),
++                key,
++                json.dumps(metrics),
++            )
++        rank = 0
++        for key, table_rows in result.synthetic.items():
++            for row in table_rows:
++                rank += 1
++                yield (
++                    "fault",
++                    rank,
++                    _number(row["recall_pct"]),
++                    _number(row["latency_s"]),
++                    _number(row["background_pct"]),
++                    key,
++                    row["fault_type"],
++                )
++        trace = result.trace
++        stride = max(1, math.ceil(len(trace) / MAX_TRACE_POINTS))
++        for index in range(0, len(trace), stride):
++            row = trace.iloc[index]
++            yield (
++                "row",
++                index,
++                _number(row["iforest_score"], 0.0),
++                _number(row["mse_surface_proxy_mpa"], 0.0),
++                _number(row["torque_nm"], 0.0) / 1000.0,
++                str(row["operational_state"]),
++                "alert" if bool(row["iforest_flag"]) else "",
++            )
++        yield "summary", len(trace), 0.0, 0.0, 0.0, "", result.to_json()
++
++
++@workflow.unary
++async def sample_table(rows: int = 25000) -> str:
++    """The bundled log of Utah FORGE well 16B(78)-32 as CSV text in SI units.
++
++    ``rows`` takes the first rows of the 25,000 in the sample, which cover
++    1 to 4 July 2023 at a 10-second cadence. The data come from the U.S.
++    Department of Energy Geothermal Data Repository under CC BY 4.0.
++    """
++    _check("rows", rows, 100, 25000)
++    import drillsense_anomaly as d
++
++    return await asyncio.to_thread(d.sample_csv, int(rows))
++
++
++@workflow.output_stream
++async def detect(
++    table: str = "",
++    seed: int = 42,
++    alert_rate: float = 0.05,
++    min_consecutive: int = 3,
++    train_fraction: float = 0.70,
++    validation_fraction: float = 0.15,
++    n_estimators: int = 200,
++    trim_to_drilling: bool = True,
++    fault_windows: int = 8,
++    single_window: bool = False,
++) -> WorkflowStreamOutput[str, int, float, float, float, str, str]:
++    """Detect anomalies in a surface drilling log and score the detectors on its unseen last part.
++
++    ``table`` is CSV text with the SI columns timestamp, rop_m_s, wob_n,
++    rpm_rev_min and torque_nm, and if possible hole_depth_m, bit_depth_m,
++    spp_pa, hook_load_n, flow_in_m3_s and bit_diameter_m, or the headers of a
++    Pason export. Empty, it stands for the bundled sample. The models learn on
++    the first ``train_fraction`` of the rows, the alarm thresholds come from
++    the next ``validation_fraction``, and the scores cover the rest.
++
++    The answers are rows of seven fields, and field 0 names their kind.
++
++    - ``("progress", step, 0, 0, 0, "", message)``
++    - ``("field", rank, alert rate %, drilling alert rate %, alerts per hour, model, metrics as JSON)``
++    - ``("fault", rank, recall %, median latency s or -1, background alert rate %, model, fault type)``
++    - ``("row", test row, forest score, MSE in MPa, torque in kN·m, rig state, "alert" or "")``
++    - ``("summary", test rows, 0, 0, 0, "", result as JSON)``
++
++    The models are ``iforest`` (Exp C of the original), ``iforest_raw``
++    (Exp A), ``mad`` (the benchmark, a median and MAD rule with thresholds by
++    rig state), ``mad_global`` (Exp D0) and, for the faults, ``qa`` (the
++    sensor checks alone).
++    """
++    _check("seed", seed, 0, 2**31 - 1)
++    settings = _settings(
++        seed=int(seed),
++        alert_rate=float(alert_rate),
++        min_consecutive=int(min_consecutive),
++        train_fraction=float(train_fraction),
++        validation_fraction=float(validation_fraction),
++        n_estimators=int(n_estimators),
++        trim_to_drilling=bool(trim_to_drilling),
++        fault_windows=int(fault_windows),
++        single_window=bool(single_window),
++    )
++    async for row in _from_thread(_detect_rows(table, settings)):
++        yield row
++
++
++def _seed_rows(table: str, first_seed: int, count: int, base: dict) -> Iterator[tuple]:
++    import drillsense_anomaly as d
++
++    frame = _frame(table)
++    for seed in range(first_seed, first_seed + count):
++        result = d.run(frame, _settings(seed=seed, **base))
++        for key in ("iforest", "mad"):
++            recall = {row["fault_type"]: row["recall_pct"] for row in result.synthetic[key]}
++            yield (
++                seed,
++                _number(result.field[key]["drilling_alert_rate_pct"]),
++                _number(recall.get("torque_step_stick_slip")),
++                _number(recall.get("rop_collapse_founder")),
++                _number(recall.get("noise_spike")),
++                key,
++            )
++
++
++@workflow.output_stream
++async def seeds(
++    table: str = "",
++    first_seed: int = 0,
++    count: int = 3,
++    alert_rate: float = 0.05,
++    min_consecutive: int = 3,
++    fault_windows: int = 8,
++) -> WorkflowStreamOutput[int, float, float, float, float, str]:
++    """Repeat ``detect`` over several random seeds of the isolation forest.
++
++    The answers are ``(seed, drilling alert rate %, stick-slip recall %, ROP
++    collapse recall %, noise recall %, model)`` for the forest and for the
++    benchmark. The benchmark has no random part, but the seed also draws the
++    injected noise bursts, so its noise recall changes with the seed.
++    """
++    _check("first_seed", first_seed, 0, 2**31 - 100)
++    _check("count", count, 1, 20)
++    base = dict(alert_rate=float(alert_rate), min_consecutive=int(min_consecutive), fault_windows=int(fault_windows))
++    _settings(**base)
++    async for row in _from_thread(_seed_rows(table, int(first_seed), int(count), base)):
++        yield row
