@@ -1,0 +1,1934 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..268ba983bb17d5c4f50f4f64d3aa5cf753929ec1
+--- /dev/null
++++ b/CHANGELOG.md
+@@ -0,0 +1,10 @@
++# Changelog
++
++## 0.1.0
++
++- First version as a PERD workflow, ported from the FracDesignMOO notebook of Adam Zainuri.
++- The CatBoost surrogates, the NSGA-II search and the AASF choice follow the notebook and reproduce its test errors and its optimum exactly.
++- The search keeps to the simulated angles and stage counts by default. An option restores the wider space of the notebook, where most designs are extrapolations.
++- Cross-validation over three seeds, a leave-one-angle-out check, a linear benchmark and a mean benchmark stand beside the scores of the surrogates.
++- The best simulated run stands beside the optimized design as a benchmark.
++- The screening of ten model families and the choice of the number of folds are left out. The notebook picked CatBoost for both targets, and the rework uses it directly.
+diff --git a/README.md b/README.md
+index f0744e289b79bba65965f0fec727db5e4d9dac19..4ff4fa131adb9dcc7fb462f79073b5a7d0036bbb 100644
+--- a/README.md
++++ b/README.md
+@@ -1,22 +1,62 @@
+-# Multi Objective Optimization for Hydraulic Fracture Design on Shale Gas Reservoir
+-
+-## General Information
+-This repository contains research and code dedicated to optimizing hydraulic fracture designs in unconventional shale gas reservoirs. By leveraging the PyMOO library, a powerful Python-based multi-objective optimization tool, the project refines key fracture parameters to balance production performance and operational costs.
+-
+-Key Features:
+-- Data-Driven Optimization: Uses simulation data generated from tNavigator to capture fracture responses.
+-- Multi-Objective Approach: Optimize to minimize water production rate and maximize gas production rate.
+-- Python-Based Workflow: Fully integrated with Python, allowing for flexible customization and easy experimentation with different optimization algorithms.
+-
+-## Required Modules
+-- sklearn
+-- pandas
+-- numpy
+-- matplotlib
+-- scikit-learn
+-- scikit-learn-intelex
+-- optuna
+-- pymoo
+-- xgboost
+-- lightgbm
+-- catboost
++# Fracture Design Optimizer
++
++This workflow helps to choose a hydraulic fracture design for a shale gas well that produces much gas and little water. It ports the [FracDesignMOO](https://github.com/adamzainuri01/FracDesignMOO) notebook by Adam Zainuri to PERD, under the MIT licence of the original.
++
++## Method
++
++A table of reservoir simulation runs from tNavigator gives the cumulative water production in STB and the cumulative gas production in MSCF of 385 fracture designs. A design has three parameters, namely the rotation angle of the fracture path, the fracture type (TYPE 1 to TYPE 5) and the number of fracture stages. The bundled table covers all combinations of 7 angles (30, 45, 90, 105, 120, 135 and 150 degrees), 5 types and 11 stage counts (10 to 20).
++
++1. A one-hot encoding turns a design into a vector of 205 zeros and ones, as in the original.
++2. Two CatBoost regressors learn the water total and the gas total from this vector.
++3. The genetic algorithm NSGA-II with mixed variables searches the designs that minimize the predicted water and maximize the predicted gas. The result is a Pareto front, a set of designs where more gas always costs more water.
++4. The augmented achievement scalarization function (AASF) picks one compromise design from the front.
++
++The AASF of a design with normalized objectives $f_1$ (water) and $f_2$ (negative gas) is
++
++$$s = \max_i w_i f_i + \rho \sum_i w_i f_i, \qquad \rho = \frac{1}{1 - \tan \beta} - 1$$
++
++where:
++
++- $f_i$ is objective $i$, scaled between its best (0) and worst (1) value on the front
++- $w_i$ is the weight of objective $i$, 0.2 for water and 0.8 for gas by default
++- $\rho$ is the augmentation factor, about 0.096
++- $\beta$ is the augmentation angle, 5 degrees as in the original
++
++The design with the smallest $s$ is the compromise.
++
++## Operations
++
++- `optimize` fits the surrogates on the table and runs the search. It streams the progress of the generations, the surrogate front, the front of the simulated runs and the compromise designs of both fronts.
++- `evaluate` cross-validates the surrogates against a linear model and the mean, by random 5-fold splits over three seeds, by leaving out one rotation angle at a time and by the 80 to 20 split of the original.
++- `predict` estimates the water and gas totals of one design and flags an extrapolation.
++
++All three accept a CSV table with the columns `rotation_deg`, `frac_type`, `stages`, `water_stb` and `gas_mscf`, or the column names of the original spreadsheet. An empty table stands for the bundled runs, so a first run needs no upload.
++
++## Results
++
++**Reproduction.** On the original 80 to 20 split with seed 42, the rework reproduces the published test errors of the tuned CatBoost models to all printed digits, an RMSE of 3,023.5 STB and an MAE of 2,025.5 STB for water, and an RMSE of 6,441,735 MSCF and an MAE of 4,635,520 MSCF for gas. The grid search of the original chooses the same hyperparameters. NSGA-II with the original settings returns the published compromise design, 105 degrees, TYPE 4 and 19 stages, with a predicted water total of 1,180,387 STB and a predicted gas total of 272,264,738 MSCF. The simulator gave 1,180,780 STB and 272,483,306 MSCF for this design.
++
++**Cross-validation.** The table is small, so the rework scores the surrogates by 5-fold cross-validation over the seeds 0, 1 and 2, with fixed hyperparameters (depth 6, 1,000 iterations, learning rate 0.1).
++
++| Target | CatBoost RMSE | Linear RMSE | Mean RMSE | CatBoost $R^2$ |
++| --- | --- | --- | --- | --- |
++| Water (STB) | 4,067 to 6,874 | 11,760 to 12,040 | 51,980 to 52,010 | 0.982 to 0.994 |
++| Gas (MSCF) | 6.96 to 8.98 million | 20.7 to 20.9 million | 59.7 to 59.8 million | 0.977 to 0.986 |
++
++CatBoost beats both benchmarks clearly when the test designs lie between simulated ones.
++
++**Extrapolation.** With one rotation angle left out at a time, the errors grow about tenfold. CatBoost reaches an RMSE of 39,520 STB for water ($R^2$ 0.42) and 50.7 million MSCF for gas ($R^2$ 0.27), and the linear model does slightly better for gas (48.9 million MSCF). The one-hot encoding carries no notion of the distance between angles or stage counts, so the surrogates cannot predict a design outside the simulated levels. The original search space of 0 to 179 degrees and 1 to 20 stages is therefore mostly extrapolation. With it, 48 of the 100 designs on the surrogate front lie outside the table. The rework searches only the simulated levels by default and keeps the original space as an option.
++
++**Benchmark of the search.** The bundled table holds all combinations of the simulated levels, so the AASF choice can be made directly on the simulated runs. This choice is the same design, 105 degrees, TYPE 4 and 19 stages. The surrogate front matches 52 of the 53 designs on the front of the simulated runs. On this table the surrogates and the search add no information beyond the simulations themselves. They become useful for a table that samples the design space more sparsely.
++
++## Data
++
++The bundled file `data/ahm_results.csv` is a copy of the sheet `AHMResult` of `AHMVAR.xlsx` from the original repository, with the angle written as a number of degrees. The table holds tNavigator simulation results by the author of the original, published in the repository. No separate terms are stated for the data. The model of the reservoir behind the runs is not published.
++
++## Run time
++
++The default optimization takes about 5 seconds and the model check about 6 seconds on two cores. The workflow runs on the `small` compute class.
++
++## Credits
++
++Method, notebook and data by Adam Zainuri, [adamzainuri01/FracDesignMOO](https://github.com/adamzainuri01/FracDesignMOO), MIT licence, copyright 2025 Adam Zainuri. The original README is kept in `docs/UPSTREAM_README.md`. The search uses [pymoo](https://pymoo.org) and the surrogates use [CatBoost](https://catboost.ai).
+diff --git a/data/ahm_results.csv b/data/ahm_results.csv
+new file mode 100644
+index 0000000000000000000000000000000000000000..3186782d7522f0803b91a7b8c4d4bf8be70ced33
+--- /dev/null
++++ b/data/ahm_results.csv
+@@ -0,0 +1,386 @@
++rotation_deg,frac_type,stages,water_stb,gas_mscf
++30,TYPE 1,10,1007327.68142796,51941470.5291749
++30,TYPE 2,10,1035369.70152007,70955392.8778874
++30,TYPE 3,10,1061772.24462688,91146113.9581124
++30,TYPE 4,10,1090638.61384318,114252840.538425
++30,TYPE 5,10,1110827.61548962,134040131.4567
++45,TYPE 1,10,1038178.37107227,70679034.5803124
++45,TYPE 2,10,1071935.5869488,97941506.6705624
++45,TYPE 3,10,1096907.3238949,121933276.397625
++45,TYPE 4,10,1124235.88850102,149615715.690225
++45,TYPE 5,10,1144093.48113117,173352655.004925
++90,TYPE 1,10,1062700.09448008,74901983.0545124
++90,TYPE 2,10,1091812.1785607,98535905.6689124
++90,TYPE 3,10,1120998.50970805,123472636.997325
++90,TYPE 4,10,1149171.93279941,148750395.2295
++90,TYPE 5,10,1169273.57092728,171360578.76585
++105,TYPE 1,10,1054789.99959552,85794505.3973999
++105,TYPE 2,10,1084742.49051713,111063400.455525
++105,TYPE 3,10,1113793.76195744,137831007.275175
++105,TYPE 4,10,1143754.12275015,164628205.203075
++105,TYPE 5,10,1165305.00956493,189696560.3295
++120,TYPE 1,10,1039905.52955072,77532151.1914874
++120,TYPE 2,10,1073003.90207707,103876987.440637
++120,TYPE 3,10,1099612.89018634,129596552.245725
++120,TYPE 4,10,1130057.52627939,156919848.929775
++120,TYPE 5,10,1152437.21386264,181649322.153825
++135,TYPE 1,10,1032248.70142698,73671913.2489374
++135,TYPE 2,10,1063525.39752805,99810709.0182749
++135,TYPE 3,10,1092512.7560758,128877091.87935
++135,TYPE 4,10,1122124.13975614,158260552.6683
++135,TYPE 5,10,1145212.59270017,184465093.084125
++150,TYPE 1,10,954695.732378523,18233332.9824
++150,TYPE 2,10,943878.554806212,11051847.9843141
++150,TYPE 3,10,969660.888475506,17007816.8802656
++150,TYPE 4,10,996605.816738961,24849336.6802968
++150,TYPE 5,10,1017799.3796084,33779471.2315312
++30,TYPE 1,11,1018170.77392935,64109553.6971624
++30,TYPE 2,11,1046468.2866044,84907671.2098874
++30,TYPE 3,11,1071029.99531689,105394805.9967
++30,TYPE 4,11,1099121.61944501,128828273.62995
++30,TYPE 5,11,1119166.0221467,150003359.2083
++45,TYPE 1,11,1048632.42166296,82678809.4711124
++45,TYPE 2,11,1079983.84179264,107995998.916912
++45,TYPE 3,11,1104304.92323425,132697148.21175
++45,TYPE 4,11,1132412.20761093,160983189.47895
++45,TYPE 5,11,1151639.57460399,184437087.719475
++90,TYPE 1,11,1070324.64818294,87641344.5128249
++90,TYPE 2,11,1100601.55267985,120065681.03115
++90,TYPE 3,11,1129992.18250118,148232012.814975
++90,TYPE 4,11,1156786.86777093,174529050.221325
++90,TYPE 5,11,1177653.31428105,204602366.109975
++105,TYPE 1,11,1053649.42474171,83244105.8268749
++105,TYPE 2,11,1083513.51872734,107645089.4325
++105,TYPE 3,11,1112644.44280241,135598945.73235
++105,TYPE 4,11,1142282.29786735,162371876.1198
++105,TYPE 5,11,1164438.29032663,188104332.17085
++120,TYPE 1,11,1040109.51025011,75346118.6883374
++120,TYPE 2,11,1071582.7146477,100865157.72015
++120,TYPE 3,11,1098770.01904228,127700314.385475
++120,TYPE 4,11,1130015.55363353,156943309.44
++120,TYPE 5,11,1151041.94136235,182000606.8365
++135,TYPE 1,11,1031816.65345302,73685045.1881249
++135,TYPE 2,11,1062630.53753855,99458603.1469499
++135,TYPE 3,11,1090716.59711135,127972750.799325
++135,TYPE 4,11,1120039.89581328,155953692.1662
++135,TYPE 5,11,1142104.39108433,180277837.99935
++150,TYPE 1,11,985429.327880112,43371743.995725
++150,TYPE 2,11,1013147.33186515,59583360.0763124
++150,TYPE 3,11,1041199.60663778,76724547.5502749
++150,TYPE 4,11,1068482.46239661,95890864.1064749
++150,TYPE 5,11,1088471.77600061,111990161.401537
++30,TYPE 1,12,1014221.84749793,59855902.6783499
++30,TYPE 2,12,1042262.11872979,80022788.0500874
++30,TYPE 3,12,1067017.55346114,99894675.5577374
++30,TYPE 4,12,1095131.11783596,123276472.01895
++30,TYPE 5,12,1114276.0499166,141206149.260375
++45,TYPE 1,12,1048504.83435878,83085892.5067124
++45,TYPE 2,12,1079953.71370025,110325774.829875
++45,TYPE 3,12,1104356.19663687,134382708.708
++45,TYPE 4,12,1132295.82891104,163586343.341025
++45,TYPE 5,12,1151229.70535766,187503901.68345
++90,TYPE 1,12,1078608.52219787,102152647.018312
++90,TYPE 2,12,1105274.98421426,127645832.766075
++90,TYPE 3,12,1135558.16870931,156074477.689875
++90,TYPE 4,12,1162533.22506516,183707872.198275
++90,TYPE 5,12,1182732.48139211,208626997.5252
++105,TYPE 1,12,1065871.81152024,101244277.866375
++105,TYPE 2,12,1094193.49026413,128519775.707625
++105,TYPE 3,12,1123231.08879707,158551833.945825
++105,TYPE 4,12,1152496.5956173,188009881.317675
++105,TYPE 5,12,1173619.17065954,214509823.1127
++120,TYPE 1,12,1054122.88890601,93983710.1005499
++120,TYPE 2,12,1085402.52627203,123208398.31155
++120,TYPE 3,12,1111799.90229175,152359335.286725
++120,TYPE 4,12,1141966.78758057,183360622.666725
++120,TYPE 5,12,1162938.08621169,208384562.813925
++135,TYPE 1,12,1034009.88318655,75335174.2258124
++135,TYPE 2,12,1062902.48530652,98305349.8762124
++135,TYPE 3,12,1091295.39035853,125259232.014375
++135,TYPE 4,12,1119851.81384338,150702374.808975
++135,TYPE 5,12,1142802.10682812,175941353.115075
++150,TYPE 1,12,994298.195646728,50455090.7558249
++150,TYPE 2,12,1021097.09407979,67578629.7530249
++150,TYPE 3,12,1049393.33485649,87117695.1641999
++150,TYPE 4,12,1075589.35346718,105751711.5741
++150,TYPE 5,12,1095286.7663977,122208332.1201
++30,TYPE 1,13,1020869.98072899,66517023.9673124
++30,TYPE 2,13,1047618.63917685,86316441.5765999
++30,TYPE 3,13,1072320.73367076,106719432.843637
++30,TYPE 4,13,1099257.31510123,128340983.116725
++30,TYPE 5,13,1119331.36893343,147994165.4334
++45,TYPE 1,13,1054668.5333022,89743870.6253249
++45,TYPE 2,13,1084547.73108084,114396215.829187
++45,TYPE 3,13,1108687.40801894,139517119.95
++45,TYPE 4,13,1136411.1355466,167285415.9318
++45,TYPE 5,13,1155268.53910437,191545990.4367
++90,TYPE 1,13,1087358.14949329,122442385.043775
++90,TYPE 2,13,1115354.4607381,152450529.70215
++90,TYPE 3,13,1145198.28384363,184432698.607725
++90,TYPE 4,13,1170615.66217741,213732525.5802
++90,TYPE 5,13,1190877.32101763,240729045.81525
++105,TYPE 1,13,1070297.85882374,108713866.460475
++105,TYPE 2,13,1099298.17483603,138211047.719025
++105,TYPE 3,13,1128696.43604752,170943683.941725
++105,TYPE 4,13,1157481.40376882,202848915.96585
++105,TYPE 5,13,1178100.86351627,231329295.7746
++120,TYPE 1,13,1056328.83762313,98199466.0948499
++120,TYPE 2,13,1089384.76054173,132051750.56655
++120,TYPE 3,13,1116534.702922,163381513.40655
++120,TYPE 4,13,1146182.09722464,197175394.375125
++120,TYPE 5,13,1166799.09266902,223809119.127975
++135,TYPE 1,13,1037862.54281089,81262011.2774249
++135,TYPE 2,13,1067497.13863629,105365299.839
++135,TYPE 3,13,1095000.82774777,132330416.6874
++135,TYPE 4,13,1122729.40438793,157716670.93035
++135,TYPE 5,13,1145445.82706183,181548570.801525
++150,TYPE 1,13,1007293.02219767,64790269.5335249
++150,TYPE 2,13,1035272.24230828,84629075.8811624
++150,TYPE 3,13,1061437.73535835,103434557.897025
++150,TYPE 4,13,1088440.69398445,124997655.1125
++150,TYPE 5,13,1108314.90078693,143971657.781925
++30,TYPE 1,14,1025102.69948186,72843595.8319499
++30,TYPE 2,14,1050947.67414535,92354301.9178499
++30,TYPE 3,14,1074783.36737555,111241768.293675
++30,TYPE 4,14,1102674.34953747,135755792.7645
++30,TYPE 5,14,1120902.40188826,153311786.6949
++45,TYPE 1,14,1063287.1550666,103045017.15
++45,TYPE 2,14,1093580.67373583,131275118.480025
++45,TYPE 3,14,1114893.15910187,152882460.773625
++45,TYPE 4,14,1142146.60221113,182988737.475675
++45,TYPE 5,14,1161085.08928931,208696784.402025
++90,TYPE 1,14,1092860.93825169,132460334.3952
++90,TYPE 2,14,1120474.56707761,162000514.790475
++90,TYPE 3,14,1150152.00997899,194314288.167975
++90,TYPE 4,14,1175551.3432548,224669059.3872
++90,TYPE 5,14,1199713.1194269,255672895.2837
++105,TYPE 1,14,1080139.64934167,127735837.8738
++105,TYPE 2,14,1109784.02288571,160682705.225175
++105,TYPE 3,14,1138357.85547935,196168687.88235
++105,TYPE 4,14,1167064.83993249,230251145.869275
++105,TYPE 5,14,1187059.24112993,260206253.0676
++120,TYPE 1,14,1061512.93634885,106478173.281637
++120,TYPE 2,14,1093041.62731237,139608455.949675
++120,TYPE 3,14,1119772.71766415,170456124.418425
++120,TYPE 4,14,1147105.97239547,198694012.8822
++120,TYPE 5,14,1166724.68661499,224998398.511125
++135,TYPE 1,14,1041363.68152615,85199164.8637874
++135,TYPE 2,14,1069639.09496721,108876702.5064
++135,TYPE 3,14,1097741.60972503,136828392.567225
++135,TYPE 4,14,1126065.4347974,163138342.457175
++135,TYPE 5,14,1148607.60739606,187754038.577925
++150,TYPE 1,14,1015178.71253245,74853936.4392749
++150,TYPE 2,14,1041940.96439403,95595689.2620749
++150,TYPE 3,14,1068323.23662074,116790129.4074
++150,TYPE 4,14,1093873.13086485,137958702.11025
++150,TYPE 5,14,1114414.52785049,158511284.216625
++30,TYPE 1,15,1034410.69015706,83097240.4843499
++30,TYPE 2,15,1060475.94171768,105372839.200312
++30,TYPE 3,15,1084384.61011625,126571845.4377
++30,TYPE 4,15,1111899.03087014,151891540.924725
++30,TYPE 5,15,1130309.28266091,171219688.278675
++45,TYPE 1,15,1067285.76502768,108798505.525125
++45,TYPE 2,15,1096316.05014506,135420167.299875
++45,TYPE 3,15,1120900.33505343,162077295.92925
++45,TYPE 4,15,1146941.02307698,190576279.90845
++45,TYPE 5,15,1164732.65530319,214114675.629375
++90,TYPE 1,15,1104890.15546688,143004509.9286
++90,TYPE 2,15,1135313.48726242,182657416.17225
++90,TYPE 3,15,1164732.09884766,218610527.74545
++90,TYPE 4,15,1190111.63820525,256530386.1354
++90,TYPE 5,15,1209275.88724223,286996315.1493
++105,TYPE 1,15,1076753.77641524,119171123.4228
++105,TYPE 2,15,1105682.62763845,150177706.05375
++105,TYPE 3,15,1134956.40179801,184789108.64025
++105,TYPE 4,15,1164067.37296757,218493168.560625
++105,TYPE 5,15,1183878.14383936,246304605.2634
++120,TYPE 1,15,1058366.10082034,100551166.328925
++120,TYPE 2,15,1090960.32463447,134530593.457125
++120,TYPE 3,15,1118141.26953725,167200323.79755
++120,TYPE 4,15,1148303.78267545,201411524.343
++120,TYPE 5,15,1167987.8406732,226611028.9602
++135,TYPE 1,15,1051645.94634468,99854132.9077499
++135,TYPE 2,15,1080137.58250684,127578920.049525
++135,TYPE 3,15,1107941.12165655,159828300.910125
++135,TYPE 4,15,1126118.53655391,174121415.00715
++135,TYPE 5,15,1148401.24188725,199785174.3801
++150,TYPE 1,15,1016601.56932841,75880450.5686249
++150,TYPE 2,15,1043672.49502309,96629013.5938499
++150,TYPE 3,15,1070582.12810707,118591711.117312
++150,TYPE 4,15,1096415.41720439,139262013.44835
++150,TYPE 5,15,1115480.53766298,158573170.6923
++30,TYPE 1,16,1029110.76918699,76508213.8954874
++30,TYPE 2,16,1054466.3809567,96171760.1792624
++30,TYPE 3,16,1078092.52893218,116275215.807
++30,TYPE 4,16,1105443.74922782,139610976.149325
++30,TYPE 5,16,1124336.36847141,159363833.778
++45,TYPE 1,16,1065553.04199391,106898777.613112
++45,TYPE 2,16,1092924.05620777,130193712.13695
++45,TYPE 3,16,1118472.83754082,158824029.66645
++45,TYPE 4,16,1141454.29203537,178746915.82095
++45,TYPE 5,16,1160083.8667995,202930949.8803
++90,TYPE 1,16,1109438.06653195,158008603.495425
++90,TYPE 2,16,1136075.03640512,189327436.031325
++90,TYPE 3,16,1164652.36671925,223500465.462975
++90,TYPE 4,16,1193071.42518128,258991120.4004
++90,TYPE 5,16,1211917.62013475,286922153.31915
++105,TYPE 1,16,1085637.11202569,137356572.61185
++105,TYPE 2,16,1114551.73388601,172333347.5139
++105,TYPE 3,16,1142897.10173684,209543330.7912
++105,TYPE 4,16,1169902.12719778,243946746.11445
++105,TYPE 5,16,1189962.9850845,271531067.5218
++120,TYPE 1,16,1069491.31627657,119675531.47185
++120,TYPE 2,16,1101051.64571179,155076577.73745
++120,TYPE 3,16,1126827.46090199,186681594.517875
++120,TYPE 4,16,1156327.47398223,221776705.536075
++120,TYPE 5,16,1176177.75319682,248212339.76475
++135,TYPE 1,16,1041442.22124984,85962077.4364874
++135,TYPE 2,16,1071963.17124447,112371115.0638
++135,TYPE 3,16,1098627.72541332,139308792.88455
++135,TYPE 4,16,1126659.72930584,165484464.2718
++135,TYPE 5,16,1148242.65206055,188966495.3028
++150,TYPE 1,16,1012731.02363339,71566243.9660874
++150,TYPE 2,16,1040027.87027416,91925882.1357749
++150,TYPE 3,16,1067072.56306519,113195029.210612
++150,TYPE 4,16,1093018.25618002,133938389.01465
++150,TYPE 5,16,1112125.82624635,152971375.682625
++30,TYPE 1,17,1024164.11798625,71148549.1909499
++30,TYPE 2,17,1049679.19401277,90636771.6979499
++30,TYPE 3,17,1073299.30047104,110121107.717287
++30,TYPE 4,17,1100790.90654811,133176467.5317
++30,TYPE 5,17,1119593.06202088,151990281.780675
++45,TYPE 1,17,1071386.44483212,115083692.313487
++45,TYPE 2,17,1100132.6991471,142614360.3693
++45,TYPE 3,17,1120512.24706651,162792622.035525
++45,TYPE 4,17,1147637.06945417,191763690.3795
++45,TYPE 5,17,1165582.44239458,216585476.53455
++90,TYPE 1,17,1116651.39959648,164702905.053375
++90,TYPE 2,17,1144656.53463616,202439142.8295
++90,TYPE 3,17,1172887.43163464,240301546.3308
++90,TYPE 4,17,1199767.09561353,277076979.228
++90,TYPE 5,17,1219321.34048496,312196952.4405
++105,TYPE 1,17,1086839.29445629,140124417.273525
++105,TYPE 2,17,1116362.44018794,176569732.333425
++105,TYPE 3,17,1143865.01638836,213692924.465475
++105,TYPE 4,17,1171927.46634786,249163984.1427
++105,TYPE 5,17,1191161.74928825,273752835.88965
++120,TYPE 1,17,1071183.57704379,121971305.927175
++120,TYPE 2,17,1102379.18962444,157110449.647125
++120,TYPE 3,17,1128021.85295514,188560700.683875
++120,TYPE 4,17,1157261.76282088,224807188.9815
++120,TYPE 5,17,1176351.36732288,250660274.81355
++135,TYPE 1,17,1049697.71603263,97775619.4840499
++135,TYPE 2,17,1078660.03408142,123871762.998075
++135,TYPE 3,17,1105730.48281422,153709213.68465
++135,TYPE 4,17,1130009.67110362,171863613.447675
++135,TYPE 5,17,1151923.52591273,196855767.93075
++150,TYPE 1,17,1014494.59020237,73165261.0895249
++150,TYPE 2,17,1042025.62512858,93731768.0068874
++150,TYPE 3,17,1064154.90772232,108009520.212787
++150,TYPE 4,17,1090960.32463447,129644889.108675
++150,TYPE 5,17,1110134.90784561,148436403.838275
++30,TYPE 1,18,1013749.41675105,60434203.5474749
++30,TYPE 2,18,1037920.1757053,77384570.8484999
++30,TYPE 3,18,1056325.73737088,88673911.3688624
++30,TYPE 4,18,1084045.09274793,109354981.182112
++30,TYPE 5,18,1103283.50935799,126456270.214425
++45,TYPE 1,18,1060831.75528373,97983075.8063624
++45,TYPE 2,18,1089712.67183752,123245436.75135
++45,TYPE 3,18,1107308.51121003,133768119.7956
++45,TYPE 4,18,1133314.93747153,157958312.769825
++45,TYPE 5,18,1151903.41401992,180327675.65535
++90,TYPE 1,18,1121244.78102789,169920412.0917
++90,TYPE 2,18,1147944.39189527,207850620.290325
++90,TYPE 3,18,1176661.47204164,247815054.35925
++90,TYPE 4,18,1201578.51735829,284570240.7087
++90,TYPE 5,18,1219675.48468441,314504322.6459
++105,TYPE 1,18,1085706.50997993,136498444.631025
++105,TYPE 2,18,1114888.46897667,172278865.8945
++105,TYPE 3,18,1144930.70822626,210525231.723375
++105,TYPE 4,18,1174318.07880805,246707157.603
++105,TYPE 5,18,1193856.82241822,268862176.09245
++120,TYPE 1,18,1076511.71825871,131754989.97855
++120,TYPE 2,18,1107129.01455406,166538658.122025
++120,TYPE 3,18,1132411.81014269,196908918.6582
++120,TYPE 4,18,1161947.59536429,232441751.5437
++120,TYPE 5,18,1181494.6063138,258623001.3504
++135,TYPE 1,18,1042638.36216323,93558638.7859874
++135,TYPE 2,18,1073427.28524346,122012096.3496
++135,TYPE 3,18,1101052.44064826,150705093.226575
++135,TYPE 4,18,1128768.37779847,179433472.007625
++135,TYPE 5,18,1142543.83196751,183353869.098
++150,TYPE 1,18,1019772.57092575,80048344.0072124
++150,TYPE 2,18,1046756.37158281,100775110.13715
++150,TYPE 3,18,1072860.49553704,121603342.61985
++150,TYPE 4,18,1099687.37573401,144809723.274525
++150,TYPE 5,18,1118122.82701103,163098585.599775
++30,TYPE 1,19,1033434.6671535,83102606.5274249
++30,TYPE 2,19,1058739.40298883,104433010.028025
++30,TYPE 3,19,1081607.42004845,124816158.262425
++30,TYPE 4,19,1108643.52752554,147744920.5197
++30,TYPE 5,19,1127426.52502928,166632585.113475
++45,TYPE 1,19,1073321.47919868,120861002.238675
++45,TYPE 2,19,1102812.03253488,151077445.64565
++45,TYPE 3,19,1126156.3755301,180432136.515
++45,TYPE 4,19,1152121.70357586,211351998.792825
++45,TYPE 5,19,1169206.31930152,236249022.818325
++90,TYPE 1,19,1126792.96065899,183422296.766025
++90,TYPE 2,19,1153220.4647711,222344345.111175
++90,TYPE 3,19,1182509.42221733,263823900.5562
++90,TYPE 4,19,1206415.06985729,300520414.39245
++90,TYPE 5,19,1225225.89013764,330663474.68265
++105,TYPE 1,19,1098977.7359431,163853781.83085
++105,TYPE 2,19,1125950.96394505,198126543.2082
++105,TYPE 3,19,1153521.10974581,237013889.253675
++105,TYPE 4,19,1180779.9584231,272483306.5536
++105,TYPE 5,19,1198930.8224422,299061218.7951
++120,TYPE 1,19,1054648.65989033,96026636.3230124
++120,TYPE 2,19,1086892.07823821,128378403.834
++120,TYPE 3,19,1114851.98139248,160131701.79945
++120,TYPE 4,19,1144823.47129583,193035867.341025
++120,TYPE 5,19,1166685.65523409,221385097.659
++135,TYPE 1,19,1047128.163372,94466236.3037624
++135,TYPE 2,19,1075985.70879344,121673979.002175
++135,TYPE 3,19,1101454.91698537,149748719.934675
++135,TYPE 4,19,1129112.34681105,178079487.66645
++135,TYPE 5,19,1149649.29215243,202018085.428425
++150,TYPE 1,19,981045.094235178,38284264.3929937
++150,TYPE 2,19,987215.232164038,37159685.4724875
++150,TYPE 3,19,1012016.37574268,49034455.6289624
++150,TYPE 4,19,1039348.1200947,64209335.1973499
++150,TYPE 5,19,1059656.20322503,78648273.9926624
++30,TYPE 1,20,1024656.74011958,71677812.3550874
++30,TYPE 2,20,1050799.57748013,91037320.6204124
++30,TYPE 3,20,1073579.67456565,109671089.257875
++30,TYPE 4,20,1100884.62955847,131768751.96765
++30,TYPE 5,20,1118754.24505284,148323108.121425
++45,TYPE 1,20,1066537.49132411,107248596.8988
++45,TYPE 2,20,1096128.84260529,135362641.6191
++45,TYPE 3,20,1119811.59005776,161543395.880925
++45,TYPE 4,20,1146854.77246948,190930849.345725
++45,TYPE 5,20,1164541.0756128,214801727.360925
++90,TYPE 1,20,1126449.4686083,181376772.472575
++90,TYPE 2,20,1153328.17866342,220712430.88725
++90,TYPE 3,20,1182007.57882089,261524515.7025
++90,TYPE 4,20,1206385.02125855,297654947.3904
++90,TYPE 5,20,1224982.00362722,328627493.16765
++105,TYPE 1,20,1097930.08916317,161717473.7163
++105,TYPE 2,20,1125006.57941318,197041115.872425
++105,TYPE 3,20,1152079.88991729,233814538.273275
++105,TYPE 4,20,1176019.40185107,261906906.4449
++105,TYPE 5,20,1193977.33478778,287604023.06715
++120,TYPE 1,20,1067409.0596749,117983061.6642
++120,TYPE 2,20,1099287.20471268,152977746.973875
++120,TYPE 3,20,1125646.26479432,185861127.94755
++120,TYPE 4,20,1154273.43762541,220773793.5012
++120,TYPE 5,20,1171808.86182585,238208931.1158
++135,TYPE 1,20,1044642.87397769,89843991.9277124
++135,TYPE 2,20,1072739.34721831,114216871.059712
++135,TYPE 3,20,1099169.79259537,141101306.12325
++135,TYPE 4,20,1127230.49369463,167154223.96575
++135,TYPE 5,20,1149080.99206671,190362006.3045
++150,TYPE 1,20,999457.889822674,59127055.2761999
++150,TYPE 2,20,1026931.45084176,77629617.7891874
++150,TYPE 3,20,1050561.33501868,94312277.5903124
++150,TYPE 4,20,1077668.11234837,114280583.972212
++150,TYPE 5,20,1097874.52310359,132600941.713875
+diff --git a/docs/UPSTREAM_README.md b/docs/UPSTREAM_README.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..f0744e289b79bba65965f0fec727db5e4d9dac19
+--- /dev/null
++++ b/docs/UPSTREAM_README.md
+@@ -0,0 +1,22 @@
++# Multi Objective Optimization for Hydraulic Fracture Design on Shale Gas Reservoir
++
++## General Information
++This repository contains research and code dedicated to optimizing hydraulic fracture designs in unconventional shale gas reservoirs. By leveraging the PyMOO library, a powerful Python-based multi-objective optimization tool, the project refines key fracture parameters to balance production performance and operational costs.
++
++Key Features:
++- Data-Driven Optimization: Uses simulation data generated from tNavigator to capture fracture responses.
++- Multi-Objective Approach: Optimize to minimize water production rate and maximize gas production rate.
++- Python-Based Workflow: Fully integrated with Python, allowing for flexible customization and easy experimentation with different optimization algorithms.
++
++## Required Modules
++- sklearn
++- pandas
++- numpy
++- matplotlib
++- scikit-learn
++- scikit-learn-intelex
++- optuna
++- pymoo
++- xgboost
++- lightgbm
++- catboost
+diff --git a/docs/UPSTREAM_requirements.txt b/docs/UPSTREAM_requirements.txt
+new file mode 100644
+index 0000000000000000000000000000000000000000..6b6ebd4a95c4f255793aea8b0af728f6a8e2a5b9
+--- /dev/null
++++ b/docs/UPSTREAM_requirements.txt
+@@ -0,0 +1,11 @@
++sklearn
++pandas
++numpy
++matplotlib
++scikit-learn
++scikit-learn-intelex
++optuna
++pymoo
++xgboost
++lightgbm
++catboost
+\ No newline at end of file
+diff --git a/fracmoo.py b/fracmoo.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..8a43be6363a605c313b5af7044925cb181c2768e
+--- /dev/null
++++ b/fracmoo.py
+@@ -0,0 +1,507 @@
++"""Surrogate models and multi-objective optimization of hydraulic fracture designs.
++
++This module ports the method of Adam Zainuri's FracDesignMOO notebook
++(https://github.com/adamzainuri01/FracDesignMOO, MIT licence). A table of
++reservoir simulation runs gives the cumulative water and gas production of
++fracture designs, described by the fracture rotation angle, the fracture type
++and the number of fracture stages. Two CatBoost regressors learn the water and
++the gas totals from a one-hot encoding of the design. The genetic algorithm
++NSGA-II then searches for designs with little water and much gas, and the
++augmented achievement scalarization function (AASF) picks one compromise
++design from the Pareto front.
++
++The module imports without PERD. Heavy packages load inside the functions.
++"""
++
++from __future__ import annotations
++
++import csv
++import io
++import math
++from dataclasses import dataclass, field
++from pathlib import Path
++from typing import Iterator, Sequence
++
++import numpy as np
++
++DATA = Path(__file__).resolve().parent / "data" / "ahm_results.csv"
++COLUMNS = ("rotation_deg", "frac_type", "stages", "water_stb", "gas_mscf")
++ORIGINAL_COLUMNS = ("FracRotation", "FracType", "FracStages", "WaterTotal (STB)", "GasTotal (MSCF)")
++WATER, GAS = "water", "gas"
++TARGETS = (WATER, GAS)
++
++# The original notebook encodes the rotation angles 0 to 179 degrees and the
++# stage counts 1 to 20, although the table holds only a few of them.
++UPSTREAM_ROTATIONS = tuple(range(180))
++UPSTREAM_STAGES = tuple(range(1, 21))
++
++# The hyperparameters that the grid search of the original notebook chose on
++# its training split, for the water and the gas model.
++UPSTREAM_SETTINGS = {
++    WATER: {"depth": 4, "iterations": 1000, "learning_rate": 0.1},
++    GAS: {"depth": 6, "iterations": 1000, "learning_rate": 0.1},
++}
++UPSTREAM_GRID = {"iterations": [100, 500, 1000], "learning_rate": [0.01, 0.1, 1], "depth": [4, 6, 8]}
++UPSTREAM_FOLDS = {WATER: 20, GAS: 17}
++UPSTREAM_SEED = 42
++AASF_WEIGHTS = (0.2, 0.8)
++AASF_BETA = 5.0
++
++CATBOOST = "CatBoost"
++LINEAR = "Linear"
++MEAN = "Mean"
++
++
++# ------------------------------------------------------------------ data
++@dataclass(frozen=True)
++class Table:
++    """Simulation runs, one row per fracture design."""
++
++    rotation: np.ndarray
++    frac_type: np.ndarray
++    stages: np.ndarray
++    water: np.ndarray
++    gas: np.ndarray
++
++    def __len__(self) -> int:
++        return len(self.water)
++
++    def target(self, name: str) -> np.ndarray:
++        return self.water if name == WATER else self.gas
++
++    @property
++    def types(self) -> list[str]:
++        return sorted(set(self.frac_type.tolist()))
++
++    @property
++    def rotations(self) -> list[int]:
++        return sorted(set(self.rotation.tolist()))
++
++    @property
++    def stage_counts(self) -> list[int]:
++        return sorted(set(self.stages.tolist()))
++
++    def lookup(self, rotation: int, frac_type: str, stages: int) -> tuple[float, float] | None:
++        """The simulated water and gas totals of one design, or None if the table lacks it."""
++        hit = (self.rotation == rotation) & (self.frac_type == frac_type) & (self.stages == stages)
++        if not hit.any():
++            return None
++        index = int(np.flatnonzero(hit)[0])
++        return float(self.water[index]), float(self.gas[index])
++
++
++def _rotation_of(text: str) -> int:
++    digits = "".join(ch for ch in text if ch.isdigit() or ch == ".")
++    if not digits:
++        raise ValueError(f"The rotation {text!r} holds no angle. Write it in degrees, as 30 or 'FracturePath 30°'.")
++    value = float(digits)
++    if not (0 <= value < 180 and value == int(value)):
++        raise ValueError(f"The rotation {text!r} must be a whole number of degrees from 0 to 179.")
++    return int(value)
++
++
++def read_table(text: str) -> Table:
++    """Parse a CSV text with the columns of ``COLUMNS`` or of the original spreadsheet."""
++    if not text.strip():
++        raise ValueError("The table is empty. Give a CSV text with a header line and one row per design.")
++    reader = csv.reader(io.StringIO(text.lstrip("\ufeff")))
++    header = [name.strip() for name in next(reader)]
++    for names in (COLUMNS, ORIGINAL_COLUMNS):
++        if all(name in header for name in names):
++            index = [header.index(name) for name in names]
++            break
++    else:
++        raise ValueError(
++            f"The table has no column set {', '.join(COLUMNS)}. Its header is {', '.join(header)}."
++        )
++    rows: list[tuple[int, str, int, float, float]] = []
++    for number, row in enumerate(reader, start=2):
++        if not any(cell.strip() for cell in row):
++            continue
++        try:
++            cells = [row[i].strip() for i in index]
++            stages = float(cells[2])
++            water, gas = float(cells[3]), float(cells[4])
++        except (IndexError, ValueError):
++            raise ValueError(f"Line {number} of the table is incomplete or holds a value that is not a number.") from None
++        if not (stages == int(stages) and 1 <= stages <= 20):
++            raise ValueError(f"Line {number} has {cells[2]} stages. Stage counts must be whole numbers from 1 to 20.")
++        if not (math.isfinite(water) and math.isfinite(gas) and water >= 0 and gas >= 0):
++            raise ValueError(f"Line {number} has a water or gas total that is negative or not finite.")
++        if not cells[1]:
++            raise ValueError(f"Line {number} has no fracture type.")
++        rows.append((_rotation_of(cells[0]), cells[1], int(stages), water, gas))
++    if len(rows) < 20:
++        raise ValueError(f"The table has {len(rows)} rows. The surrogate models need at least 20 simulation runs.")
++    rotation, frac_type, stages, water, gas = zip(*rows)
++    return Table(
++        np.array(rotation, dtype=int),
++        np.array(frac_type, dtype=object),
++        np.array(stages, dtype=int),
++        np.array(water, dtype=float),
++        np.array(gas, dtype=float),
++    )
++
++
++def sample_table() -> Table:
++    """The bundled table of 385 tNavigator runs by the author of the original."""
++    return read_table(DATA.read_text())
++
++
++def table_of(text: str) -> Table:
++    return read_table(text) if text.strip() else sample_table()
++
++
++# -------------------------------------------------------------- encoding
++@dataclass(frozen=True)
++class Encoder:
++    """One-hot encoding of designs, with the column order of scikit-learn's OneHotEncoder."""
++
++    rotations: tuple[int, ...]
++    types: tuple[str, ...]
++    stages: tuple[int, ...]
++
++    @classmethod
++    def for_table(cls, table: Table) -> "Encoder":
++        """The encoding of the original, with all angles from 0 to 179 degrees and 1 to 20 stages."""
++        stages = sorted(set(UPSTREAM_STAGES) | set(table.stage_counts))
++        return cls(UPSTREAM_ROTATIONS, tuple(table.types), tuple(stages))
++
++    def __post_init__(self) -> None:
++        # scikit-learn sorts the category labels. The original labels are the
++        # texts "FracturePath N°", so the angles sort as texts.
++        object.__setattr__(self, "_rot", {r: i for i, r in enumerate(sorted(self.rotations, key=lambda r: f"FracturePath {r}°"))})
++        object.__setattr__(self, "_typ", {t: i for i, t in enumerate(sorted(self.types))})
++        object.__setattr__(self, "_stg", {s: i for i, s in enumerate(sorted(self.stages))})
++
++    @property
++    def width(self) -> int:
++        return len(self._rot) + len(self._typ) + len(self._stg)
++
++    def encode(self, rotation: Sequence[int], frac_type: Sequence[str], stages: Sequence[int]) -> np.ndarray:
++        n = len(rotation)
++        out = np.zeros((n, self.width))
++        a, b = len(self._rot), len(self._rot) + len(self._typ)
++        for i, (r, t, s) in enumerate(zip(rotation, frac_type, stages)):
++            if r not in self._rot or t not in self._typ or s not in self._stg:
++                raise ValueError(f"The design ({r}°, {t}, {s} stages) lies outside the encoded categories.")
++            out[i, self._rot[r]] = 1.0
++            out[i, a + self._typ[t]] = 1.0
++            out[i, b + self._stg[s]] = 1.0
++        return out
++
++    def encode_table(self, table: Table) -> np.ndarray:
++        return self.encode(table.rotation.tolist(), table.frac_type.tolist(), table.stages.tolist())
++
++
++# ---------------------------------------------------------------- models
++@dataclass(frozen=True)
++class Settings:
++    """CatBoost hyperparameters."""
++
++    depth: int = 6
++    iterations: int = 1000
++    learning_rate: float = 0.1
++
++    def check(self) -> None:
++        if not 1 <= self.depth <= 10:
++            raise ValueError(f"depth must lie between 1 and 10, not {self.depth}.")
++        if not 10 <= self.iterations <= 5000:
++            raise ValueError(f"iterations must lie between 10 and 5000, not {self.iterations}.")
++        if not (math.isfinite(self.learning_rate) and 0.001 <= self.learning_rate <= 1):
++            raise ValueError(f"learning_rate must lie between 0.001 and 1, not {self.learning_rate}.")
++
++
++def catboost(settings: Settings, seed: int, threads: int = -1):
++    from catboost import CatBoostRegressor
++
++    return CatBoostRegressor(
++        depth=settings.depth,
++        iterations=settings.iterations,
++        learning_rate=settings.learning_rate,
++        random_state=seed,
++        verbose=0,
++        thread_count=threads,
++        allow_writing_files=False,
++    )
++
++
++def make_model(name: str, settings: Settings, seed: int):
++    """A regressor by name, CatBoost or one of the two benchmarks."""
++    if name == CATBOOST:
++        return catboost(settings, seed)
++    if name == LINEAR:
++        from sklearn.linear_model import LinearRegression
++
++        return LinearRegression()
++    if name == MEAN:
++        from sklearn.dummy import DummyRegressor
++
++        return DummyRegressor(strategy="mean")
++    raise ValueError(f"Unknown model {name!r}.")
++
++
++@dataclass(frozen=True)
++class Score:
++    rmse: float
++    mae: float
++    r2: float
++
++
++def score(actual: np.ndarray, predicted: np.ndarray) -> Score:
++    actual, predicted = np.asarray(actual, float), np.asarray(predicted, float)
++    error = predicted - actual
++    spread = float(np.sum((actual - actual.mean()) ** 2))
++    r2 = 1 - float(np.sum(error**2)) / spread if spread > 0 else float("nan")
++    return Score(float(np.sqrt(np.mean(error**2))), float(np.mean(np.abs(error))), r2)
++
++
++@dataclass(frozen=True)
++class CvScore:
++    """A cross-validated score of one model on one target."""
++
++    scheme: str
++    target: str
++    model: str
++    seed: int
++    score: Score
++
++
++def folds(table: Table, scheme: str, n_folds: int, seed: int) -> list[tuple[np.ndarray, np.ndarray]]:
++    """Train and test indices for random K-fold or for leave-one-rotation-out splits."""
++    from sklearn.model_selection import KFold, LeaveOneGroupOut
++
++    index = np.arange(len(table))
++    if scheme == "kfold":
++        return list(KFold(n_splits=n_folds, shuffle=True, random_state=seed).split(index))
++    if scheme == "rotation":
++        return list(LeaveOneGroupOut().split(index, groups=table.rotation))
++    raise ValueError(f"Unknown scheme {scheme!r}.")
++
++
++def cross_validate(
++    table: Table,
++    settings: Settings,
++    n_folds: int = 5,
++    seeds: Sequence[int] = (0, 1, 2),
++    rotation_scheme: bool = True,
++) -> Iterator[CvScore | tuple[int, int]]:
++    """Cross-validated scores of CatBoost, a linear model and the mean on both targets.
++
++    The K-fold scores repeat for all seeds, with new folds and new CatBoost
++    seeds. The leave-one-rotation-out scores test the prediction for a rotation
++    angle that the training data lack. The iterator yields ``(done, total)``
++    progress pairs between the scores.
++    """
++    encoder = Encoder.for_table(table)
++    x = encoder.encode_table(table)
++    plans: list[tuple[str, int, list]] = [("kfold", seed, folds(table, "kfold", n_folds, seed)) for seed in seeds]
++    if rotation_scheme and len(table.rotations) > 1:
++        plans.append(("rotation", seeds[0], folds(table, "rotation", n_folds, seeds[0])))
++    total = sum(len(split) for _, _, split in plans) * len(TARGETS)
++    done = 0
++    for scheme, seed, split in plans:
++        for target in TARGETS:
++            y = table.target(target)
++            predicted = {name: np.zeros(len(y)) for name in (CATBOOST, LINEAR, MEAN)}
++            for train, test in split:
++                for name in predicted:
++                    model = make_model(name, settings, seed).fit(x[train], y[train])
++                    predicted[name][test] = model.predict(x[test])
++                done += 1
++                yield done, total
++            for name, values in predicted.items():
++                yield CvScore(scheme, target, name, seed, score(y, values))
++
++
++def upstream_holdout(table: Table, tune: bool = False) -> Iterator[CvScore]:
++    """The scoring of the original notebook, a random 80 to 20 split with seed 42.
++
++    With ``tune`` the grid search of the original chooses the CatBoost
++    hyperparameters on the training part, with its number of folds. Otherwise
++    the hyperparameters that this search found in the original notebook serve.
++    """
++    from sklearn.model_selection import GridSearchCV, KFold, train_test_split
++
++    encoder = Encoder.for_table(table)
++    x = encoder.encode_table(table)
++    for target in TARGETS:
++        y = table.target(target)
++        x_train, x_test, y_train, y_test = train_test_split(x, y, test_size=0.2, random_state=UPSTREAM_SEED)
++        params = dict(UPSTREAM_SETTINGS[target])
++        if tune:
++            grid = GridSearchCV(
++                catboost(Settings(), UPSTREAM_SEED, threads=1), UPSTREAM_GRID, cv=KFold(UPSTREAM_FOLDS[target]), n_jobs=-1
++            )
++            params = grid.fit(x_train, y_train).best_params_
++        settings = Settings(**params)
++        for name in (CATBOOST, LINEAR, MEAN):
++            model = make_model(name, settings, UPSTREAM_SEED).fit(x_train, y_train)
++            yield CvScore("upstream", target, name, UPSTREAM_SEED, score(y_test, model.predict(x_test)))
++
++
++@dataclass
++class Surrogates:
++    """The fitted water and gas models with their encoding."""
++
++    encoder: Encoder
++    models: dict = field(default_factory=dict)
++
++    def predict(self, rotation: Sequence[int], frac_type: Sequence[str], stages: Sequence[int]) -> tuple[np.ndarray, np.ndarray]:
++        x = self.encoder.encode(rotation, frac_type, stages)
++        return self.models[WATER].predict(x), self.models[GAS].predict(x)
++
++
++def fit_surrogates(table: Table, settings: dict[str, Settings], seed: int, upstream_split: bool = False) -> Surrogates:
++    """Fit the water and gas models on the whole table, or on the training part of the original split."""
++    from sklearn.model_selection import train_test_split
++
++    encoder = Encoder.for_table(table)
++    x = encoder.encode_table(table)
++    surrogates = Surrogates(encoder)
++    for target in TARGETS:
++        y = table.target(target)
++        if upstream_split:
++            x_fit, _, y_fit, _ = train_test_split(x, y, test_size=0.2, random_state=UPSTREAM_SEED)
++        else:
++            x_fit, y_fit = x, y
++        surrogates.models[target] = catboost(settings[target], seed).fit(x_fit, y_fit)
++    return surrogates
++
++
++# ---------------------------------------------------------- optimization
++@dataclass(frozen=True)
++class Design:
++    rotation: int
++    frac_type: str
++    stages: int
++    water: float
++    gas: float
++
++    @property
++    def label(self) -> str:
++        return f"{self.rotation}°, {self.frac_type}, {self.stages} stages"
++
++
++@dataclass(frozen=True)
++class Space:
++    """The candidate designs of the search."""
++
++    rotations: tuple[int, ...]
++    types: tuple[str, ...]
++    stage_low: int
++    stage_high: int
++
++    @classmethod
++    def observed(cls, table: Table) -> "Space":
++        """The angles, types and stage range of the table, so no design needs extrapolation."""
++        return cls(tuple(table.rotations), tuple(table.types), min(table.stage_counts), max(table.stage_counts))
++
++    @classmethod
++    def upstream(cls, table: Table) -> "Space":
++        """The space of the original notebook, all angles from 0 to 179 degrees and 1 to 20 stages."""
++        return cls(UPSTREAM_ROTATIONS, tuple(table.types), 1, 20)
++
++    def contains(self, table: Table, design: tuple[int, str, int]) -> bool:
++        return design[0] in table.rotations and design[1] in table.types and design[2] in table.stage_counts
++
++
++@dataclass(frozen=True)
++class Generation:
++    number: int
++    evaluations: int
++    front_size: int
++    min_water: float
++    max_gas: float
++
++
++def pareto_mask(water: np.ndarray, gas: np.ndarray) -> np.ndarray:
++    """True for the designs that no other design beats in both water (lower) and gas (higher)."""
++    f = np.column_stack([water, -gas])
++    keep = np.ones(len(f), dtype=bool)
++    for i in range(len(f)):
++        dominated = np.all(f <= f[i], axis=1) & np.any(f < f[i], axis=1)
++        keep[i] = not dominated.any()
++    return keep
++
++
++def aasf_choice(water: np.ndarray, gas: np.ndarray, weights: Sequence[float] = AASF_WEIGHTS, beta: float = AASF_BETA) -> int:
++    """The index of the compromise design under the augmented achievement scalarization function.
++
++    The objectives are the water total and the negative gas total, normalized
++    between their best and worst values on the front, as in the original.
++    """
++    from pymoo.decomposition.aasf import AASF
++
++    f = np.column_stack([np.asarray(water, float), -np.asarray(gas, float)])
++    low, high = f.min(axis=0), f.max(axis=0)
++    span = np.where(high > low, high - low, 1.0)
++    normalized = (f - low) / span
++    return int(AASF(beta=beta).do(normalized, 1 / np.asarray(weights, float)).argmin())
++
++
++def optimize(
++    surrogates: Surrogates,
++    space: Space,
++    population: int = 100,
++    generations: int = 100,
++    seed: int = 42,
++) -> Iterator[Generation | list[Design]]:
++    """Run NSGA-II with mixed variables on the surrogates and yield the generations, then the front."""
++    from pymoo.algorithms.moo.nsga2 import NSGA2
++    from pymoo.core.callback import Callback
++    from pymoo.core.mixed import MixedVariableDuplicateElimination, MixedVariableMating, MixedVariableSampling
++    from pymoo.core.problem import Problem
++    from pymoo.core.variable import Choice, Integer
++
++    class FractureProblem(Problem):
++        def __init__(self) -> None:
++            variables = {
++                "r": Choice(options=list(space.rotations)),
++                "t": Choice(options=list(space.types)),
++                "s": Integer(bounds=(space.stage_low, space.stage_high)),
++            }
++            super().__init__(vars=variables, n_obj=2)
++
++        def _evaluate(self, x, out, *args, **kwargs):
++            water, gas = surrogates.predict(
++                [int(d["r"]) for d in x], [str(d["t"]) for d in x], [int(d["s"]) for d in x]
++            )
++            out["F"] = np.column_stack([water, -gas])
++
++    history: list[Generation] = []
++
++    class Record(Callback):
++        def notify(self, algorithm) -> None:
++            f = algorithm.opt.get("F")
++            history.append(
++                Generation(algorithm.n_gen, algorithm.evaluator.n_eval, len(f), float(f[:, 0].min()), float(-f[:, 1].min()))
++            )
++
++    algorithm = NSGA2(
++        pop_size=population,
++        sampling=MixedVariableSampling(),
++        mating=MixedVariableMating(eliminate_duplicates=MixedVariableDuplicateElimination()),
++        eliminate_duplicates=MixedVariableDuplicateElimination(),
++    )
++    algorithm.setup(FractureProblem(), termination=("n_gen", generations), seed=seed, callback=Record(), verbose=False)
++    while algorithm.has_next():
++        algorithm.next()
++        while history:
++            yield history.pop(0)
++    result = algorithm.result()
++    designs = {}
++    for x, f in zip(result.X, result.F):
++        key = (int(x["r"]), str(x["t"]), int(x["s"]))
++        designs[key] = Design(*key, float(f[0]), float(-f[1]))
++    yield sorted(designs.values(), key=lambda d: (d.water, -d.gas))
++
++
++def table_front(table: Table) -> list[Design]:
++    """The Pareto front of the simulated designs themselves, the benchmark of the search."""
++    keep = pareto_mask(table.water, table.gas)
++    designs = [
++        Design(int(table.rotation[i]), str(table.frac_type[i]), int(table.stages[i]), float(table.water[i]), float(table.gas[i]))
++        for i in np.flatnonzero(keep)
++    ]
++    return sorted(designs, key=lambda d: (d.water, -d.gas))
+diff --git a/page.py b/page.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..59051cebaf4eaedcb636729de83d9e5a0697c285
+--- /dev/null
++++ b/page.py
+@@ -0,0 +1,258 @@
++"""The page of the fracture design workflow, with the data and settings on the left.
++
++The Optimize tab runs ``optimize`` and sets the compromise design of the
++surrogates beside the best design of the simulated runs. The Model check tab
++runs ``evaluate`` and compares the surrogates with a linear model and the
++mean. The Single design tab runs ``predict``.
++"""
++
++import csv
++import io
++import json
++
++import perdlit as pl
++
++import fracmoo as f
++from workflow import evaluate, optimize, predict
++
++FRONT_FIELDS = [4, 5, 6, 2, 3, 7, 8, 9]
++FRONT_LABELS = ["Rotation (°)", "Type", "Stages", "Water (STB)", "Gas (MSCF)", "Simulated water", "Simulated gas", "In table"]
++
++
++def run_line(run: pl.Run, idle: str) -> None:
++    """The state of a run in words."""
++    if run.state == "running":
++        pl.caption("Running. The results fill in as the answers arrive.")
++    elif run.state == "error":
++        pl.markdown(f"**The run failed.** `{run.error}`")
++    elif run.state == "done" and run.started_at and run.finished_at:
++        pl.caption(f"Finished in {run.finished_at - run.started_at:.0f} s.")
++    elif run.state == "detached":
++        pl.caption("The page restarted during this run. Run it again for its results.")
++    else:
++        pl.caption(idle)
++
++
++def rows_of(run: pl.Run, kind: str) -> list:
++    return [row for row in run.outputs if isinstance(row, (list, tuple)) and row[0] == kind]
++
++
++def front_csv(run: pl.Run) -> bytes:
++    out = io.StringIO()
++    writer = csv.writer(out)
++    writer.writerow(["front", "rank", "rotation_deg", "frac_type", "stages", "water_stb", "gas_mscf", "simulated_water_stb", "simulated_gas_mscf", "in_table"])
++    for kind in ("front", "table_front"):
++        for row in rows_of(run, kind):
++            writer.writerow([kind, row[1], row[4], row[5], row[6], f"{row[2]:.1f}", f"{row[3]:.1f}", f"{row[7]:.1f}", f"{row[8]:.1f}", row[9]])
++    return out.getvalue().encode()
++
++
++def design_text(row) -> str:
++    return f"{row[4]}°, {row[5]}, {row[6]} stages"
++
++
++# --------------------------------------------------------------------- sidebar
++table, data, problem = "", None, None
++with pl.sidebar:
++    pl.header("Simulation runs")
++    source = pl.radio("Source", ["Bundled tNavigator runs", "Upload CSV"], key="source")
++    if source == "Upload CSV":
++        uploaded = pl.file_uploader(
++            "Simulation table", type=["csv"], key="upload", help=f"Columns {', '.join(f.COLUMNS)}, one row per run."
++        )
++        if uploaded is not None:
++            table = uploaded.read().decode("utf-8", errors="replace")
++            try:
++                data = f.read_table(table)
++            except ValueError as error:
++                problem = str(error)
++    else:
++        data = f.sample_table()
++
++    pl.header("Search")
++    search_space = pl.radio(
++        "Candidate designs",
++        ["observed", "original"],
++        key="search_space",
++        help="observed keeps to the angles and stage counts of the table. original searches 0 to 179 degrees and 1 to 20 stages, as in the notebook, and most of those designs are extrapolations.",
++    )
++    population = pl.number_input("Population", 4, 500, 100, 10, key="population")
++    generations = pl.number_input("Generations", 1, 2000, 100, 10, key="generations")
++    water_weight = pl.slider(
++        "Weight of the water objective", 0.05, 0.95, 0.2, 0.05, key="water_weight", help="The gas objective gets the rest. The original used 0.2."
++    )
++    seed = pl.number_input("Random seed", 0, 2**31 - 1, 42, 1, key="seed")
++
++    pl.header("Surrogates")
++    depth = pl.number_input("Tree depth", 1, 10, 6, 1, key="depth")
++    iterations = pl.number_input("Boosting iterations", 10, 5000, 1000, 100, key="iterations")
++    learning_rate = pl.number_input("Learning rate", 0.001, 1.0, 0.1, 0.01, key="learning_rate")
++    upstream_protocol = pl.checkbox(
++        "Fit as in the original notebook",
++        False,
++        key="upstream_protocol",
++        help="The surrogates then learn from the 80 % training split with the hyperparameters chosen in the notebook.",
++    )
++
++model = {"depth": depth, "iterations": iterations, "learning_rate": learning_rate}
++
++# ------------------------------------------------------------------------ page
++pl.title("Fracture design optimizer")
++pl.markdown(
++    "Choice of a hydraulic fracture design for a shale gas well with **little water and much gas**. "
++    "Two CatBoost models learn the cumulative water and gas production of reservoir simulation runs from the fracture "
++    "rotation angle, the fracture type and the number of stages. The genetic algorithm NSGA-II then searches the "
++    "designs, and a weighted achievement function picks one compromise from the Pareto front."
++)
++pl.caption(
++    "The surrogates interpolate between simulated designs well, but they cannot predict an angle or a stage count that "
++    "the table lacks. Check the Model check tab before trusting a design outside the table."
++)
++if problem:
++    pl.markdown(f"**The file cannot be used.** {problem}")
++elif data is None:
++    pl.caption("Upload a CSV file in the sidebar to begin.")
++
++optimize_tab, check_tab, single_tab, data_tab = pl.tabs(["Optimize", "Model check", "Single design", "Data"], key="tabs")
++
++with optimize_tab:
++    run = pl.button(
++        "Optimize",
++        callable=optimize,
++        kwargs={
++            "table": table,
++            "search_space": search_space,
++            "population": population,
++            "generations": generations,
++            "water_weight": water_weight,
++            "seed": seed,
++            "upstream_protocol": upstream_protocol,
++            **model,
++        },
++        key="optimize",
++        disabled=data is None,
++    )
++    run_line(run, "The default search takes about 10 seconds. The 1,000 generations of the original take about 30 seconds.")
++    pl.progress(run, total=generations, field=1, where=(0, "generation"))
++
++    choice = rows_of(run, "choice")
++    best = rows_of(run, "table_choice")
++    left, right = pl.columns(2)
++    with left:
++        pl.subheader("Surrogate choice")
++        pl.markdown(f"**{design_text(choice[-1])}**" if choice else "The compromise design of the surrogate front.")
++        pl.metric("Predicted water (STB)", run, field=2, fmt=",.0f", where=(0, "choice"))
++        pl.metric("Predicted gas (MSCF)", run, field=3, fmt=",.0f", where=(0, "choice"))
++        if choice and choice[-1][9]:
++            pl.caption(f"The simulator gave {choice[-1][7]:,.0f} STB of water and {choice[-1][8]:,.0f} MSCF of gas for this design.")
++        elif choice:
++            pl.caption("The table lacks this design, so its totals are an extrapolation.")
++    with right:
++        pl.subheader("Benchmark, best simulated run")
++        pl.markdown(f"**{design_text(best[-1])}**" if best else "The same choice made directly on the simulated runs.")
++        pl.metric("Simulated water (STB)", run, field=2, fmt=",.0f", where=(0, "table_choice"))
++        pl.metric("Simulated gas (MSCF)", run, field=3, fmt=",.0f", where=(0, "table_choice"))
++        pl.caption(
++            "The bundled table covers all 385 combinations of its levels, so the choice on the simulated runs needs no model. "
++            "The surrogates add value only between or beyond the simulated levels."
++        )
++
++    pl.subheader("Pareto fronts")
++    a, b = pl.columns(2)
++    with a:
++        pl.caption("Surrogate front")
++        pl.line_chart(run, x=2, y=3, where=(0, "front"), labels=["Water (STB)", "Gas (MSCF)"], key="front")
++    with b:
++        pl.caption("Front of the simulated runs")
++        pl.line_chart(run, x=2, y=3, where=(0, "table_front"), labels=["Water (STB)", "Gas (MSCF)"], key="table_front")
++    pl.subheader("Search progress")
++    pl.line_chart(run, x=1, y=3, where=(0, "generation"), labels=["Generation", "Most gas on the front (MSCF)"], height=200, key="progress_gas")
++    pl.feed(run, fields=FRONT_FIELDS, labels=FRONT_LABELS, where=(0, "front"), key="front_feed", empty="The front appears after the search.")
++    if run.state == "done" and choice:
++        pl.download("Download both fronts", lambda: front_csv(run), filename="fronts.csv", mime="text/csv", key="csv")
++
++with check_tab:
++    pl.markdown(
++        "Cross-validated errors of the surrogates beside two benchmarks, a linear model on the same one-hot features and "
++        "the mean of the training runs. The scheme **kfold** splits the runs at random, and the scheme **rotation** leaves "
++        "out one rotation angle at a time, so it measures an extrapolation to an unseen angle. The scheme **upstream** is "
++        "the 80 to 20 split of the original notebook."
++    )
++    tune = pl.checkbox("Rerun the grid search of the original", False, key="tune")
++    checked = pl.button(
++        "Check the models",
++        callable=evaluate,
++        kwargs={"table": table, "folds": 5, "seeds": 3, "upstream_protocol": True, "tune": tune, **model},
++        key="evaluate",
++        disabled=data is None,
++    )
++    run_line(checked, "The check takes about 10 seconds, or 40 seconds with the grid search.")
++    fits = (5 * 3 + (len(data.rotations) if data else 0)) * 2
++    pl.progress(checked, total=fits, field=8, where=(0, "progress"), key="check_progress")
++    columns = pl.columns(4)
++    for column, (target, model_name) in zip(columns, [(f.GAS, f.CATBOOST), (f.GAS, f.LINEAR), (f.WATER, f.CATBOOST), (f.WATER, f.LINEAR)]):
++        column.metric(
++            f"{target.capitalize()} R², {model_name}",
++            checked,
++            field=7,
++            fmt=".3f",
++            where=[(0, "score"), (1, "kfold"), (2, target), (3, model_name)],
++        )
++    pl.feed(
++        checked,
++        fields=[1, 2, 3, 4, 5, 6, 7],
++        labels=["Scheme", "Target", "Model", "Seed", "RMSE", "MAE", "R²"],
++        where=(0, "score"),
++        height=360,
++        key="scores",
++        empty="The scores appear after the check.",
++    )
++    pl.caption("Water totals are in STB and gas totals in MSCF. The original notebook reports a test RMSE of 3,024 STB for water and 6.44 million MSCF for gas.")
++
++with single_tab:
++    a, b, c = pl.columns(3)
++    rotation = a.number_input("Rotation (°)", 0, 179, 105, 15, key="rotation")
++    frac_type = b.selectbox("Fracture type", data.types if data else ["TYPE 4"], key="frac_type")
++    stages = c.number_input("Stages", 1, 20, 19, 1, key="stages")
++    single = pl.button(
++        "Predict",
++        callable=predict,
++        kwargs={"rotation": rotation, "frac_type": frac_type, "stages": stages, "table": table, "seed": seed, **model},
++        key="predict",
++        disabled=data is None,
++    )
++    run_line(single, "A prediction fits both surrogates and takes about 3 seconds.")
++    if single.state == "done" and single.outputs:
++        answer = json.loads(single.last)
++        x, y = pl.columns(2)
++        x.metric("Predicted water (STB)", f"{answer['water_stb']:,.0f}")
++        y.metric("Predicted gas (MSCF)", f"{answer['gas_mscf']:,.0f}")
++        if answer["simulated_water_stb"] is not None:
++            pl.caption(f"The simulator gave {answer['simulated_water_stb']:,.0f} STB of water and {answer['simulated_gas_mscf']:,.0f} MSCF of gas for this design.")
++        if answer["extrapolation"]:
++            pl.markdown("**This design lies outside the simulated angles or stage counts.** The prediction is an extrapolation and may be far off.")
++
++with data_tab:
++    if data is not None:
++        a, b, c, d = pl.columns(4)
++        a.metric("Runs", len(data))
++        b.metric("Rotation angles", len(data.rotations))
++        c.metric("Fracture types", len(data.types))
++        d.metric("Stage counts", f"{min(data.stage_counts)} to {max(data.stage_counts)}")
++        pl.caption(f"Angles in the table: {', '.join(str(r) for r in data.rotations)} degrees.")
++        for title, values in (("Mean gas total (MSCF)", data.gas), ("Mean water total (STB)", data.water)):
++            pl.caption(f"{title} by stage count and fracture type")
++            pl.line_chart(
++                [
++                    (s, *(float(values[(data.stages == s) & (data.frac_type == t)].mean()) for t in data.types))
++                    for s in data.stage_counts
++                ],
++                x=0,
++                y=list(range(1, len(data.types) + 1)),
++                labels=["Stages", title],
++                legend=data.types,
++                height=220,
++                key=f"data_{title}",
++            )
++    if source != "Upload CSV":
++        pl.caption("Simulation results from tNavigator by Adam Zainuri, published with the original repository. No separate terms are stated for the data.")
+diff --git a/perd.toml b/perd.toml
+new file mode 100644
+index 0000000000000000000000000000000000000000..1b534e2a5393337d807678dee57ec09eac64e063
+--- /dev/null
++++ b/perd.toml
+@@ -0,0 +1,16 @@
++# PERD's build and Store settings for this workflow.
++# Guide: https://perd.app/docs/workflows/publishing/#compute-class-perdtoml
++
++[compute]
++# small is 2 vCPU and 8 GiB. Measured on two cores, the default optimize run
++# (two CatBoost fits and NSGA-II with 100 designs over 100 generations) takes
++# about 5 s, the 1,000 generations of the original about 20 s, and the model
++# check about 6 s, or 30 s with the grid search. The worker peaks near 190 MB.
++class = "small"
++
++[workflow]
++summary = "Hydraulic fracture design for a shale gas well with CatBoost surrogates of simulated water and gas totals, NSGA-II multi-objective search and cross-validated benchmarks."
++tags = ["completion", "hydraulic-fracturing", "shale-gas", "optimization", "nsga-ii", "catboost", "surrogate-model"]
++category = "Completion"
++license = "MIT"
++homepage = "https://github.com/Mechtanium/perd-frac-design-moo"
+diff --git a/requirements.txt b/requirements.txt
+index 6b6ebd4a95c4f255793aea8b0af728f6a8e2a5b9..37fc364d892f37986ae7ed7dc9dc9264920bee31 100644
+--- a/requirements.txt
++++ b/requirements.txt
+@@ -1,11 +1,9 @@
+-sklearn
+-pandas
+-numpy
+-matplotlib
+-scikit-learn
+-scikit-learn-intelex
+-optuna
+-pymoo
+-xgboost
+-lightgbm
+-catboost
+\ No newline at end of file
++# The workflow's own Python dependencies. The build installs perd-worker
++# itself, so it is not listed here. The original notebook also used
++# scikit-learn-intelex, optuna, xgboost, lightgbm and pandas, which the
++# rework does not need. See docs/UPSTREAM_requirements.txt.
++numpy==2.4.1
++scipy==1.18.1
++scikit-learn==1.10.0
++catboost==1.2.10
++pymoo==0.6.2
+diff --git a/tests/conftest.py b/tests/conftest.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..8982b6e723c8f9c8eb6cfa4a95bdec6838e8abcf
+--- /dev/null
++++ b/tests/conftest.py
+@@ -0,0 +1,5 @@
++import sys
++from pathlib import Path
++
++# The workflow and the page import as top-level modules, as on PERD.
++sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+diff --git a/tests/test_fracmoo.py b/tests/test_fracmoo.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..9d32f1f70db668ca8a777ec70b3f22cc2cad8901
+--- /dev/null
++++ b/tests/test_fracmoo.py
+@@ -0,0 +1,130 @@
++"""Tests of the method, including the reproduction of the original notebook."""
++
++import numpy as np
++import pytest
++
++import fracmoo as f
++
++
++def small_table(n_rot: int = 3) -> str:
++    """A synthetic grid with smooth water and gas totals."""
++    lines = [",".join(f.COLUMNS)]
++    for r in (30, 60, 90)[:n_rot]:
++        for t in range(1, 4):
++            for s in range(10, 14):
++                water = 1e6 + 1e4 * t + 2e3 * s + 50 * r
++                gas = 5e7 * t + 4e6 * s - 1e5 * abs(r - 60)
++                lines.append(f"{r},TYPE {t},{s},{water},{gas}")
++    return "\n".join(lines)
++
++
++def test_the_bundled_table_is_the_full_grid():
++    t = f.sample_table()
++    assert len(t) == 385
++    assert t.rotations == [30, 45, 90, 105, 120, 135, 150]
++    assert t.types == [f"TYPE {i}" for i in range(1, 6)]
++    assert t.stage_counts == list(range(10, 21))
++    assert t.lookup(105, "TYPE 4", 19) == pytest.approx((1180779.9584231, 272483306.5536))
++    assert t.lookup(0, "TYPE 4", 19) is None
++
++
++def test_the_original_column_names_are_read():
++    text = "FracRotation,FracType,FracStages,WaterTotal (STB),GasTotal (MSCF)\n" + "\n".join(
++        f"FracturePath {r}°,TYPE 1,{s},1000,2000" for r in (30, 45) for s in range(10, 20)
++    )
++    t = f.read_table(text)
++    assert len(t) == 20 and t.rotations == [30, 45]
++
++
++@pytest.mark.parametrize(
++    "text, message",
++    [
++        ("", "empty"),
++        ("a,b\n1,2", "no column set"),
++        ("rotation_deg,frac_type,stages,water_stb,gas_mscf\n30,TYPE 1,10,1,2", "at least 20"),
++        ("rotation_deg,frac_type,stages,water_stb,gas_mscf\n30,TYPE 1,x,1,2", "Line 2"),
++        ("rotation_deg,frac_type,stages,water_stb,gas_mscf\n200,TYPE 1,10,1,2", "0 to 179"),
++        ("rotation_deg,frac_type,stages,water_stb,gas_mscf\n30,TYPE 1,25,1,2", "1 to 20"),
++        ("rotation_deg,frac_type,stages,water_stb,gas_mscf\n30,TYPE 1,10,-1,2", "negative"),
++    ],
++)
++def test_bad_tables_are_refused(text, message):
++    with pytest.raises(ValueError, match=message):
++        f.read_table(text)
++
++
++def test_the_encoding_follows_the_column_order_of_scikit_learn():
++    from sklearn.preprocessing import OneHotEncoder
++
++    t = f.sample_table()
++    encoder = f.Encoder.for_table(t)
++    labels = [[f"FracturePath {r}°", ty, s] for r in range(180) for ty in t.types for s in range(1, 21)]
++    reference = OneHotEncoder(sparse_output=False).fit(np.array(labels, dtype=object))
++    rows = [[f"FracturePath {r}°", ty, int(s)] for r, ty, s in zip(t.rotation, t.frac_type, t.stages)]
++    assert encoder.width == 205
++    assert np.array_equal(encoder.encode_table(t), reference.transform(np.array(rows, dtype=object)))
++
++
++def test_the_published_test_scores_are_reproduced():
++    scores = {(s.target, s.model): s.score for s in f.upstream_holdout(f.sample_table())}
++    # Notebook cells 41 and 46: test RMSE and MAE of the tuned CatBoost models.
++    assert scores[(f.WATER, f.CATBOOST)].rmse == pytest.approx(3023.5070954161915, rel=1e-9)
++    assert scores[(f.WATER, f.CATBOOST)].mae == pytest.approx(2025.5378087585877, rel=1e-9)
++    assert scores[(f.GAS, f.CATBOOST)].rmse == pytest.approx(6441734.977861171, rel=1e-9)
++    assert scores[(f.GAS, f.CATBOOST)].mae == pytest.approx(4635520.422440018, rel=1e-9)
++    for target in f.TARGETS:
++        assert scores[(target, f.CATBOOST)].rmse < scores[(target, f.LINEAR)].rmse < scores[(target, f.MEAN)].rmse
++
++
++def test_the_published_optimum_is_reproduced():
++    t = f.sample_table()
++    settings = {k: f.Settings(**v) for k, v in f.UPSTREAM_SETTINGS.items()}
++    surrogates = f.fit_surrogates(t, settings, 42, upstream_split=True)
++    *_, front = f.optimize(surrogates, f.Space.upstream(t), population=100, generations=60, seed=42)
++    best = front[f.aasf_choice([d.water for d in front], [d.gas for d in front])]
++    # Notebook cell 58: F = [1.18038658e+06, -2.72264738e+08], 105°, TYPE 4, 19 stages.
++    assert (best.rotation, best.frac_type, best.stages) == (105, "TYPE 4", 19)
++    assert best.water == pytest.approx(1.18038658e06, rel=1e-8)
++    assert best.gas == pytest.approx(2.72264738e08, rel=1e-8)
++
++
++def test_pareto_mask_and_aasf():
++    water = np.array([1.0, 2.0, 3.0, 2.5])
++    gas = np.array([1.0, 3.0, 4.0, 2.0])
++    assert pareto_list(water, gas) == [0, 1, 2]
++    assert f.aasf_choice(water[:3], gas[:3], (0.5, 0.5)) == 1
++    assert f.aasf_choice(water[:3], gas[:3], (0.99, 0.01)) == 0
++    assert f.aasf_choice(water[:3], gas[:3], (0.01, 0.99)) == 2
++
++
++def pareto_list(water, gas):
++    return np.flatnonzero(f.pareto_mask(water, gas)).tolist()
++
++
++def test_cross_validation_yields_all_scores():
++    t = f.read_table(small_table())
++    items = list(f.cross_validate(t, f.Settings(depth=3, iterations=30), n_folds=3, seeds=(0, 1)))
++    scores = [i for i in items if isinstance(i, f.CvScore)]
++    progress = [i for i in items if isinstance(i, tuple)]
++    assert progress[-1] == ((3 * 2 + 3) * 2, (3 * 2 + 3) * 2)
++    assert {(s.scheme, s.seed) for s in scores} == {("kfold", 0), ("kfold", 1), ("rotation", 0)}
++    assert len(scores) == 3 * 2 * 3
++    linear = [s for s in scores if s.model == f.LINEAR and s.scheme == "kfold"]
++    assert all(s.score.r2 > 0.99 for s in linear)  # the synthetic totals are additive
++
++
++def test_the_observed_space_needs_no_extrapolation():
++    t = f.read_table(small_table())
++    surrogates = f.fit_surrogates(t, {k: f.Settings(depth=3, iterations=50) for k in f.TARGETS}, 0)
++    *generations, front = f.optimize(surrogates, f.Space.observed(t), population=12, generations=5, seed=1)
++    assert [g.number for g in generations] == [1, 2, 3, 4, 5]
++    assert front and all(t.lookup(d.rotation, d.frac_type, d.stages) for d in front)
++    assert front == sorted(front, key=lambda d: (d.water, -d.gas))
++
++
++def test_the_table_front_holds_only_undominated_runs():
++    t = f.sample_table()
++    front = f.table_front(t)
++    assert len(front) == 53
++    for d in front:
++        assert not np.any((t.water <= d.water) & (t.gas >= d.gas) & ((t.water < d.water) | (t.gas > d.gas)))
+diff --git a/tests/test_perd_checks.py b/tests/test_perd_checks.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..7d76b5e4b00b1a2a0d9e74994c8056f10ee14892
+--- /dev/null
++++ b/tests/test_perd_checks.py
+@@ -0,0 +1,44 @@
++"""PERD's pre-publish checks, run locally. Copy this file unchanged."""
++
++import tomllib
++from pathlib import Path
++
++from perd_worker.compiler import compile_contract
++
++import workflow
++
++ROOT = Path(__file__).resolve().parents[1]
++
++
++def test_the_operations_compile_as_on_perd():
++    assert workflow.workflow.ops
++    assert compile_contract("rework", workflow.workflow) is not None
++
++
++def test_perd_toml_passes_the_build_schema():
++    data = tomllib.loads((ROOT / "perd.toml").read_text())
++    assert set(data) <= {"compute", "workflow"}
++    assert set(data["compute"]) <= {"class", "disk"}
++    assert data["compute"]["class"] in {"small", "medium", "large", "gpu_t4"}
++    meta = data["workflow"]
++    assert set(meta) <= {"summary", "tags", "category", "license", "homepage"}
++    assert 0 < len(meta["summary"]) <= 500
++    assert len(meta["tags"]) <= 12 and all(len(tag) <= 32 for tag in meta["tags"])
++    assert all(len(meta.get(key, "")) <= 200 for key in ("category", "license", "homepage"))
++
++
++def test_the_requirements_leave_perd_worker_to_the_build():
++    lines = (ROOT / "requirements.txt").read_text().splitlines()
++    assert not any(line.strip().lower().startswith(("perd-worker", "perd_worker")) for line in lines)
++
++
++def test_the_icon_is_within_the_limit():
++    icon = ROOT / "favicon.ico"
++    assert not icon.exists() or icon.stat().st_size <= 256 * 1024
++
++
++def test_the_page_renders_and_runs_an_operation():
++    from perdlit._script import check_page
++
++    summary = check_page("page", "workflow")
++    assert summary["buttons"]
+diff --git a/tests/test_workflow.py b/tests/test_workflow.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..d07341f4e275e0f4035090d1c2b04d0a913141b7
+--- /dev/null
++++ b/tests/test_workflow.py
+@@ -0,0 +1,113 @@
++"""Tests of the operations."""
++
++import asyncio
++import json
++
++import pytest
++from perd_worker.compiler import compile_contract
++from test_fracmoo import small_table
++
++import fracmoo as f
++import workflow
++
++MODEL = dict(depth=3, iterations=40)
++
++
++def collect(stream):
++    async def run():
++        return [item async for item in stream]
++
++    return asyncio.run(run())
++
++
++def test_the_operations_compile():
++    assert compile_contract("frac_design_moo", workflow.workflow) is not None
++    assert sorted(workflow.workflow.ops) == ["evaluate", "optimize", "predict"]
++
++
++@pytest.mark.parametrize("space", ["observed", "original"])
++def test_optimize_streams_generations_fronts_and_choices(space):
++    rows = collect(workflow.optimize(table=small_table(), search_space=space, population=12, generations=4, **MODEL))
++    types = workflow.workflow.ops["optimize"].output_item_types
++    assert all(tuple(type(v) for v in row) == types for row in rows)
++    kinds = [row[0] for row in rows]
++    assert kinds[0] == "fitted" and kinds.count("generation") == 4
++    assert kinds[-2:] == ["choice", "table_choice"]
++    table = f.read_table(small_table())
++    for row in rows:
++        if row[0] in ("front", "table_front", "choice", "table_choice"):
++            simulated = table.lookup(row[4], row[5], row[6])
++            assert row[9] == int(simulated is not None)
++            if simulated:
++                assert (row[7], row[8]) == pytest.approx(simulated)
++    if space == "observed":
++        assert all(row[9] == 1 for row in rows if row[0] == "front")
++    table_choice = rows[-1]
++    assert table_choice[2:4] == pytest.approx(table_choice[7:9])
++
++
++def test_optimize_repeats_itself_for_one_seed():
++    call = dict(table=small_table(), population=12, generations=3, **MODEL)
++    assert collect(workflow.optimize(**call)) == collect(workflow.optimize(**call))
++
++
++def test_evaluate_streams_progress_and_scores():
++    rows = collect(workflow.evaluate(table=small_table(), folds=3, seeds=2, upstream_protocol=True, **MODEL))
++    types = workflow.workflow.ops["evaluate"].output_item_types
++    assert all(tuple(type(v) for v in row) == types for row in rows)
++    scores = [row for row in rows if row[0] == "score"]
++    assert {row[1] for row in scores} == {"kfold", "rotation", "upstream"}
++    assert {row[3] for row in scores} == {f.CATBOOST, f.LINEAR, f.MEAN}
++    progress = [row for row in rows if row[0] == "progress"]
++    assert progress[-1][8] == progress[-1][9]
++
++
++def test_predict_flags_extrapolation():
++    inside = json.loads(asyncio.run(workflow.predict(rotation=60, frac_type="TYPE 2", stages=11, table=small_table(), **MODEL)))
++    assert inside["extrapolation"] is False and inside["simulated_water_stb"] is not None
++    assert inside["water_stb"] == pytest.approx(inside["simulated_water_stb"], rel=0.02)
++    outside = json.loads(asyncio.run(workflow.predict(rotation=10, frac_type="TYPE 2", stages=5, table=small_table(), **MODEL)))
++    assert outside["extrapolation"] is True and outside["simulated_gas_mscf"] is None
++
++
++@pytest.mark.parametrize(
++    "call, message",
++    [
++        (lambda: workflow.optimize(search_space="all"), "search_space"),
++        (lambda: workflow.optimize(population=2), "population"),
++        (lambda: workflow.optimize(water_weight=1.5), "water_weight"),
++        (lambda: workflow.optimize(population=500, generations=2000), "200,000"),
++        (lambda: workflow.optimize(depth=20), "depth"),
++        (lambda: workflow.optimize(table="a,b\n1,2"), "no column set"),
++        (lambda: workflow.evaluate(folds=1), "folds"),
++        (lambda: workflow.evaluate(learning_rate=float("nan")), "learning_rate"),
++    ],
++)
++def test_bad_arguments_are_refused(call, message):
++    with pytest.raises(ValueError, match=message):
++        collect(call())
++
++
++@pytest.mark.parametrize(
++    "kwargs, message",
++    [(dict(rotation=200), "rotation"), (dict(stages=0), "stages"), (dict(frac_type="TYPE 9"), "frac_type")],
++)
++def test_predict_refuses_bad_designs(kwargs, message):
++    with pytest.raises(ValueError, match=message):
++        asyncio.run(workflow.predict(**kwargs))
++
++
++def test_an_error_in_the_thread_reaches_the_caller():
++    def failing():
++        yield 1
++        raise ValueError("broken")
++
++    with pytest.raises(ValueError, match="broken"):
++        collect(workflow._from_thread(failing()))
++
++
++def test_the_page_has_three_buttons():
++    from perdlit._script import check_page
++
++    summary = check_page("page", "workflow")
++    assert [button["label"] for button in summary["buttons"]] == ["Optimize", "Check the models", "Predict"]
+diff --git a/workflow.py b/workflow.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..699dfbe07546f9bc2c5b8ff974e48b666ffff93f
+--- /dev/null
++++ b/workflow.py
+@@ -0,0 +1,244 @@
++"""Fracture design optimization as a PERD workflow.
++
++Three operations serve the method of Adam Zainuri's FracDesignMOO notebook.
++``optimize`` fits CatBoost surrogates of the water and gas totals and searches
++the fracture designs with NSGA-II. ``evaluate`` cross-validates the surrogates
++against a linear model and the mean. ``predict`` estimates the totals of one
++design. The method itself lives in ``fracmoo.py``.
++"""
++
++from __future__ import annotations
++
++import asyncio
++import json
++import math
++import threading
++from typing import Any, AsyncIterator, Iterator
++
++from perd_worker import WorkflowStreamOutput, workflow
++
++import fracmoo as f
++
++SPACES = ("observed", "original")
++
++
++def _check(name: str, value: float, low: float, high: float) -> None:
++    if not (isinstance(value, (int, float)) and math.isfinite(value) and low <= value <= high):
++        raise ValueError(f"{name} must lie between {low} and {high}, not {value}.")
++
++
++def _settings(depth: int, iterations: int, learning_rate: float) -> f.Settings:
++    settings = f.Settings(int(depth), int(iterations), float(learning_rate))
++    settings.check()
++    return settings
++
++
++async def _from_thread(items: Iterator[Any]) -> AsyncIterator[Any]:
++    """Run a blocking iterator in a thread, so the worker stays responsive.
++
++    The thread stops at its next item after the caller cancels the job.
++    """
++    loop = asyncio.get_running_loop()
++    queue: asyncio.Queue[Any] = asyncio.Queue()
++    cancelled = threading.Event()
++    finished = object()
++
++    def work() -> None:
++        try:
++            for item in items:
++                if cancelled.is_set():
++                    return
++                loop.call_soon_threadsafe(queue.put_nowait, item)
++        finally:
++            if not cancelled.is_set():
++                loop.call_soon_threadsafe(queue.put_nowait, finished)
++
++    task = asyncio.ensure_future(asyncio.to_thread(work))
++    try:
++        while (item := await queue.get()) is not finished:
++            yield item
++        await task  # raises the error of the thread, if any
++    finally:
++        cancelled.set()
++
++
++def _design_row(kind: str, step: int, design: f.Design, table: f.Table) -> tuple:
++    simulated = table.lookup(design.rotation, design.frac_type, design.stages)
++    water, gas = simulated if simulated else (0.0, 0.0)
++    return (kind, step, design.water, design.gas, design.rotation, design.frac_type, design.stages, water, gas, int(simulated is not None))
++
++
++def _optimize(
++    table: f.Table,
++    space: f.Space,
++    settings: dict[str, f.Settings],
++    population: int,
++    generations: int,
++    seed: int,
++    weights: tuple[float, float],
++    upstream_split: bool,
++) -> Iterator[tuple]:
++    surrogates = f.fit_surrogates(table, settings, seed, upstream_split=upstream_split)
++    yield ("fitted", 0, 0.0, 0.0, 0, "", 0, 0.0, 0.0, 0)
++    front: list[f.Design] = []
++    for item in f.optimize(surrogates, space, population=population, generations=generations, seed=seed):
++        if isinstance(item, f.Generation):
++            yield ("generation", item.number, item.min_water, item.max_gas, 0, "", 0, 0.0, 0.0, item.front_size)
++        else:
++            front = item
++    for rank, design in enumerate(front, 1):
++        yield _design_row("front", rank, design, table)
++    simulated_front = f.table_front(table)
++    for rank, design in enumerate(simulated_front, 1):
++        yield _design_row("table_front", rank, design, table)
++    choice = f.aasf_choice([d.water for d in front], [d.gas for d in front], weights)
++    yield _design_row("choice", choice + 1, front[choice], table)
++    best = f.aasf_choice([d.water for d in simulated_front], [d.gas for d in simulated_front], weights)
++    yield _design_row("table_choice", best + 1, simulated_front[best], table)
++
++
++@workflow.output_stream
++async def optimize(
++    table: str = "",
++    search_space: str = "observed",
++    population: int = 100,
++    generations: int = 100,
++    water_weight: float = 0.2,
++    depth: int = 6,
++    iterations: int = 1000,
++    learning_rate: float = 0.1,
++    seed: int = 42,
++    upstream_protocol: bool = False,
++) -> WorkflowStreamOutput[str, int, float, float, int, str, int, float, float, int]:
++    """Fit the surrogates and search the fracture designs for little water and much gas.
++
++    ``table`` is a CSV text with the columns rotation_deg, frac_type, stages,
++    water_stb and gas_mscf, one row per simulation run. Empty, it stands for
++    the bundled table of 385 tNavigator runs. ``search_space`` is
++    ``"observed"`` for the angles, types and stage counts of the table, or
++    ``"original"`` for all angles from 0 to 179 degrees and 1 to 20 stages, as
++    in the original notebook. Designs outside the table are extrapolations,
++    and the surrogates cannot be trusted there. ``water_weight`` is the weight
++    of the water objective in the choice of the compromise design, and the gas
++    objective gets the rest. With ``upstream_protocol`` the surrogates learn
++    from the training part of the original split with the original
++    hyperparameters, as in the notebook.
++
++    The answers are rows of ten fields, and field 0 names their kind.
++
++    - ``("fitted", 0, 0, 0, 0, "", 0, 0, 0, 0)`` after the surrogates are fitted
++    - ``("generation", number, least water, most gas, 0, "", 0, 0, 0, front size)``
++    - ``(kind, rank, water, gas, rotation, type, stages, simulated water, simulated gas, in table)`` for the kinds ``front`` (surrogate Pareto front), ``table_front`` (Pareto front of the simulated runs), ``choice`` and ``table_choice`` (compromise designs of the two fronts)
++
++    Water totals are in STB and gas totals in MSCF. The simulated values are 0
++    and the last field is 0 for designs that the table lacks.
++    """
++    if search_space not in SPACES:
++        raise ValueError(f"search_space must be 'observed' or 'original', not {search_space!r}.")
++    _check("population", population, 4, 500)
++    _check("generations", generations, 1, 2000)
++    _check("water_weight", water_weight, 0.01, 0.99)
++    _check("seed", seed, 0, 2**31 - 1)
++    if population * generations > 200_000:
++        raise ValueError("population times generations must stay below 200,000. Use fewer generations.")
++    if upstream_protocol:
++        settings = {target: f.Settings(**f.UPSTREAM_SETTINGS[target]) for target in f.TARGETS}
++    else:
++        settings = {target: _settings(depth, iterations, learning_rate) for target in f.TARGETS}
++    data = await asyncio.to_thread(f.table_of, table)
++    space = f.Space.observed(data) if search_space == "observed" else f.Space.upstream(data)
++    rows = _optimize(
++        data, space, settings, int(population), int(generations), int(seed), (water_weight, 1 - water_weight), upstream_protocol
++    )
++    async for row in _from_thread(rows):
++        yield row
++
++
++def _evaluate(table: f.Table, settings: f.Settings, folds: int, seeds: int, upstream_protocol: bool, tune: bool) -> Iterator[tuple]:
++    for item in f.cross_validate(table, settings, n_folds=folds, seeds=tuple(range(seeds))):
++        if isinstance(item, f.CvScore):
++            s = item.score
++            yield ("score", item.scheme, item.target, item.model, item.seed, s.rmse, s.mae, s.r2, 0, 0)
++        else:
++            yield ("progress", "", "", "", 0, 0.0, 0.0, 0.0, item[0], item[1])
++    if upstream_protocol:
++        for item in f.upstream_holdout(table, tune=tune):
++            s = item.score
++            yield ("score", item.scheme, item.target, item.model, item.seed, s.rmse, s.mae, s.r2, 0, 0)
++
++
++@workflow.output_stream
++async def evaluate(
++    table: str = "",
++    folds: int = 5,
++    seeds: int = 3,
++    depth: int = 6,
++    iterations: int = 1000,
++    learning_rate: float = 0.1,
++    upstream_protocol: bool = True,
++    tune: bool = False,
++) -> WorkflowStreamOutput[str, str, str, str, int, float, float, float, int, int]:
++    """Cross-validate the CatBoost surrogates against a linear model and the mean.
++
++    ``table`` is the CSV text of ``optimize``. The random K-fold scores repeat
++    for the seeds 0 to ``seeds`` minus 1. The scheme ``rotation`` leaves out
++    one rotation angle at a time and so measures the error of an
++    extrapolation to an unseen angle. With ``upstream_protocol`` the scores of
++    the original 80 to 20 split follow, and ``tune`` reruns its grid search,
++    which takes about half a minute more.
++
++    The answers are rows of ten fields, and field 0 names their kind.
++
++    - ``("progress", "", "", "", 0, 0, 0, 0, done, total)``
++    - ``("score", scheme, target, model, seed, RMSE, MAE, R2, 0, 0)``, with the scheme ``kfold``, ``rotation`` or ``upstream``, the target ``water`` or ``gas`` and the model ``CatBoost``, ``Linear`` or ``Mean``
++    """
++    _check("folds", folds, 2, 20)
++    _check("seeds", seeds, 1, 10)
++    settings = _settings(depth, iterations, learning_rate)
++    data = await asyncio.to_thread(f.table_of, table)
++    if len(data) < 2 * folds:
++        raise ValueError(f"The table has {len(data)} rows, too few for {folds} folds. Use fewer folds.")
++    async for row in _from_thread(_evaluate(data, settings, int(folds), int(seeds), upstream_protocol, tune)):
++        yield row
++
++
++@workflow.unary
++async def predict(
++    rotation: int = 105,
++    frac_type: str = "TYPE 4",
++    stages: int = 19,
++    table: str = "",
++    depth: int = 6,
++    iterations: int = 1000,
++    learning_rate: float = 0.1,
++    seed: int = 42,
++) -> str:
++    """Estimate the water and gas totals of one fracture design with the surrogates.
++
++    The answer is a JSON text with the keys ``water_stb``, ``gas_mscf``,
++    ``simulated_water_stb``, ``simulated_gas_mscf`` (null for designs that
++    the table lacks) and ``extrapolation``, true for a design outside the
++    angles, types or stage counts of the table.
++    """
++    _check("rotation", rotation, 0, 179)
++    _check("stages", stages, 1, 20)
++    _check("seed", seed, 0, 2**31 - 1)
++    settings = _settings(depth, iterations, learning_rate)
++    data = await asyncio.to_thread(f.table_of, table)
++    if frac_type not in data.types:
++        raise ValueError(f"frac_type must be one of {', '.join(data.types)}, not {frac_type!r}.")
++    design = (int(rotation), frac_type, int(stages))
++
++    def work() -> dict:
++        surrogates = f.fit_surrogates(data, {t: settings for t in f.TARGETS}, int(seed))
++        water, gas = surrogates.predict([design[0]], [design[1]], [design[2]])
++        simulated = data.lookup(*design)
++        return {
++            "water_stb": float(water[0]),
++            "gas_mscf": float(gas[0]),
++            "simulated_water_stb": simulated[0] if simulated else None,
++            "simulated_gas_mscf": simulated[1] if simulated else None,
++            "extrapolation": not f.Space.observed(data).contains(data, design),
++        }
++
++    return json.dumps(await asyncio.to_thread(work))
