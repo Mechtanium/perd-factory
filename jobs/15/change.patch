@@ -1,0 +1,2842 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index dbccc8f17274f0fc552831254236d97a723c3ac1..a53d1b2343bdffe25c102cfc2754390990f81fa8 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -1,33 +1,9 @@
+ # Changelog
+ 
+-All notable public changes will be recorded here.
++## 0.1.0
+ 
+-## 0.1.0a1 — initial public prerelease
+-
+-- Added deterministic, physics-based surface-to-surface drilling operations:
+-  BHA pickup, causal trip-in, drilling/connections/work-pipe/surveys, trip-out,
+-  BHA laydown, and validated terminal state.
+-- Added one authoritative sampled physical pipe tally with exact stand grouping,
+-  connection geometry, final partial footage, inventory closure, and
+-  `pipe_tally.csv` export.
+-- Added reduced-order rotary, PDM, hydraulics, axial, bit-rock, soft-string
+-  torque-and-drag, minimum-curvature directional, rotate/slide, survey, EM, and
+-  mud-pulse models.
+-- Added a normal project-authored PDM build-and-hold operation demonstrating
+-  physical rotate-to-slide braking, inclination build, EM surveys, tangent
+-  drilling, connections/work-pipe, and complete surface-to-surface closure.
+-- Added stable public surface CSV/Parquet, surveys, events, privileged ground
+-  truth, provenance metadata, and optional static WITSML 1.4.1.1 export.
+-- Kept the declared `surveys.csv` header on successful zero-survey operations.
+-- Added clearly separated normal bundled operations and developer
+-  prepositioned fixtures.
+-- Added attributed compact Utah FORGE field anchors and machine-readable
+-  calibration ledgers; comparisons are labelled in-sample calibration closure,
+-  not held-out validation.
+-- Added exact default/release test tiers, deterministic equivalence gates,
+-  installed wheel/sdist smoke tests, and fail-closed distribution allowlisting.
+-- Added a bounded immutable-geometry cache for deep directional torque-and-drag
+-  while preserving per-step force integration and exact physical results.
+-
+-Known reduced-order boundaries are documented in
+-[README.md](README.md#limitations).
++- First release of the drilling telemetry test bed as a PERD workflow, built on the Drilling Telemetry Simulator 0.1.0a1 of SyntheticFunk at commit 1f28fec, with the simulator package unchanged.
++- Operations `list_examples`, `example_scenario`, `simulate`, `generate_dataset`, `surface_telemetry_csv`, `check_reference`, `compare_telemetry` and `step_rig`.
++- A FORGE reference check with a cross-well benchmark and the spread ratio of the channels, labelled as in-sample calibration closure.
++- An error with advice for the seeds that stop the original simulator on an internal geometry check.
++- The README and changelog of the original moved to `docs/`, with their links adjusted, and the documentation test of the original reads them there.
+diff --git a/README.md b/README.md
+index 51ca9a2fda41110bb3caae1e45b98a79d7441c91..0ef53e2f007d3ce09fa7d1380ed97b819f160106 100644
+--- a/README.md
++++ b/README.md
+@@ -1,491 +1,95 @@
+-# Drilling Telemetry Simulator
++# Drilling telemetry test bed
+ 
+-Drilling Telemetry Simulator is an open-source, field-anchored, deterministic
+-physics-based generator of synthetic drilling data. A normal run simulates a complete rig operation from
+-surface, through BHA pickup and physical trip-in, drilling, connections,
+-work-pipe and surveys, then trip-out, BHA laydown, and a validated terminal
+-surface state. The design rule is simple: **simulate the rig first; derive
+-telemetry from physical state**.
++Synthetic surface-to-surface drilling telemetry from the deterministic, physics-based [Drilling Telemetry Simulator](https://github.com/SyntheticFunk/drilling-telemetry-simulator) of SyntheticFunk, served as a PERD workflow. The rig picks up the bottomhole assembly (BHA), trips in, drills with connections, work pipe and surveys, trips out and lays the BHA down. The surface telemetry derives from that physical state, in the rule of the original, "simulate the rig first, derive telemetry from physical state".
+ 
+-> **Engineering case study:** [Building a Physics-Based Synthetic Drilling Telemetry Simulator](https://vyreonlabs.net/research/drilling-telemetry-simulator/)
++The workflow is a **test bed** for drilling automation. It generates labelled synthetic data for rig state classifiers, anomaly detectors, dashboards and other algorithms. **The simulator holds no drilling controller.** It is not a digital twin, a reconstruction of a historical well, a well planning tool or a safety-critical engineering tool.
+ 
+-## Capabilities
++## Operations
+ 
+-- Complete surface-to-surface operations with rate-limited rig machinery.
+-- One deterministic sampled physical pipe tally, exact stand grouping,
+-  connection geometry, final partial footage, and terminal inventory closure.
+-- Rotary and positive-displacement-motor (PDM) drilling.
+-- Connected hydraulics, finite axial and rotary response, bit-rock interaction,
+-  and reduced-order soft-string torque and drag.
+-- User-authored imported trajectory stations or generated directional shapes,
+-  minimum-curvature geometry, PDM rotate/slide response, and a physical
+-  stop-before-slide gate.
+-- A compact synthetic build-and-hold motor operation that builds to about 20°,
+-  drills a tangent/hold interval, surveys, and closes surface-to-surface.
+-- Static surveys supported in slips, ideal survey measurement, and modeled EM
+-  or mud-pulse transport.
+-- Stable public EDR-style CSV/Parquet output, surveys, events, physical pipe
+-  tally, privileged ground truth, and run provenance.
+-- Optional static WITSML 1.4.1.1 interchange files.
+-- Bundled generic operations, developer fixtures, and attributed Utah FORGE
+-  field-anchored reference cases.
+-- Reproducible seeded machinery and sensor randomness.
+-
+-## What this is not
+-
+-This project is not a digital twin, historical rig-operation reconstruction,
+-commercial well-planning/anti-collision system, well-control system, or
+-safety-critical engineering tool.
+-It is not a substitute for field procedures or commercial drilling software.
+-Its PDM, bit-rock, hydraulics, BHA handling, work-pipe, sensor, steering, and
+-soft-string models are intentionally reduced order. It does not implement full
+-CFD/FEA, torsional-wave propagation, a full stick-slip model, detailed
+-surge/swab or hole cleaning, or RSS steering. See [Limitations](#limitations).
+-
+-## Requirements
+-
+-- Python 3.10 or newer.
+-- NumPy 2.1.x, pandas 2.2.x, and PyArrow 17–19 (installed automatically).
+-- No operating-system-specific runtime service is required.
+-
+-The package is not presented here as a PyPI release. Install it from a source
+-checkout or source archive.
+-
+-## Installation
+-
+-From the repository root, create an isolated environment.
+-
+-Linux/macOS:
+-
+-```bash
+-python3 -m venv .venv
+-source .venv/bin/activate
+-python -m pip install --upgrade pip
+-python -m pip install .
+-```
+-
+-Windows PowerShell:
+-
+-```powershell
+-py -3.10 -m venv .venv
+-.venv\Scripts\Activate.ps1
+-python -m pip install --upgrade pip
+-python -m pip install .
+-```
+-
+-For development, install the checkout and test dependency in editable mode:
+-
+-```bash
+-python -m pip install -e ".[test]"
+-```
+-
+-## Quick start
+-
+-List the installed scenarios, then run a compact normal operation:
+-
+-```bash
+-rig-telemetry-sim examples list
+-rig-telemetry-sim examples run precision_st1200_rig_first_example.json \
+-  --output ./output/vertical-demo
+-```
+-
+-Run the canonical normal PDM directional operation with:
+-
+-```bash
+-rig-telemetry-sim examples run build_and_hold_motor_full_operation.json \
+-  --output ./output/build-hold-demo
+-```
+-
+-The output directory must not already exist. A completed default export
+-contains:
+-
+-```text
+-output/vertical-demo/
+-├── events.json
+-├── ground_truth.json
+-├── pipe_tally.csv
+-├── run_metadata.json
+-├── surface_telemetry.csv
+-├── surface_telemetry.parquet
+-└── surveys.csv
+-```
+-
+-Use `--no-parquet` to omit Parquet, or `--witsml-1411` to add a
+-`witsml_1411/` static interchange package.
+-
+-## Output files
+-
+-| File | Purpose |
+-| --- | --- |
+-| `surface_telemetry.csv` | Stable `field_surface_v1` field-facing projection at the configured EDR cadence. |
+-| `surface_telemetry.parquet` | The same logical surface schema in Parquet; written unless `--no-parquet` is used. |
+-| `pipe_tally.csv` | Authoritative immutable physical joint inventory and exact stand grouping used by the operation. |
+-| `surveys.csv` | Stable survey schema containing acquired and successfully received/decoded surveys. A zero-survey operation retains the header and has zero data rows. |
+-| `events.json` | Privileged rig-procedure event timeline, including physical interval and inventory associations. |
+-| `ground_truth.json` | Privileged simulator truth: final physical/rig state, planned and actual trajectories, surveys, and transport outcomes. |
+-| `run_metadata.json` | Schema/version, cadence, models, scenario hash, seed, provenance, licences, file roles, and pipe-tally hash. |
+-| `witsml_1411/` | Optional static WITSML 1.4.1.1 well, wellbore, log, tubular, BHA-run, trajectory, and manifest documents. |
+-
+-Default export refuses an incomplete result. The Python API can write an
+-explicitly marked partial export with `allow_partial=True`.
+-
+-### Public surface columns
+-
+-| Column | Unit | Meaning |
++| Operation | Mode | Content |
+ | --- | --- | --- |
+-| `timestamp` | RFC 3339 UTC | Synthetic sample time. |
+-| `activity`, `activity_phase` | enum | Neutral simulator procedure annotation; not a vendor rig-state classifier. |
+-| `terminal` | boolean | True only on the explicit terminal sample. |
+-| `completion_status` | enum | `in_progress` or `complete`. |
+-| `on_bottom` | boolean | Physical bit contact with current hole bottom. |
+-| `observation_quality` | enum | `ideal` unless a programmatic sensor model produced the row. |
+-| `hole_depth_m`, `bit_depth_m` | m MD | Current drilled depth and physical bit depth. |
+-| `block_position_m` | m | Travelling-block/hook position above the rig-floor datum. |
+-| `slips_set` | boolean | Whether slips are physically engaged. |
+-| `rop_m_per_hr` | m/h | Net hole-depth advance rate. |
+-| `wob_n`, `hookload_n` | N | Weight on bit and public load-cell-facing hookload. |
+-| `surface_rpm` | rpm | Surface rotary/top-drive speed, not bit RPM. |
+-| `surface_torque_nm` | N m | Signed surface-drive torque. |
+-| `pump_spm` | SPM | Aggregate actual pump speed. |
+-| `flow_rate_m3_per_min` | m³/min | Actual flow into the connected circulation path. |
+-| `spp_kpa`, `difp_kpa` | kPa | Standpipe pressure and public differential pressure. |
+-
+-Exact units, classifications, zero tolerances, coordinate conventions, and file
+-roles are also embedded in `run_metadata.json`.
+-
+-### Public versus privileged data
+-
+-The public surface files are synthetic field-facing observations. They omit
+-latent bit-side power, exact trajectory truth, string forces, model-limit
+-diagnostics, and other target-leaking values. `ground_truth.json` and
+-`events.json` intentionally expose simulator-internal truth for verification,
+-analysis, and supervised-learning labels. Those privileged quantities are not
+-claims about what a real EDR could observe.
+-
+-### Hookload semantics
+-
+-Public `hookload_n` is the resolved string hookload plus any configured
+-rig-side suspended assembly below the modeled load-cell boundary. The string
+-equilibrium remains separate in privileged truth. A nonzero public hookload at
+-surface can therefore be correct. Gross hook capacity applies to the complete
+-load carried through that boundary; slips capacity applies to its own lower
+-string load path.
+-
+-### DIFP semantics
+-
+-Public differential pressure is:
+-
+-```text
+-current SPP - frozen settled off-bottom SPP zero
+-```
+-
+-The zero is captured only under physically eligible connected, circulating,
+-stable, off-bottom, unloaded conditions. It is not activity-gated or
+-flow-normalized. Small positive or negative pump/flow-driven variation around
+-zero is intentional. Rotary-only operation normally has no motor-scale DIFP;
+-PDM loading produces a substantial positive response.
+-
+-## Running bundled examples
+-
+-`examples list` separates normal operations from explicit developer fixtures:
+-
+-```bash
+-rig-telemetry-sim examples list
+-```
+-
+-Normal examples begin at surface even when the existing hole is deep. Useful
+-starting points are:
+-
+-- `build_and_hold_motor_full_operation.json` — canonical generic synthetic PDM
+-  build-and-hold: physical trip-in, rotate/slide steering, six EM surveys,
+-  work-pipe/connections, tangent drilling, trip-out, and laydown.
+-- `precision_st1200_rig_first_example.json` — generic 60 m vertical rotary
+-  operation.
+-- `substantial_trip_rig_first_example.json` — deep trip plus a short rotary
+-  interval.
+-- `substantial_trip_100m_drilling_example.json` — 100 m, multiple connections,
+-  work-pipe, and surveys.
+-- `forge_78b_32_full_operation_reference.json` — field-anchored PDM operation
+-  surrounded by explicitly synthetic handling and trip activity.
+-
+-The names under `developer_prepositioned_fixtures` deliberately begin near a
+-downhole interval. They exist for calibration closure, focused regression, and
+-benchmarking. Running one requires the explicit
+-`--allow-prepositioned-fixture` flag and does not produce a normal generated
+-surface-to-surface history.
+-
+-## Creating a scenario
+-
+-A scenario is a strict JSON object with `"schema_version": 2`. Unknown keys are
+-rejected, as are invalid units, enum values, geometry, formation coverage,
+-equipment combinations, pipe tallies, and non-1-second normal physics cadence.
+-
+-The shortest reliable authoring route is to copy a bundled normal example,
+-give it new run identifiers, and change the run, plan, procedure, formation,
+-and model settings deliberately:
+-
+-```bash
+-rig-telemetry-sim generate ./my-scenario.json --output ./output/my-run
+-```
+-
+-Two complete tested scenarios and the full field reference are in
+-[SCENARIO_FORMAT.md](SCENARIO_FORMAT.md).
+-
+-### Scenario anatomy
++| `list_examples` | unary | The six bundled surface-to-surface operations as JSON text, with the measured run time |
++| `example_scenario` | unary | The JSON text of one bundled operation, a starting point for a scenario of one's own |
++| `simulate` | output stream | Runs one operation and streams samples of depth, ROP, WOB, hookload, RPM, torque, flow, SPP and DIFP, then a run summary |
++| `generate_dataset` | unary | Runs one operation and returns the export files of the original as a ZIP archive, optionally with Parquet and static WITSML 1.4.1.1 |
++| `surface_telemetry_csv` | unary | Runs one operation and returns the public surface telemetry as CSV text |
++| `check_reference` | output stream | Runs a Utah FORGE reference case and compares the simulated channels with the field target and with a cross-well benchmark |
++| `compare_telemetry` | input stream | Compares rows of telemetry from any source with the field target of a FORGE reference |
++| `step_rig` | bidirectional | Advances one operation by the requested seconds per input item and answers with the latest sample, for algorithms that read telemetry in lock step |
+ 
+-| Block | Purpose |
+-| --- | --- |
+-| `schema_version`, `name`, `seed` | Input contract, run label, and deterministic randomness identity. |
+-| `simulation` | One-second physics cadence, output cadence, step guard, and descriptive model label. |
+-| `well_plan` | Imported MD/inc/azi stations or a deterministic generated shape. |
+-| `run` | Identifiers, synthetic clock start, existing-hole MD, TD, reference ROP, and nominal joint-length distribution centre. |
+-| `rig` | Registered rig and procedure profiles plus full-operation or developer-fixture initialization. |
+-| `pipe_joints` | Optional user-supplied authoritative physical tally. If absent, one is generated once. |
+-| `schedule` | Procedure timings and pump, rotary, set-down, and drilling-mode requests. |
+-| `hydraulics`, `fluid`, `axial`, `rotary`, `bit` | Reduced-order physical configuration; omitted values use typed defaults. |
+-| `formation` | Ordered intervals covering the complete drilling interval. |
+-| `directional`, `drivetrain`, `torque_drag` | Steering/drive selection and directional mechanics. |
+-| `trajectory_record_interval_m` | Spacing at which newly drilled actual-trajectory stations are retained. |
+-| `telemetry` | `none`, `em`, or `mud_pulse_qpsk` survey transport. |
++A first run needs no upload. The default operation is a 60 m vertical rotary interval that runs surface to surface in about 2 s. A scenario of one's own is JSON text in the format of [SCENARIO_FORMAT.md](SCENARIO_FORMAT.md). A positive seed replaces the seed of a scenario and changes the sampled pipe tally and the machinery noise.
+ 
+-All public dimensional values use SI units except field-conventional names that
+-state otherwise, such as RPM, SPM, degrees, m/h, and DLS in degrees/30 m.
++The method lives in `drilling_testbed.py`, which imports without PERD and puts the unchanged simulator package of `src/rig_telemetry_sim` on the import path.
+ 
+-### Existing hole and initial bit depth
++## Evidence
+ 
+-`run.start_md_m` describes existing hole. It does not predeploy pipe. A normal
+-`full_operation` starts with bit and pipe at surface, picks up the resolved BHA,
+-and trips causally to the interval. Calibration changes effective parameters,
+-not deployment state.
++### Reproduction
+ 
+-### Physical pipe tally
++The original publishes in-sample calibration closure bands for its Utah FORGE reference cases and the number of physics steps of each full operation. The rework reproduces them.
+ 
+-When `pipe_joints` is omitted, scenario composition samples one bounded normal
+-tally from `seed` and `run.pipe_length_m`. Those exact physical joints are
+-grouped into stands according to the rig profile and determine trip geometry,
+-connection spacing, deployed/connected accounting, and final inventory.
+-`pipe_tally.csv` is a projection of that same immutable tally, not a
+-reconstruction from events.
++| Case | Quantity | Published | Reproduced |
++| --- | --- | --- | --- |
++| FORGE 56-32, full operation | Physics steps | 82,672 | 82,672 |
++| FORGE 56-32 | Hookload median, field 744.2 kN | within 10 kN | 744.6 kN |
++| FORGE 56-32 | WOB median, field 203.7 kN | within 5 kN | 203.3 kN |
++| FORGE 56-32 | ROP median, field 7.55 m/h | within 0.25 m/h | 7.52 m/h |
++| FORGE 78B-32, full operation | Physics steps | 6,561 | 6,561 |
++| FORGE 78B-32 | Peak motor differential pressure | 1,178 kPa within 20 kPa | passes |
++| FORGE 78B-32 | Peak motor torque | 440.25 N m within 5 N m | passes |
++| Substantial 100 m operation | Physics steps | 10,748 | 10,748 |
+ 
+-A user-supplied tally is supported. It must be nonempty, ordered from joint 1,
+-have unique nonempty IDs and positive finite lengths within 75–125% of
+-`run.pipe_length_m`, be long enough for TD and handling margin, and form stands
+-within rig block travel. A survey request in a multi-joint stand may attach only
+-to the stand's final joint. See [SCENARIO_FORMAT.md](SCENARIO_FORMAT.md) for the
+-exact row schema.
++All 317 tests of the original pass, the default tier and the release tier.
+ 
+-### Rotary and PDM modes
++### Held-out data
+ 
+-- `schedule.drilling_mode: "ROTARY"` uses the surface drive; set
+-  `directional.enabled` false for a vertical rotary operation.
+-- `"MOTOR_ROTATE"` and `"SLIDE"` require `drivetrain.pdm_enabled: true`
+-  (explicitly or through the directional PDM default).
+-- `directional.drive: "pdm"` uses the PDM steering path.
+-- `directional.drive: "surface_rotary"` cannot accept PDM steering/controller
+-  settings.
+-- `"RSS"` is rejected because RSS mechanics are not implemented.
++**No held-out evaluation exists.** The compact FORGE targets chose the effective parameters of each case, such as the pump displacement, the bit torque factor, an effective rock strength and a suspended rig load, and the same targets serve as the comparison. The original states this openly and labels all comparisons "in-sample calibration closure". The raw field records are not part of the repository, so the rework cannot hold out data either. A close median therefore shows a consistent calibration, not a validated prediction.
+ 
+-The PDM follows actual motor-through flow and circulation topology, not pump
+-command labels. Surface and downhole consumers share finite torque, power, and
+-hydraulic budgets.
++The only comparison that the calibration did not fit is the spread of the channels. The spread ratio divides the width of the simulated range from the 5th to the 95th percentile by that of the field. On FORGE 78B-32 it is 0.006 for ROP, 0.04 for hookload and 0 for WOB, and on FORGE 56-32 it is 0.001 for ROP. **The simulated rig is far steadier than a real rig**, so detectors trained on its telemetry see much less variability than field data hold.
+ 
+-### Directional drilling and surveys
++### Benchmark
+ 
+-Version 0.1 provides a user-authorable **planned directional trajectory**
+-interface: explicit MD/inclination/azimuth stations or one of the supported
+-deterministic shapes. It is not a commercial well-plan interchange, target
+-optimizer, anti-collision, or geosteering system. Plans are objectives and
+-assumptions; actual trajectory is generated from physical drilled response
+-using minimum curvature. Existing-hole directional work requires the explicit
+-`assume_existing_hole_follows_plan: true` opt-in.
++The benchmark is the simplest estimate without calibration to the well, the mean of the field medians of the same channel in the other FORGE wells. The table shows the error of the median against the field median.
+ 
+-The rule-based controller selects motor-rotate or oriented slide from
+-plan-versus-actual error and can apply a lower exit threshold for deterministic
+-mode hysteresis. A slide request first commands the surface drive to stop;
+-residual stator rotation remains in the bit-speed/power balance, but no slide
+-penetration or steering is permitted while actual rotation exceeds the rig's
+-stopped tolerance. During legal slide penetration, actual hydraulic flow
+-continues to govern PDM bit speed, differential pressure, torque, and power.
+-The bundled build-and-hold operation demonstrates initial rotary footage, a
+-physical rotate-to-slide transition, inclination build, return to motor-rotate,
+-and tangent/hold drilling.
++| Case and channel | Field | Simulator | Benchmark |
++| --- | --- | --- | --- |
++| 78B-32 ROP (m/h) | 18.41 | 18.40 (0.0 %) | 9.37 (−49 %) |
++| 78B-32 WOB (kN) | 60.5 | 59.7 (−1.4 %) | 191.5 (+217 %) |
++| 78B-32 hookload (kN) | 417.5 | 392.2 (−6.1 %) | 681.6 (+63 %) |
++| 56-32 ROP (m/h) | 7.55 | 7.52 (−0.4 %) | 12.99 (+72 %) |
++| 56-32 hookload (kN) | 744.2 | 744.6 (+0.1 %) | 572.7 (−23 %) |
++| 58-32 SPP (kPa) | 9,276 | 9,277 (0.0 %) | 24,706 (+166 %) |
++| 58-32 ROP (m/h) | 4.52 | 7.36 (+63 %) | 14.0 (+209 %) |
++| 58-32 hookload (kN) | 484.0 | 573.7 (+19 %) | 659.5 (+36 %) |
+ 
+-A static survey is physically prepared by stopping the block, setting slips,
+-and transferring support. Only then do the `survey/settle`,
+-`survey/tool_window`, and `survey/acquire` activities begin. EM and ideal
+-transport are available. Mud-pulse transmission requires the downhole BHA,
+-connected circulation, adequate actual flow, and sufficient SPP throughout the
+-frame; incompatible channel loss aborts the frame. The ideal survey is
+-bit-colocated and does not model a real sensor offset.
++The simulator beats the benchmark on all channels, as it must on calibrated channels in sample. On FORGE 58-32 the target has no WOB, so ROP and hookload were not calibrated there, and the simulator misses the field ROP by 63 % and the hookload by 19 %. On the directional FORGE 16B case the simulated trajectory differs from the survey by a median of 1.6° in inclination, 2.0° in azimuth and 19.6 m in true vertical depth.
+ 
+-Read [DIRECTIONAL_MWD_MODELS.md](DIRECTIONAL_MWD_MODELS.md) and
+-[RIG_PROCEDURE_MODELS.md](RIG_PROCEDURE_MODELS.md) for model and lifecycle
+-details.
++### Seeds
+ 
+-## Determinism
++Seeds change the pipe tally and the machinery noise. Over the seeds 1, 2 and 3 on FORGE 78B-32 the ROP median stays between 18.399 and 18.403 m/h, the hookload median within 0.1 kN and the DIFP median between 1,188 and 1,192 kPa.
+ 
+-The same resolved scenario, seed, package build, and settings produce the same
+-physical pipe tally and named random streams. Sensor channels own independent
+-deterministic streams, so adding or reordering an unrelated channel does not
+-change another channel's noise. Generated inventory and operations are
+-synthetic even when deterministic; determinism is not evidence of field
+-measurement.
++Some seeds stop the original simulator on an internal consistency check of the pipe and block geometry. Over seeds 1 to 20 this happened 11 times on the calibration strip operation and once on the FORGE 78B-32 operation, and never on the vertical, deep trip, 100 m and build and hold operations (seeds 1 to 10 on the last two). The workflow then raises an error that asks for another seed.
+ 
+-## Python API
+-
+-The ordinary root API is `load_scenario` → `run_scenario` → terminal result →
+-`export_run_result`:
+-
+-```python
+-from rig_telemetry_sim import export_run_result, load_scenario, run_scenario
+-
+-scenario = load_scenario("my-scenario.json")
+-result = run_scenario(scenario).run_until_terminal()
+-paths = export_run_result(result, "output/python-run")
+-print(paths["surface_csv"])
+-```
+-
+-The package root also exposes typed configuration, immutable result/snapshot
+-types, projections, and deliberate model-extension protocols. Specialist-module
+-helpers for prepositioned fixtures and calibration are advanced developer
+-interfaces; they are not the normal generation path.
+-
+-The ordinary root API is intentionally small in concept:
+-
+-| Public names | Role |
+-| --- | --- |
+-| `load_scenario`, `scenario_from_mapping`, `Scenario` | Strict JSON/path or mapping composition. |
+-| `run_scenario`, `SimulationCoordinator`, `SimulationResult` | Stepwise or terminal execution and immutable result snapshot. |
+-| `export_run_result` | Atomic terminal export; optional partial/diagnostic profiles are explicit keyword choices. |
+-| `field_surface_records`, `surface_records`, `survey_records` | In-memory public or diagnostic projections. |
+-| `SCENARIO_SCHEMA_VERSION`, `OUTPUT_SCHEMA_VERSION`, `FIELD_SURFACE_PROFILE`, `FIELD_SURVEY_PROFILE`, `CANONICAL_SI_PROFILE` | Stable schema/profile identities. |
+-| `SimulationSettings`, `OperationalScheduleConfig`, `HydraulicConfig`, `FluidConfig`, `AxialMechanicsConfig`, `RotaryDriveConfig`, `BitConfig`, `DrillingMode` | Typed public configuration. |
+-| immutable run/physical/rig/survey/event snapshot types | Read-only simulation truth returned to callers. |
+-
+-Root-exported trajectory, T&D, steering, survey, telemetry-transport, and sensor
+-protocols/configurations are advanced model-extension seams. Custom surface
+-sensors are programmatic only: they must preserve the wrapper timestamp,
+-required fields/types/ranges, and stable export schema. The CLI does not provide
+-a plugin loader or arbitrary model-import option.
+-
+-## Field-anchored references and calibration
+-
+-List or run the five installed public FORGE reference cases:
+-
+-```bash
+-rig-telemetry-sim references list
+-rig-telemetry-sim references validate --reference forge_78b_32_motor_vertical \
+-  --output ./output/forge78-reference.json
+-```
+-
+-Despite the compatibility command name, `references validate` reports
+-reference conformance and **in-sample calibration closure**, not independent
+-held-out validation. The measured strip anchors selected effective parameters;
+-unobserved trip, connection, timing, and surrounding formation behavior are
+-synthetic. The operation is not a reconstruction of historical rig activity.
+-
+-Version 0.1 does **not** expose a supported general-purpose automatic
+-calibration workflow for arbitrary user drilling data. Low-level scalar
+-calibration functions and an illustrative synthetic developer tool exist, but
+-users must supply the simulation callback, parameter ownership, units,
+-provenance, bounds, and interpretation. They are not an end-to-end ingestion or
+-fitting product. Calibration ledgers and sources are described in
+-[REFERENCES.md](REFERENCES.md).
+-
+-## CLI reference
+-
+-Use generated help as the command authority:
+-
+-```bash
+-rig-telemetry-sim --help
+-rig-telemetry-sim generate --help
+-rig-telemetry-sim examples --help
+-rig-telemetry-sim references --help
+-```
+-
+-| Command | Supported purpose |
+-| --- | --- |
+-| `generate SCENARIO` | Run an external JSON scenario and export a complete operation. |
+-| `examples list` | List normal bundled operations separately from developer fixtures. |
+-| `examples run NAME` | Run an installed example. |
+-| `references list` | List compact field-reference cases. |
+-| `references validate` | Run full-operation reference conformance/calibration closure; `--quick` is an incomplete smoke. |
+-
+-The `--fast-prepositioned-fixture` reference option and
+-`--allow-prepositioned-fixture` generation option are developer-only.
+-
+-## Tests and development
+-
+-Install `.[test]`, then run the default tier:
++## Limitations
+ 
+-```bash
+-python -m pytest -q -m "not release"
+-```
++- The FORGE comparisons are in-sample calibration closure, not held-out validation.
++- The simulated channels vary much less than field data, as the spread ratios show.
++- The simulator holds no controller, and `step_rig` lets an algorithm read the telemetry but not steer the rig.
++- The FORGE 58-32 full operation stops on an inventory check in the original code, so the workflow runs that case as the prepositioned fixture of the original. The FORGE 16A case is left out, because its run takes more than seven minutes.
++- The models of hydraulics, the motor, bit-rock interaction, torque and drag and steering are reduced order, as the original states in its [limitations](docs/UPSTREAM_README.md#limitations).
++- Generated operations are synthetic, even where they surround a measured FORGE interval.
+ 
+-Before a release or changes to physical behavior, references, packaging, or
+-long lifecycle logic, also run:
++## Data
+ 
+-```bash
+-python -m pytest -q -m release
+-python -m compileall -q src tests
+-python -m build --outdir dist
+-python tools/validate_distribution_artifacts.py dist/*.whl dist/*.tar.gz
+-```
++The scenarios and operations are synthetic material written by the authors of the original. The five compact FORGE targets in `src/rig_telemetry_sim/data/reference_data` are summaries adapted from public Utah FORGE records of the U.S. Department of Energy in the Geothermal Data Repository, licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). They hold no raw field rows. Attribution, the adaptation statements and the notice of no endorsement are in [THIRD_PARTY_DATA.md](THIRD_PARTY_DATA.md), which is kept unchanged. The sample file `data/example_telemetry_78b.csv` holds simulated rows of the FORGE 78B-32 operation, generated by this workflow.
+ 
+-See [CONTRIBUTING.md](CONTRIBUTING.md) for the concise contributor workflow.
++## Credits and licence
+ 
+-## Benchmarking
++The simulator is the work of SyntheticFunk, at [github.com/SyntheticFunk/drilling-telemetry-simulator](https://github.com/SyntheticFunk/drilling-telemetry-simulator), with an engineering case study at [vyreonlabs.net](https://vyreonlabs.net/research/drilling-telemetry-simulator/). The code is licensed under the Apache License 2.0 in [LICENSE](LICENSE), and the adapted FORGE data stay under CC BY 4.0. The documentation of the original is in [docs/UPSTREAM_README.md](docs/UPSTREAM_README.md), with its changelog in [docs/UPSTREAM_CHANGELOG.md](docs/UPSTREAM_CHANGELOG.md) and its technical guides at the root, among them [ARCHITECTURE.md](ARCHITECTURE.md), [RIG_PROCEDURE_MODELS.md](RIG_PROCEDURE_MODELS.md) and [REFERENCES.md](REFERENCES.md).
+ 
+-Benchmarks characterize a machine and revision; they are not operational
+-forecasts. The supported checkout commands are:
++## Tests
+ 
+ ```bash
+-python benchmarks/benchmark_physics.py --case short
+-python benchmarks/benchmark_physics.py --case daily --profile
+-python benchmarks/benchmark_directional_mwd.py
+-python tools/benchmark_field_references.py --output benchmark-results.json
++python -m pytest -q tests
+ ```
+ 
+-On one WSL2 development host after the geometry-cache optimization, normal
+-representative runs ranged roughly from 1,800 to 2,200 physics steps/s, while a
+-deep high-angle 5,000-step fixture ran near 900 steps/s. Hardware, scenario,
+-retained history, profiling, and export materially affect results. A full
+-surface-to-surface FORGE 16A terminal benchmark remains intentionally
+-unreported. Details and interpretation are in
+-[benchmarks/README.md](benchmarks/README.md).
+-
+-## Limitations
+-
+-- Reduced-order quasi-steady connected hydraulics and PDM; no full fluid-column
+-  waves, CFD, surge/swab, or detailed motor curve/stall dynamics.
+-- Reduced-order soft-string torque and drag; no stiff-string buckling or finite-
+-  element contact mechanics.
+-- Rigid/reduced rotary response; no distributed torsional waves or full
+-  stick-slip dynamics.
+-- Reduced-order bit-rock, hole-cleaning, work-pipe, connection, and BHA-handling
+-  behavior.
+-- Ideal bit-colocated survey model and limited sensor-error models.
+-- Rule-based reduced-order rotate/slide steering; no RSS, anti-collision,
+-  geosteering, proprietary well-plan ingestion, or directional BHA FEA.
+-- Static WITSML 1.4.1.1 files only; no server, ETP, or vendor-native stream.
+-- Field-reference strips are in-sample anchors, while geology and operations
+-  outside those anchors are synthetic assumptions/proxies.
+-- No field-safety, planning, equipment-selection, or operational-validity claim.
+-
+-## Licensing and references
+-
+-Project source code is licensed under Apache License 2.0; see [LICENSE](LICENSE).
+-Identified bundled compact data adapted from public Utah FORGE records remains
+-under [Creative Commons Attribution 4.0 International](https://creativecommons.org/licenses/by/4.0/).
+-Attribution, adaptation statements, and no-endorsement language are in
+-[THIRD_PARTY_DATA.md](THIRD_PARTY_DATA.md).
+-
+-Engineering sources and provenance classifications are in
+-[REFERENCES.md](REFERENCES.md). Public technical guides are:
+-
+-- [ARCHITECTURE.md](ARCHITECTURE.md)
+-- [SCENARIO_FORMAT.md](SCENARIO_FORMAT.md)
+-- [DIRECTIONAL_MWD_MODELS.md](DIRECTIONAL_MWD_MODELS.md)
+-- [RIG_PROCEDURE_MODELS.md](RIG_PROCEDURE_MODELS.md)
+-- [benchmarks/README.md](benchmarks/README.md)
+-- [CHANGELOG.md](CHANGELOG.md)
++The command runs the tests of the original, the PERD checks and the tests of the workflow. The release tier of the original, `python -m pytest -q -m release`, takes about two and a half minutes on one core.
+diff --git a/data/example_telemetry_78b.csv b/data/example_telemetry_78b.csv
+new file mode 100644
+index 0000000000000000000000000000000000000000..3a6b0129c9490bed3b020bc1ec26d483ee502fc4
+--- /dev/null
++++ b/data/example_telemetry_78b.csv
+@@ -0,0 +1,122 @@
++hole_depth_m,rop_m_per_hr,wob_n,hookload_n,surface_rpm,flow_m3_per_min
++107.325,18.4385,59664.3,389938,91.9825,3.01166
++107.453,18.3957,59664.3,389975,91.4943,3.00544
++107.581,18.3917,59664.3,390013,91.7453,3.00404
++107.709,18.4037,59664.3,390050,92.3823,3.00436
++107.836,18.4338,59664.3,390087,91.845,3.01122
++107.964,18.4212,59664.3,390124,91.7386,3.00929
++108.092,18.3991,59664.3,390161,91.8317,3.00511
++108.22,18.4392,59664.3,390199,91.9418,3.0119
++108.348,18.4026,59664.3,390236,92.3539,3.00425
++108.476,18.4022,59664.3,390273,92.094,3.00491
++108.603,18.3834,59664.3,390310,91.6689,3.00277
++108.731,18.3305,59664.3,390348,92.2836,2.99708
++108.858,18.4128,59664.3,390385,92.0417,3.00694
++108.986,18.3983,59664.3,390422,91.9749,3.00456
++109.114,18.3674,59664.3,390459,91.9342,3.0007
++109.241,18.2901,59664.3,390496,91.9554,2.99409
++109.368,18.3889,59664.3,390533,92.2045,3.00223
++109.496,18.4114,59664.3,390571,92.3263,3.00589
++109.624,18.3455,59664.3,390608,91.952,2.99882
++109.752,18.415,59664.3,390645,92.1059,3.00715
++109.879,18.401,59664.3,390682,92.2273,3.00431
++110.007,18.4313,59664.3,390720,92.0141,3.01031
++110.135,18.4301,59664.3,390757,92.0516,3.00998
++110.263,18.4013,59664.3,390794,92.2428,3.00432
++110.391,18.3582,59664.3,390831,92.2626,2.99947
++110.519,18.4419,59664.3,390869,92.1782,3.01172
++110.647,18.4069,59664.3,390906,92.1486,3.0056
++110.775,18.4323,59664.3,390943,92.3631,3.00949
++110.903,18.4189,59664.3,390981,91.8937,3.00843
++110.989,18.439,59664.3,391006,91.7383,3.01244
++111.116,18.3844,59664.3,391043,91.66,3.00298
++111.244,18.3245,59664.3,391080,92.0091,2.99695
++111.372,18.4191,59664.3,391117,91.6878,3.00906
++111.499,18.4488,59664.3,391154,91.786,3.01404
++111.628,18.4253,59664.3,391192,91.8019,3.00982
++111.755,18.4265,59664.3,391229,91.6008,3.01061
++111.883,18.4052,59664.3,391266,91.5463,3.00698
++112.011,18.4099,59664.3,391303,91.9867,3.00659
++112.139,18.4022,59664.3,391341,92.2771,3.0044
++112.267,18.4096,59664.3,391378,92.3556,3.00549
++112.395,18.3989,59664.3,391415,92.4996,3.00317
++112.522,18.3854,59664.3,391453,92.0156,3.00215
++112.65,18.3289,59664.3,391490,92.1257,2.99717
++112.777,18.4051,59664.3,391527,91.6429,3.0067
++112.905,18.4031,59664.3,391564,91.7663,3.00599
++113.033,18.4055,59664.3,391601,91.7716,3.00641
++113.161,18.4336,59664.3,391639,91.6897,3.01163
++113.289,18.4081,59664.3,391676,91.8748,3.00657
++113.417,18.3889,59664.3,391713,91.9932,3.00284
++113.545,18.4099,59664.3,391750,92.2043,3.00597
++113.673,18.4001,59664.3,391788,92.2623,3.00406
++113.8,18.4001,59664.3,391825,92.2106,3.0042
++113.928,18.3918,59664.3,391862,91.6598,3.00429
++114.056,18.3658,59664.3,391899,91.9711,3.00051
++114.184,18.4084,59664.3,391937,91.7315,3.00703
++114.311,18.354,59664.3,391974,91.5479,3.00009
++114.439,18.3704,59664.3,392011,91.7617,3.00119
++114.566,18.3857,59664.3,392048,92.0723,3.00207
++114.694,18.4048,59664.3,392085,92.0871,3.00539
++114.822,18.3462,59664.3,392122,91.9659,2.99885
++114.949,18.2956,59664.3,392160,91.8577,2.99469
++115.076,18.3733,59664.3,392197,91.7074,3.00151
++115.204,18.4148,59664.3,392234,92.1485,3.00699
++115.332,18.4579,59664.3,392271,91.8418,3.01551
++115.46,18.4007,59664.3,392308,91.8052,3.00546
++115.588,18.3105,59664.3,392346,91.9731,2.9958
++115.715,18.3686,59664.3,392383,92.589,2.99992
++115.843,18.4294,59664.3,392420,92.3358,3.00905
++115.97,18.396,59664.3,392457,92.105,3.00377
++116.098,18.3304,59664.3,392494,92.0578,2.99739
++116.226,18.4399,59664.3,392532,92.2112,3.01127
++116.353,18.4394,59664.3,392569,92.0273,3.01169
++116.482,18.4591,59664.3,392606,91.7141,3.01608
++116.61,18.4286,59664.3,392644,92.2152,3.00925
++116.737,18.3704,59664.3,392681,92.084,3.00076
++116.865,18.3111,59664.3,392718,92.5452,2.99508
++116.992,18.3511,59664.3,392755,92.3897,2.99869
++117.12,18.364,59664.3,392792,91.8623,3.00051
++117.247,18.3803,59664.3,392829,92.0584,3.00163
++117.375,18.4046,59664.3,392867,91.8086,3.00615
++117.503,18.4503,59664.3,392904,92.1542,3.01327
++117.631,18.4036,59664.3,392941,92.0186,3.00537
++117.759,18.3896,59664.3,392978,91.9631,3.00304
++117.886,18.3987,59664.3,393016,92.0122,3.00452
++118.014,18.4394,59664.3,393053,92.1084,3.01147
++118.142,18.4331,59664.3,393090,91.8203,3.01116
++118.27,18.3836,59664.3,393127,92.053,3.00192
++118.398,18.4401,59664.3,393165,92.0741,3.01168
++118.526,18.3586,59664.3,393202,91.9738,2.9999
++118.653,18.3876,59664.3,393239,92.2264,3.00202
++118.781,18.4307,59664.3,393276,91.9195,3.01045
++118.909,18.3285,59664.3,393313,91.9738,2.99734
++119.033,18.388,59664.3,393350,92.0905,3.00239
++119.12,18.408,59664.3,393375,91.8246,3.00671
++119.248,18.4012,59664.3,393412,91.8639,3.00539
++119.376,18.4841,59664.3,393450,91.7005,3.02055
++119.504,18.3851,59664.3,393487,91.7138,3.00294
++119.632,18.3639,59664.3,393524,92.1027,3.00017
++119.759,18.366,59664.3,393561,92.0188,3.00047
++119.887,18.4405,59664.3,393598,91.9701,3.01205
++120.015,18.4215,59664.3,393636,92.3588,3.00758
++120.143,18.4212,59664.3,393673,92.2552,3.00783
++120.271,18.4675,59664.3,393710,92.2459,3.01607
++120.399,18.4536,59664.3,393748,92.0423,3.01418
++120.527,18.4129,59664.3,393785,92.038,3.00697
++120.655,18.429,59664.3,393822,92.115,3.00961
++120.783,18.4737,59664.3,393860,91.7042,3.01869
++120.911,18.4035,59664.3,393897,91.9711,3.00549
++121.039,18.4521,59664.3,393934,91.8573,3.01443
++121.167,18.4064,59664.3,393971,91.9663,3.00602
++121.294,18.3727,59664.3,394009,91.8615,3.00125
++121.422,18.3946,59664.3,394046,91.5926,3.00497
++121.55,18.307,59664.3,394083,91.9061,2.9956
++121.677,18.2775,59664.3,394120,91.8,2.99322
++121.804,18.3914,59664.3,394157,91.8744,3.00361
++121.931,18.2536,59664.3,394194,91.9004,2.99105
++122.059,18.3898,59664.3,394231,91.5825,3.00416
++122.186,18.4322,59664.3,394269,92.0528,3.01035
++122.314,18.3806,59664.3,394306,92.419,3.00117
++122.442,18.3425,59664.3,394343,92.3207,2.99806
++122.569,18.3968,59664.3,394380,91.9332,3.00441
+diff --git a/docs/UPSTREAM_CHANGELOG.md b/docs/UPSTREAM_CHANGELOG.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..9874bef6afe13022946b6f9682f14edb1a0be5a5
+--- /dev/null
++++ b/docs/UPSTREAM_CHANGELOG.md
+@@ -0,0 +1,33 @@
++# Changelog
++
++All notable public changes will be recorded here.
++
++## 0.1.0a1 — initial public prerelease
++
++- Added deterministic, physics-based surface-to-surface drilling operations:
++  BHA pickup, causal trip-in, drilling/connections/work-pipe/surveys, trip-out,
++  BHA laydown, and validated terminal state.
++- Added one authoritative sampled physical pipe tally with exact stand grouping,
++  connection geometry, final partial footage, inventory closure, and
++  `pipe_tally.csv` export.
++- Added reduced-order rotary, PDM, hydraulics, axial, bit-rock, soft-string
++  torque-and-drag, minimum-curvature directional, rotate/slide, survey, EM, and
++  mud-pulse models.
++- Added a normal project-authored PDM build-and-hold operation demonstrating
++  physical rotate-to-slide braking, inclination build, EM surveys, tangent
++  drilling, connections/work-pipe, and complete surface-to-surface closure.
++- Added stable public surface CSV/Parquet, surveys, events, privileged ground
++  truth, provenance metadata, and optional static WITSML 1.4.1.1 export.
++- Kept the declared `surveys.csv` header on successful zero-survey operations.
++- Added clearly separated normal bundled operations and developer
++  prepositioned fixtures.
++- Added attributed compact Utah FORGE field anchors and machine-readable
++  calibration ledgers; comparisons are labelled in-sample calibration closure,
++  not held-out validation.
++- Added exact default/release test tiers, deterministic equivalence gates,
++  installed wheel/sdist smoke tests, and fail-closed distribution allowlisting.
++- Added a bounded immutable-geometry cache for deep directional torque-and-drag
++  while preserving per-step force integration and exact physical results.
++
++Known reduced-order boundaries are documented in
++[README.md](UPSTREAM_README.md#limitations).
+diff --git a/docs/UPSTREAM_README.md b/docs/UPSTREAM_README.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..25798b9b73a61473b38de0a98c68635d1f245cd4
+--- /dev/null
++++ b/docs/UPSTREAM_README.md
+@@ -0,0 +1,491 @@
++# Drilling Telemetry Simulator
++
++Drilling Telemetry Simulator is an open-source, field-anchored, deterministic
++physics-based generator of synthetic drilling data. A normal run simulates a complete rig operation from
++surface, through BHA pickup and physical trip-in, drilling, connections,
++work-pipe and surveys, then trip-out, BHA laydown, and a validated terminal
++surface state. The design rule is simple: **simulate the rig first; derive
++telemetry from physical state**.
++
++> **Engineering case study:** [Building a Physics-Based Synthetic Drilling Telemetry Simulator](https://vyreonlabs.net/research/drilling-telemetry-simulator/)
++
++## Capabilities
++
++- Complete surface-to-surface operations with rate-limited rig machinery.
++- One deterministic sampled physical pipe tally, exact stand grouping,
++  connection geometry, final partial footage, and terminal inventory closure.
++- Rotary and positive-displacement-motor (PDM) drilling.
++- Connected hydraulics, finite axial and rotary response, bit-rock interaction,
++  and reduced-order soft-string torque and drag.
++- User-authored imported trajectory stations or generated directional shapes,
++  minimum-curvature geometry, PDM rotate/slide response, and a physical
++  stop-before-slide gate.
++- A compact synthetic build-and-hold motor operation that builds to about 20°,
++  drills a tangent/hold interval, surveys, and closes surface-to-surface.
++- Static surveys supported in slips, ideal survey measurement, and modeled EM
++  or mud-pulse transport.
++- Stable public EDR-style CSV/Parquet output, surveys, events, physical pipe
++  tally, privileged ground truth, and run provenance.
++- Optional static WITSML 1.4.1.1 interchange files.
++- Bundled generic operations, developer fixtures, and attributed Utah FORGE
++  field-anchored reference cases.
++- Reproducible seeded machinery and sensor randomness.
++
++## What this is not
++
++This project is not a digital twin, historical rig-operation reconstruction,
++commercial well-planning/anti-collision system, well-control system, or
++safety-critical engineering tool.
++It is not a substitute for field procedures or commercial drilling software.
++Its PDM, bit-rock, hydraulics, BHA handling, work-pipe, sensor, steering, and
++soft-string models are intentionally reduced order. It does not implement full
++CFD/FEA, torsional-wave propagation, a full stick-slip model, detailed
++surge/swab or hole cleaning, or RSS steering. See [Limitations](#limitations).
++
++## Requirements
++
++- Python 3.10 or newer.
++- NumPy 2.1.x, pandas 2.2.x, and PyArrow 17–19 (installed automatically).
++- No operating-system-specific runtime service is required.
++
++The package is not presented here as a PyPI release. Install it from a source
++checkout or source archive.
++
++## Installation
++
++From the repository root, create an isolated environment.
++
++Linux/macOS:
++
++```bash
++python3 -m venv .venv
++source .venv/bin/activate
++python -m pip install --upgrade pip
++python -m pip install .
++```
++
++Windows PowerShell:
++
++```powershell
++py -3.10 -m venv .venv
++.venv\Scripts\Activate.ps1
++python -m pip install --upgrade pip
++python -m pip install .
++```
++
++For development, install the checkout and test dependency in editable mode:
++
++```bash
++python -m pip install -e ".[test]"
++```
++
++## Quick start
++
++List the installed scenarios, then run a compact normal operation:
++
++```bash
++rig-telemetry-sim examples list
++rig-telemetry-sim examples run precision_st1200_rig_first_example.json \
++  --output ./output/vertical-demo
++```
++
++Run the canonical normal PDM directional operation with:
++
++```bash
++rig-telemetry-sim examples run build_and_hold_motor_full_operation.json \
++  --output ./output/build-hold-demo
++```
++
++The output directory must not already exist. A completed default export
++contains:
++
++```text
++output/vertical-demo/
++├── events.json
++├── ground_truth.json
++├── pipe_tally.csv
++├── run_metadata.json
++├── surface_telemetry.csv
++├── surface_telemetry.parquet
++└── surveys.csv
++```
++
++Use `--no-parquet` to omit Parquet, or `--witsml-1411` to add a
++`witsml_1411/` static interchange package.
++
++## Output files
++
++| File | Purpose |
++| --- | --- |
++| `surface_telemetry.csv` | Stable `field_surface_v1` field-facing projection at the configured EDR cadence. |
++| `surface_telemetry.parquet` | The same logical surface schema in Parquet; written unless `--no-parquet` is used. |
++| `pipe_tally.csv` | Authoritative immutable physical joint inventory and exact stand grouping used by the operation. |
++| `surveys.csv` | Stable survey schema containing acquired and successfully received/decoded surveys. A zero-survey operation retains the header and has zero data rows. |
++| `events.json` | Privileged rig-procedure event timeline, including physical interval and inventory associations. |
++| `ground_truth.json` | Privileged simulator truth: final physical/rig state, planned and actual trajectories, surveys, and transport outcomes. |
++| `run_metadata.json` | Schema/version, cadence, models, scenario hash, seed, provenance, licences, file roles, and pipe-tally hash. |
++| `witsml_1411/` | Optional static WITSML 1.4.1.1 well, wellbore, log, tubular, BHA-run, trajectory, and manifest documents. |
++
++Default export refuses an incomplete result. The Python API can write an
++explicitly marked partial export with `allow_partial=True`.
++
++### Public surface columns
++
++| Column | Unit | Meaning |
++| --- | --- | --- |
++| `timestamp` | RFC 3339 UTC | Synthetic sample time. |
++| `activity`, `activity_phase` | enum | Neutral simulator procedure annotation; not a vendor rig-state classifier. |
++| `terminal` | boolean | True only on the explicit terminal sample. |
++| `completion_status` | enum | `in_progress` or `complete`. |
++| `on_bottom` | boolean | Physical bit contact with current hole bottom. |
++| `observation_quality` | enum | `ideal` unless a programmatic sensor model produced the row. |
++| `hole_depth_m`, `bit_depth_m` | m MD | Current drilled depth and physical bit depth. |
++| `block_position_m` | m | Travelling-block/hook position above the rig-floor datum. |
++| `slips_set` | boolean | Whether slips are physically engaged. |
++| `rop_m_per_hr` | m/h | Net hole-depth advance rate. |
++| `wob_n`, `hookload_n` | N | Weight on bit and public load-cell-facing hookload. |
++| `surface_rpm` | rpm | Surface rotary/top-drive speed, not bit RPM. |
++| `surface_torque_nm` | N m | Signed surface-drive torque. |
++| `pump_spm` | SPM | Aggregate actual pump speed. |
++| `flow_rate_m3_per_min` | m³/min | Actual flow into the connected circulation path. |
++| `spp_kpa`, `difp_kpa` | kPa | Standpipe pressure and public differential pressure. |
++
++Exact units, classifications, zero tolerances, coordinate conventions, and file
++roles are also embedded in `run_metadata.json`.
++
++### Public versus privileged data
++
++The public surface files are synthetic field-facing observations. They omit
++latent bit-side power, exact trajectory truth, string forces, model-limit
++diagnostics, and other target-leaking values. `ground_truth.json` and
++`events.json` intentionally expose simulator-internal truth for verification,
++analysis, and supervised-learning labels. Those privileged quantities are not
++claims about what a real EDR could observe.
++
++### Hookload semantics
++
++Public `hookload_n` is the resolved string hookload plus any configured
++rig-side suspended assembly below the modeled load-cell boundary. The string
++equilibrium remains separate in privileged truth. A nonzero public hookload at
++surface can therefore be correct. Gross hook capacity applies to the complete
++load carried through that boundary; slips capacity applies to its own lower
++string load path.
++
++### DIFP semantics
++
++Public differential pressure is:
++
++```text
++current SPP - frozen settled off-bottom SPP zero
++```
++
++The zero is captured only under physically eligible connected, circulating,
++stable, off-bottom, unloaded conditions. It is not activity-gated or
++flow-normalized. Small positive or negative pump/flow-driven variation around
++zero is intentional. Rotary-only operation normally has no motor-scale DIFP;
++PDM loading produces a substantial positive response.
++
++## Running bundled examples
++
++`examples list` separates normal operations from explicit developer fixtures:
++
++```bash
++rig-telemetry-sim examples list
++```
++
++Normal examples begin at surface even when the existing hole is deep. Useful
++starting points are:
++
++- `build_and_hold_motor_full_operation.json` — canonical generic synthetic PDM
++  build-and-hold: physical trip-in, rotate/slide steering, six EM surveys,
++  work-pipe/connections, tangent drilling, trip-out, and laydown.
++- `precision_st1200_rig_first_example.json` — generic 60 m vertical rotary
++  operation.
++- `substantial_trip_rig_first_example.json` — deep trip plus a short rotary
++  interval.
++- `substantial_trip_100m_drilling_example.json` — 100 m, multiple connections,
++  work-pipe, and surveys.
++- `forge_78b_32_full_operation_reference.json` — field-anchored PDM operation
++  surrounded by explicitly synthetic handling and trip activity.
++
++The names under `developer_prepositioned_fixtures` deliberately begin near a
++downhole interval. They exist for calibration closure, focused regression, and
++benchmarking. Running one requires the explicit
++`--allow-prepositioned-fixture` flag and does not produce a normal generated
++surface-to-surface history.
++
++## Creating a scenario
++
++A scenario is a strict JSON object with `"schema_version": 2`. Unknown keys are
++rejected, as are invalid units, enum values, geometry, formation coverage,
++equipment combinations, pipe tallies, and non-1-second normal physics cadence.
++
++The shortest reliable authoring route is to copy a bundled normal example,
++give it new run identifiers, and change the run, plan, procedure, formation,
++and model settings deliberately:
++
++```bash
++rig-telemetry-sim generate ./my-scenario.json --output ./output/my-run
++```
++
++Two complete tested scenarios and the full field reference are in
++[SCENARIO_FORMAT.md](../SCENARIO_FORMAT.md).
++
++### Scenario anatomy
++
++| Block | Purpose |
++| --- | --- |
++| `schema_version`, `name`, `seed` | Input contract, run label, and deterministic randomness identity. |
++| `simulation` | One-second physics cadence, output cadence, step guard, and descriptive model label. |
++| `well_plan` | Imported MD/inc/azi stations or a deterministic generated shape. |
++| `run` | Identifiers, synthetic clock start, existing-hole MD, TD, reference ROP, and nominal joint-length distribution centre. |
++| `rig` | Registered rig and procedure profiles plus full-operation or developer-fixture initialization. |
++| `pipe_joints` | Optional user-supplied authoritative physical tally. If absent, one is generated once. |
++| `schedule` | Procedure timings and pump, rotary, set-down, and drilling-mode requests. |
++| `hydraulics`, `fluid`, `axial`, `rotary`, `bit` | Reduced-order physical configuration; omitted values use typed defaults. |
++| `formation` | Ordered intervals covering the complete drilling interval. |
++| `directional`, `drivetrain`, `torque_drag` | Steering/drive selection and directional mechanics. |
++| `trajectory_record_interval_m` | Spacing at which newly drilled actual-trajectory stations are retained. |
++| `telemetry` | `none`, `em`, or `mud_pulse_qpsk` survey transport. |
++
++All public dimensional values use SI units except field-conventional names that
++state otherwise, such as RPM, SPM, degrees, m/h, and DLS in degrees/30 m.
++
++### Existing hole and initial bit depth
++
++`run.start_md_m` describes existing hole. It does not predeploy pipe. A normal
++`full_operation` starts with bit and pipe at surface, picks up the resolved BHA,
++and trips causally to the interval. Calibration changes effective parameters,
++not deployment state.
++
++### Physical pipe tally
++
++When `pipe_joints` is omitted, scenario composition samples one bounded normal
++tally from `seed` and `run.pipe_length_m`. Those exact physical joints are
++grouped into stands according to the rig profile and determine trip geometry,
++connection spacing, deployed/connected accounting, and final inventory.
++`pipe_tally.csv` is a projection of that same immutable tally, not a
++reconstruction from events.
++
++A user-supplied tally is supported. It must be nonempty, ordered from joint 1,
++have unique nonempty IDs and positive finite lengths within 75–125% of
++`run.pipe_length_m`, be long enough for TD and handling margin, and form stands
++within rig block travel. A survey request in a multi-joint stand may attach only
++to the stand's final joint. See [SCENARIO_FORMAT.md](../SCENARIO_FORMAT.md) for the
++exact row schema.
++
++### Rotary and PDM modes
++
++- `schedule.drilling_mode: "ROTARY"` uses the surface drive; set
++  `directional.enabled` false for a vertical rotary operation.
++- `"MOTOR_ROTATE"` and `"SLIDE"` require `drivetrain.pdm_enabled: true`
++  (explicitly or through the directional PDM default).
++- `directional.drive: "pdm"` uses the PDM steering path.
++- `directional.drive: "surface_rotary"` cannot accept PDM steering/controller
++  settings.
++- `"RSS"` is rejected because RSS mechanics are not implemented.
++
++The PDM follows actual motor-through flow and circulation topology, not pump
++command labels. Surface and downhole consumers share finite torque, power, and
++hydraulic budgets.
++
++### Directional drilling and surveys
++
++Version 0.1 provides a user-authorable **planned directional trajectory**
++interface: explicit MD/inclination/azimuth stations or one of the supported
++deterministic shapes. It is not a commercial well-plan interchange, target
++optimizer, anti-collision, or geosteering system. Plans are objectives and
++assumptions; actual trajectory is generated from physical drilled response
++using minimum curvature. Existing-hole directional work requires the explicit
++`assume_existing_hole_follows_plan: true` opt-in.
++
++The rule-based controller selects motor-rotate or oriented slide from
++plan-versus-actual error and can apply a lower exit threshold for deterministic
++mode hysteresis. A slide request first commands the surface drive to stop;
++residual stator rotation remains in the bit-speed/power balance, but no slide
++penetration or steering is permitted while actual rotation exceeds the rig's
++stopped tolerance. During legal slide penetration, actual hydraulic flow
++continues to govern PDM bit speed, differential pressure, torque, and power.
++The bundled build-and-hold operation demonstrates initial rotary footage, a
++physical rotate-to-slide transition, inclination build, return to motor-rotate,
++and tangent/hold drilling.
++
++A static survey is physically prepared by stopping the block, setting slips,
++and transferring support. Only then do the `survey/settle`,
++`survey/tool_window`, and `survey/acquire` activities begin. EM and ideal
++transport are available. Mud-pulse transmission requires the downhole BHA,
++connected circulation, adequate actual flow, and sufficient SPP throughout the
++frame; incompatible channel loss aborts the frame. The ideal survey is
++bit-colocated and does not model a real sensor offset.
++
++Read [DIRECTIONAL_MWD_MODELS.md](../DIRECTIONAL_MWD_MODELS.md) and
++[RIG_PROCEDURE_MODELS.md](../RIG_PROCEDURE_MODELS.md) for model and lifecycle
++details.
++
++## Determinism
++
++The same resolved scenario, seed, package build, and settings produce the same
++physical pipe tally and named random streams. Sensor channels own independent
++deterministic streams, so adding or reordering an unrelated channel does not
++change another channel's noise. Generated inventory and operations are
++synthetic even when deterministic; determinism is not evidence of field
++measurement.
++
++## Python API
++
++The ordinary root API is `load_scenario` → `run_scenario` → terminal result →
++`export_run_result`:
++
++```python
++from rig_telemetry_sim import export_run_result, load_scenario, run_scenario
++
++scenario = load_scenario("my-scenario.json")
++result = run_scenario(scenario).run_until_terminal()
++paths = export_run_result(result, "output/python-run")
++print(paths["surface_csv"])
++```
++
++The package root also exposes typed configuration, immutable result/snapshot
++types, projections, and deliberate model-extension protocols. Specialist-module
++helpers for prepositioned fixtures and calibration are advanced developer
++interfaces; they are not the normal generation path.
++
++The ordinary root API is intentionally small in concept:
++
++| Public names | Role |
++| --- | --- |
++| `load_scenario`, `scenario_from_mapping`, `Scenario` | Strict JSON/path or mapping composition. |
++| `run_scenario`, `SimulationCoordinator`, `SimulationResult` | Stepwise or terminal execution and immutable result snapshot. |
++| `export_run_result` | Atomic terminal export; optional partial/diagnostic profiles are explicit keyword choices. |
++| `field_surface_records`, `surface_records`, `survey_records` | In-memory public or diagnostic projections. |
++| `SCENARIO_SCHEMA_VERSION`, `OUTPUT_SCHEMA_VERSION`, `FIELD_SURFACE_PROFILE`, `FIELD_SURVEY_PROFILE`, `CANONICAL_SI_PROFILE` | Stable schema/profile identities. |
++| `SimulationSettings`, `OperationalScheduleConfig`, `HydraulicConfig`, `FluidConfig`, `AxialMechanicsConfig`, `RotaryDriveConfig`, `BitConfig`, `DrillingMode` | Typed public configuration. |
++| immutable run/physical/rig/survey/event snapshot types | Read-only simulation truth returned to callers. |
++
++Root-exported trajectory, T&D, steering, survey, telemetry-transport, and sensor
++protocols/configurations are advanced model-extension seams. Custom surface
++sensors are programmatic only: they must preserve the wrapper timestamp,
++required fields/types/ranges, and stable export schema. The CLI does not provide
++a plugin loader or arbitrary model-import option.
++
++## Field-anchored references and calibration
++
++List or run the five installed public FORGE reference cases:
++
++```bash
++rig-telemetry-sim references list
++rig-telemetry-sim references validate --reference forge_78b_32_motor_vertical \
++  --output ./output/forge78-reference.json
++```
++
++Despite the compatibility command name, `references validate` reports
++reference conformance and **in-sample calibration closure**, not independent
++held-out validation. The measured strip anchors selected effective parameters;
++unobserved trip, connection, timing, and surrounding formation behavior are
++synthetic. The operation is not a reconstruction of historical rig activity.
++
++Version 0.1 does **not** expose a supported general-purpose automatic
++calibration workflow for arbitrary user drilling data. Low-level scalar
++calibration functions and an illustrative synthetic developer tool exist, but
++users must supply the simulation callback, parameter ownership, units,
++provenance, bounds, and interpretation. They are not an end-to-end ingestion or
++fitting product. Calibration ledgers and sources are described in
++[REFERENCES.md](../REFERENCES.md).
++
++## CLI reference
++
++Use generated help as the command authority:
++
++```bash
++rig-telemetry-sim --help
++rig-telemetry-sim generate --help
++rig-telemetry-sim examples --help
++rig-telemetry-sim references --help
++```
++
++| Command | Supported purpose |
++| --- | --- |
++| `generate SCENARIO` | Run an external JSON scenario and export a complete operation. |
++| `examples list` | List normal bundled operations separately from developer fixtures. |
++| `examples run NAME` | Run an installed example. |
++| `references list` | List compact field-reference cases. |
++| `references validate` | Run full-operation reference conformance/calibration closure; `--quick` is an incomplete smoke. |
++
++The `--fast-prepositioned-fixture` reference option and
++`--allow-prepositioned-fixture` generation option are developer-only.
++
++## Tests and development
++
++Install `.[test]`, then run the default tier:
++
++```bash
++python -m pytest -q -m "not release"
++```
++
++Before a release or changes to physical behavior, references, packaging, or
++long lifecycle logic, also run:
++
++```bash
++python -m pytest -q -m release
++python -m compileall -q src tests
++python -m build --outdir dist
++python tools/validate_distribution_artifacts.py dist/*.whl dist/*.tar.gz
++```
++
++See [CONTRIBUTING.md](../CONTRIBUTING.md) for the concise contributor workflow.
++
++## Benchmarking
++
++Benchmarks characterize a machine and revision; they are not operational
++forecasts. The supported checkout commands are:
++
++```bash
++python benchmarks/benchmark_physics.py --case short
++python benchmarks/benchmark_physics.py --case daily --profile
++python benchmarks/benchmark_directional_mwd.py
++python tools/benchmark_field_references.py --output benchmark-results.json
++```
++
++On one WSL2 development host after the geometry-cache optimization, normal
++representative runs ranged roughly from 1,800 to 2,200 physics steps/s, while a
++deep high-angle 5,000-step fixture ran near 900 steps/s. Hardware, scenario,
++retained history, profiling, and export materially affect results. A full
++surface-to-surface FORGE 16A terminal benchmark remains intentionally
++unreported. Details and interpretation are in
++[benchmarks/README.md](../benchmarks/README.md).
++
++## Limitations
++
++- Reduced-order quasi-steady connected hydraulics and PDM; no full fluid-column
++  waves, CFD, surge/swab, or detailed motor curve/stall dynamics.
++- Reduced-order soft-string torque and drag; no stiff-string buckling or finite-
++  element contact mechanics.
++- Rigid/reduced rotary response; no distributed torsional waves or full
++  stick-slip dynamics.
++- Reduced-order bit-rock, hole-cleaning, work-pipe, connection, and BHA-handling
++  behavior.
++- Ideal bit-colocated survey model and limited sensor-error models.
++- Rule-based reduced-order rotate/slide steering; no RSS, anti-collision,
++  geosteering, proprietary well-plan ingestion, or directional BHA FEA.
++- Static WITSML 1.4.1.1 files only; no server, ETP, or vendor-native stream.
++- Field-reference strips are in-sample anchors, while geology and operations
++  outside those anchors are synthetic assumptions/proxies.
++- No field-safety, planning, equipment-selection, or operational-validity claim.
++
++## Licensing and references
++
++Project source code is licensed under Apache License 2.0; see [LICENSE](../LICENSE).
++Identified bundled compact data adapted from public Utah FORGE records remains
++under [Creative Commons Attribution 4.0 International](https://creativecommons.org/licenses/by/4.0/).
++Attribution, adaptation statements, and no-endorsement language are in
++[THIRD_PARTY_DATA.md](../THIRD_PARTY_DATA.md).
++
++Engineering sources and provenance classifications are in
++[REFERENCES.md](../REFERENCES.md). Public technical guides are:
++
++- [ARCHITECTURE.md](../ARCHITECTURE.md)
++- [SCENARIO_FORMAT.md](../SCENARIO_FORMAT.md)
++- [DIRECTIONAL_MWD_MODELS.md](../DIRECTIONAL_MWD_MODELS.md)
++- [RIG_PROCEDURE_MODELS.md](../RIG_PROCEDURE_MODELS.md)
++- [benchmarks/README.md](../benchmarks/README.md)
++- [CHANGELOG.md](UPSTREAM_CHANGELOG.md)
+diff --git a/drilling_testbed.py b/drilling_testbed.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..b27ab0dc433eb69b2370fe57562e69578efbecc3
+--- /dev/null
++++ b/drilling_testbed.py
+@@ -0,0 +1,597 @@
++"""A test bed of synthetic rig telemetry for drilling automation, built on the Drilling Telemetry Simulator.
++
++This module is the method behind the PERD workflow and imports without PERD. It wraps the deterministic ``rig_telemetry_sim`` package of SyntheticFunk, which lives unchanged in ``src/rig_telemetry_sim``, and adds five things for the workflow.
++
++- Scenarios come in as the name of a bundled operation or as JSON text in the scenario format of the original, with an optional new seed.
++- A simulation runs step by step, so its progress can be streamed while the rig trips in, drills, makes connections, surveys and trips out.
++- A finished run is packed as a ZIP archive of the export files of the original, or as the surface telemetry in CSV text.
++- A reference check runs one of four Utah FORGE reference cases and compares the simulated channels with the compact field targets, beside a simple benchmark, the mean of the field medians of the other FORGE wells.
++- Telemetry from any source, given row by row, is summarised and compared with the targets of a FORGE reference.
++
++The simulator holds no drilling controller. It is a test bed that generates telemetry for the testing of rig state classifiers, anomaly detectors and other automation, and its field comparisons are in-sample calibration closure, not held-out validation.
++"""
++
++from __future__ import annotations
++
++import csv
++import io
++import json
++import math
++import sys
++import tempfile
++import time
++import zipfile
++from dataclasses import dataclass
++from pathlib import Path
++from statistics import median
++from typing import Any, Callable, Iterable, Iterator, Sequence
++
++_SRC = Path(__file__).resolve().parent / "src"
++if _SRC.is_dir() and str(_SRC) not in sys.path:
++    sys.path.insert(0, str(_SRC))
++
++from rig_telemetry_sim import (  # noqa: E402
++    export_run_result,
++    field_surface_records,
++    run_scenario,
++    scenario_from_mapping,
++)
++from rig_telemetry_sim.field_reference import (  # noqa: E402
++    compare_ideal_surface_to_field_target,
++    compare_trajectory_to_survey,
++    load_field_channel_targets,
++    load_field_comparison_selection,
++    load_survey_comparison_targets,
++)
++from rig_telemetry_sim.resources import bundled_data_path  # noqa: E402
++
++#: Normal surface-to-surface operations bundled with the original, with a label and the measured run time on one laptop core.
++EXAMPLES: dict[str, tuple[str, float]] = {
++    "precision_st1200_rig_first_example.json": ("Vertical rotary operation, 60 m of new hole below 300 m of existing hole", 2.0),
++    "substantial_trip_rig_first_example.json": ("Deep trip to 600 m and 10 m of rotary drilling", 4.0),
++    "substantial_trip_100m_drilling_example.json": ("Deep trip, 100 m of rotary drilling with connections, work pipe and surveys", 9.0),
++    "build_and_hold_motor_full_operation.json": ("Motor build and hold to about 20 degrees over 150 m, with slides, EM surveys and a tangent", 18.0),
++    "calibration_strip_full_operation.json": ("Short synthetic calibration strip of 30 m as a full operation", 1.5),
++    "forge_78b_32_full_operation_reference.json": ("Utah FORGE 78B-32 motor interval inside a synthetic full operation", 3.5),
++}
++
++DEFAULT_EXAMPLE = "precision_st1200_rig_first_example.json"
++
++
++@dataclass(frozen=True)
++class Reference:
++    """One Utah FORGE reference case that the workflow can run."""
++
++    reference_id: str
++    well: str
++    scenario: str
++    target: str
++    full_operation: bool
++    seconds: float
++    note: str
++
++
++#: The FORGE reference cases offered by the workflow. FORGE 16A is left out, because its run takes more than seven minutes.
++REFERENCES: dict[str, Reference] = {
++    r.reference_id: r
++    for r in (
++        Reference(
++            "forge_78b_32_motor_vertical",
++            "Utah FORGE 78B-32",
++            "examples/forge_78b_32_full_operation_reference.json",
++            "reference_data/forge_78b_32_motor_vertical_targets.json",
++            True,
++            4.0,
++            "Shallow vertical motor-assisted interval, run as a full surface-to-surface operation.",
++        ),
++        Reference(
++            "forge_56_32_vertical",
++            "Utah FORGE 56-32",
++            "examples/forge_56_32_full_operation_reference.json",
++            "reference_data/forge_56_32_vertical_targets.json",
++            True,
++            60.0,
++            "Vertical hard-rock interval near 2,070 m, run as a full surface-to-surface operation.",
++        ),
++        Reference(
++            "forge_58_32_vertical",
++            "Utah FORGE 58-32",
++            "examples/forge_58_32_vertical_reference.json",
++            "reference_data/forge_58_32_vertical_targets.json",
++            False,
++            14.0,
++            "Vertical hydraulics interval near 1,990 m, run as the prepositioned fixture, since its full operation stops on an inventory check in the original code. The target has no WOB, so ROP and hookload are not calibrated.",
++        ),
++        Reference(
++            "forge_16b_directional",
++            "Utah FORGE 16B(78)-32",
++            "examples/forge_16b_directional_reference.json",
++            "reference_data/forge_16b_directional_targets.json",
++            False,
++            75.0,
++            "High-angle directional hold, run as the prepositioned fixture and compared with the survey only.",
++        ),
++    )
++}
++
++#: All five compact FORGE targets, the pool of the cross-well benchmark.
++BENCHMARK_TARGETS: dict[str, str] = {
++    "forge_16a_build_hold": "reference_data/forge_16a_build_hold_targets.json",
++    "forge_16b_directional": "reference_data/forge_16b_directional_targets.json",
++    "forge_56_32_vertical": "reference_data/forge_56_32_vertical_targets.json",
++    "forge_58_32_vertical": "reference_data/forge_58_32_vertical_targets.json",
++    "forge_78b_32_motor_vertical": "reference_data/forge_78b_32_motor_vertical_targets.json",
++}
++
++#: Largest number of one-second physics steps one run may take, about two minutes on one core.
++MAX_STEPS = 200_000
++
++#: Fields of a streamed sample, in order after the kind and the time.
++SAMPLE_FIELDS = (
++    "time_s",
++    "activity",
++    "hole_depth_m",
++    "bit_depth_m",
++    "rop_m_per_hr",
++    "wob_kn",
++    "hookload_kn",
++    "surface_rpm",
++    "surface_torque_knm",
++    "flow_m3_per_min",
++    "spp_kpa",
++    "difp_kpa",
++)
++
++#: Channels of rows given to :func:`compare_rows`, in order.
++COMPARE_CHANNELS = ("hole_depth_m", "rop_m_per_hr", "wob_n", "hookload_n", "surface_rpm", "flow_m3_per_min")
++
++TEST_BED_NOTE = "The simulator holds no drilling controller. It generates synthetic telemetry as a test bed for automation, and its FORGE comparisons are in-sample calibration closure, not held-out validation."
++
++
++# --------------------------------------------------------------------- scenarios
++def list_examples() -> list[dict[str, Any]]:
++    """The bundled normal operations, with label, seed and measured run time."""
++    rows = []
++    for name, (label, seconds) in EXAMPLES.items():
++        data = json.loads(bundled_data_path(f"examples/{name}").read_text(encoding="utf-8"))
++        rows.append(
++            {
++                "name": name,
++                "label": label,
++                "seed": data.get("seed"),
++                "start_md_m": data["run"].get("start_md_m"),
++                "end_md_m": data["run"].get("end_md_m"),
++                "expected_seconds": seconds,
++            }
++        )
++    return rows
++
++
++def example_json(name: str = DEFAULT_EXAMPLE) -> str:
++    """The JSON text of one bundled operation, a starting point for a scenario of one's own."""
++    _check_example(name)
++    return bundled_data_path(f"examples/{name}").read_text(encoding="utf-8")
++
++
++def _check_example(name: str) -> None:
++    if name not in EXAMPLES:
++        raise ValueError(f"example must be one of {', '.join(EXAMPLES)}, not {name!r}.")
++
++
++def scenario_mapping(example: str = DEFAULT_EXAMPLE, scenario_json: str = "", seed: int = 0) -> dict[str, Any]:
++    """The scenario as a mapping, from JSON text when given and from a bundled example otherwise.
++
++    A positive ``seed`` replaces the seed of the scenario. Zero keeps it.
++    """
++    if not isinstance(seed, int) or isinstance(seed, bool) or not 0 <= seed <= 2**31 - 1:
++        raise ValueError(f"seed must be an integer from 0 to {2**31 - 1}, not {seed!r}. Use 0 to keep the seed of the scenario.")
++    if scenario_json.strip():
++        try:
++            mapping = json.loads(scenario_json)
++        except json.JSONDecodeError as error:
++            raise ValueError(f"scenario_json is not valid JSON ({error}). Start from the text of a bundled example.") from None
++        if not isinstance(mapping, dict):
++            raise ValueError("scenario_json must be one JSON object in the scenario format of SCENARIO_FORMAT.md.")
++    else:
++        mapping = json.loads(example_json(example))
++    if seed:
++        mapping = {**mapping, "seed": seed}
++    return mapping
++
++
++def build_scenario(mapping: dict[str, Any]):
++    """A validated scenario of the original, refusing developer fixtures and runs that are too long."""
++    try:
++        scenario = scenario_from_mapping(mapping)
++    except (ValueError, TypeError, KeyError) as error:
++        raise ValueError(f"The scenario is not valid. {error}") from None
++    if scenario.is_prepositioned_fixture:
++        raise ValueError("The scenario is a developer fixture that starts downhole. Use a full_operation scenario that starts at surface.")
++    if scenario.settings.max_physics_steps > MAX_STEPS:
++        scenario = _with_step_guard(mapping, MAX_STEPS)
++    return scenario
++
++
++def _with_step_guard(mapping: dict[str, Any], steps: int):
++    simulation = dict(mapping.get("simulation", {}))
++    simulation["max_physics_steps"] = steps
++    return scenario_from_mapping({**mapping, "simulation": simulation})
++
++
++# -------------------------------------------------------------------- simulation
++SEED_ADVICE = "The original simulator stopped on an internal consistency check ({error}). Some seeds sample a pipe tally that does not fit the stand and block geometry of the rig. Choose another seed, or 0 for the seed of the scenario."
++
++
++def _step(coordinator: Any) -> Any:
++    try:
++        return coordinator.step()
++    except RuntimeError as error:
++        raise ValueError(SEED_ADVICE.format(error=error)) from None
++
++
++def _finish(coordinator: Any) -> Any:
++    try:
++        return coordinator.run_until_terminal()
++    except RuntimeError as error:
++        raise ValueError(SEED_ADVICE.format(error=error)) from None
++
++
++def _sample(step_index: int, activity: str, obs: Any) -> tuple:
++    difp = obs.differential_pressure_kpa
++    return (
++        float(step_index),
++        activity,
++        float(obs.hole_depth_m),
++        float(obs.bit_depth_m),
++        float(obs.rop_m_per_hr),
++        float(obs.weight_on_bit_n) / 1000.0,
++        float(obs.hookload_n) / 1000.0,
++        float(obs.actual_surface_rpm),
++        float(obs.surface_torque_nm) / 1000.0,
++        float(obs.flow_rate_m3_per_min),
++        float(obs.standpipe_pressure_kpa),
++        float(difp) if difp is not None else 0.0,
++    )
++
++
++def iter_simulation(
++    scenario: Any,
++    sample_every_s: float = 60.0,
++    *,
++    allow_fixture: bool = False,
++    stop: Callable[[], bool] | None = None,
++) -> Iterator[tuple[str, Any]]:
++    """Run a scenario to its terminal state and yield its progress.
++
++    The items are ``("sample", row)`` with the fields of :data:`SAMPLE_FIELDS`, one per ``sample_every_s`` of rig time and one at the end, then ``("result", SimulationResult)``.
++    """
++    if not (math.isfinite(sample_every_s) and 1.0 <= sample_every_s <= 3600.0):
++        raise ValueError(f"sample_every_s must lie between 1 and 3600 seconds, not {sample_every_s}.")
++    coordinator = run_scenario(scenario, allow_prepositioned_fixture=allow_fixture)
++    every = int(round(sample_every_s))
++    last_obs = None
++    last_yield = -every
++    activity = "start"
++    while not coordinator.rig.state.terminal:
++        if stop is not None and stop():
++            return
++        if coordinator.clock.physics_step_index >= coordinator.settings.max_physics_steps:
++            raise ValueError(
++                f"The operation did not finish within {coordinator.settings.max_physics_steps} one-second steps. Shorten the interval or raise simulation.max_physics_steps up to {MAX_STEPS}."
++            )
++        current = coordinator.rig.current_activity
++        if current is not None:
++            activity = current.activity
++        step = _step(coordinator)
++        if step.ideal_observation is not None:
++            last_obs = step.ideal_observation
++            index = coordinator.clock.physics_step_index
++            if index - last_yield >= every:
++                last_yield = index
++                yield "sample", _sample(index, activity, last_obs)
++    result = _finish(coordinator)
++    if last_obs is not None:
++        yield "sample", _sample(coordinator.clock.physics_step_index, "terminal", last_obs)
++    yield "result", result
++
++
++def run(scenario: Any, *, allow_fixture: bool = False):
++    """Run a scenario to its terminal state and return the result of the original."""
++    for kind, value in iter_simulation(scenario, 3600.0, allow_fixture=allow_fixture):
++        if kind == "result":
++            return value
++    raise RuntimeError("The simulation stopped without a result.")
++
++
++def run_summary(result: Any, seconds: float) -> dict[str, Any]:
++    """Headline numbers of a finished run."""
++    state = result.physical_state
++    return {
++        "physics_steps": int(result.clock.physics_step_index),
++        "rig_hours": result.clock.physics_step_index / 3600.0,
++        "final_hole_depth_m": float(state.hole_depth_m),
++        "events": len(result.ground_truth_events),
++        "surveys": len(result.survey_measurements),
++        "telemetry_rows": len(result.ideal_observations),
++        "completion_status": str(state.completion_status),
++        "wall_seconds": seconds,
++    }
++
++
++def surface_csv(result: Any) -> str:
++    """The public surface telemetry of a run as CSV text, in the ``field_surface_v1`` columns of the original."""
++    records = field_surface_records(result)
++    buffer = io.StringIO()
++    if records:
++        writer = csv.DictWriter(buffer, fieldnames=list(records[0]), lineterminator="\n")
++        writer.writeheader()
++        writer.writerows(records)
++    return buffer.getvalue()
++
++
++def export_zip(result: Any, *, parquet: bool = False, witsml: bool = False) -> bytes:
++    """All export files of a finished run, packed as a ZIP archive."""
++    with tempfile.TemporaryDirectory() as folder:
++        out = Path(folder) / "run"
++        export_run_result(result, out, include_parquet=parquet, include_witsml1411=witsml)
++        buffer = io.BytesIO()
++        with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
++            for path in sorted(out.rglob("*")):
++                if path.is_file():
++                    archive.write(path, path.relative_to(out).as_posix())
++        return buffer.getvalue()
++
++
++# -------------------------------------------------------------------- references
++def _check_reference(reference_id: str) -> Reference:
++    if reference_id not in REFERENCES:
++        raise ValueError(f"reference must be one of {', '.join(REFERENCES)}, not {reference_id!r}.")
++    return REFERENCES[reference_id]
++
++
++def reference_scenario(reference_id: str, seed: int = 0):
++    """The scenario of one FORGE reference case, with a new seed when ``seed`` is positive."""
++    ref = _check_reference(reference_id)
++    if not isinstance(seed, int) or isinstance(seed, bool) or not 0 <= seed <= 2**31 - 1:
++        raise ValueError(f"seed must be an integer from 0 to {2**31 - 1}, not {seed!r}.")
++    mapping = json.loads(bundled_data_path(ref.scenario).read_text(encoding="utf-8"))
++    if seed:
++        mapping["seed"] = seed
++    return scenario_from_mapping(mapping)
++
++
++def field_medians() -> dict[str, dict[str, float]]:
++    """The field medians of the five compact FORGE targets, by well and channel."""
++    return {
++        well: {t.channel: float(t.median) for t in load_field_channel_targets(bundled_data_path(path))}
++        for well, path in BENCHMARK_TARGETS.items()
++    }
++
++
++def cross_well_benchmark(reference_id: str, channel: str) -> float | None:
++    """The mean of the field medians of ``channel`` in the other FORGE wells, or None when no other well has it.
++
++    It stands for a generic value that needs no calibration to the well, the simplest sensible estimate of a channel.
++    """
++    values = [m[channel] for well, m in field_medians().items() if well != reference_id and channel in m]
++    return sum(values) / len(values) if values else None
++
++
++def compare_reference(reference_id: str, result: Any) -> dict[str, Any]:
++    """Compare a finished reference run with its compact field target and with the cross-well benchmark."""
++    ref = _check_reference(reference_id)
++    target = bundled_data_path(ref.target)
++    channels = []
++    targets = load_field_channel_targets(target)
++    if targets:
++        comparisons = compare_ideal_surface_to_field_target(
++            result.ideal_observations, targets, selection=load_field_comparison_selection(target)
++        )
++        for c in comparisons:
++            if c.channel == "bit_depth_m":
++                continue
++            # Depth depends on the well and has no sensible cross-well benchmark.
++            bench = None if c.channel == "hole_depth_m" else cross_well_benchmark(reference_id, c.channel)
++            sim = c.simulated_median
++            channels.append(
++                {
++                    "channel": c.channel,
++                    "unit": c.unit,
++                    "field_median": c.field.median,
++                    "field_p05": c.field.p05,
++                    "field_p95": c.field.p95,
++                    "simulated_median": sim,
++                    "simulated_p05": c.simulated_p05,
++                    "simulated_p95": c.simulated_p95,
++                    "simulated_count": c.simulated_count,
++                    "benchmark": bench,
++                    "simulator_error_percent": None if sim is None else _percent(sim, c.field.median),
++                    "benchmark_error_percent": None if bench is None else _percent(bench, c.field.median),
++                    "spread_ratio": _spread_ratio(c),
++                }
++            )
++    trajectory = {}
++    if result.actual_trajectory is not None:
++        try:
++            comparison = compare_trajectory_to_survey(result.actual_trajectory, load_survey_comparison_targets(target))
++        except ValueError:
++            comparison = None
++        if comparison is not None:
++            for name in ("inclination_deg", "azimuth_deg", "tvd_m", "northing_m", "easting_m"):
++                summary = getattr(comparison, name)
++                trajectory[name] = {
++                    "median_absolute_error": summary.median_absolute_error,
++                    "md_weighted_rmse": summary.md_weighted_rmse,
++                    "maximum_absolute_error": summary.maximum_absolute_error,
++                }
++    return {
++        "reference": reference_id,
++        "well": ref.well,
++        "mode": "full_operation" if ref.full_operation else "prepositioned_fixture",
++        "physics_steps": int(result.clock.physics_step_index),
++        "evaluation": "in_sample_calibration_closure",
++        "note": ref.note,
++        "channels": channels,
++        "trajectory": trajectory,
++    }
++
++
++def _percent(value: float, reference: float) -> float:
++    return 100.0 * (value - reference) / abs(reference) if reference else float("nan")
++
++
++def _spread_ratio(c: Any) -> float | None:
++    """Width of the simulated p05 to p95 range over the width of the field range, 1 for a matching spread."""
++    if c.simulated_p05 is None or c.simulated_p95 is None:
++        return None
++    field = c.field.p95 - c.field.p05
++    return (c.simulated_p95 - c.simulated_p05) / field if field > 0 else None
++
++
++def iter_reference(reference_id: str, seed: int = 0, stop: Callable[[], bool] | None = None) -> Iterator[tuple[str, Any]]:
++    """Run one FORGE reference case and yield ``("sample", row)`` items, then ``("comparison", dict)``."""
++    ref = _check_reference(reference_id)
++    scenario = reference_scenario(reference_id, seed)
++    result = None
++    for kind, value in iter_simulation(scenario, 600.0, allow_fixture=not ref.full_operation, stop=stop):
++        if kind == "result":
++            result = value
++        else:
++            yield kind, value
++    if result is not None:
++        yield "comparison", compare_reference(reference_id, result)
++
++
++def seed_study(reference_id: str, seeds: Sequence[int] = (1, 2, 3)) -> dict[str, Any]:
++    """Run one reference case under several seeds and report the range of the simulated medians."""
++    if len(seeds) < 1:
++        raise ValueError("seeds must hold at least one seed.")
++    per_seed = []
++    for seed in seeds:
++        report = compare_reference(reference_id, run(reference_scenario(reference_id, seed), allow_fixture=not REFERENCES[reference_id].full_operation))
++        per_seed.append({c["channel"]: c["simulated_median"] for c in report["channels"]})
++    ranges = {}
++    for channel in per_seed[0]:
++        values = [p[channel] for p in per_seed if p.get(channel) is not None]
++        if values:
++            ranges[channel] = {"minimum": min(values), "maximum": max(values)}
++    return {"reference": reference_id, "seeds": list(seeds), "ranges": ranges}
++
++
++# ------------------------------------------------------------- own telemetry rows
++def compare_rows(rows: Iterable[Sequence[float]], reference_id: str = "forge_78b_32_motor_vertical") -> dict[str, Any]:
++    """Compare rows of surface telemetry with the field target of a FORGE reference.
++
++    The rows hold the channels of :data:`COMPARE_CHANNELS` in SI units, in order. Only rows whose hole depth lies in the selected interval of the target and whose ROP and WOB are positive count as on bottom and enter the comparison. A NaN marks a missing value.
++    """
++    ref = _check_reference(reference_id)
++    target = bundled_data_path(ref.target)
++    selection = load_field_comparison_selection(target)
++    low = selection.minimum_hole_depth_m if selection.minimum_hole_depth_m is not None else -math.inf
++    high = selection.maximum_hole_depth_m if selection.maximum_hole_depth_m is not None else math.inf
++    columns: dict[str, list[float]] = {name: [] for name in COMPARE_CHANNELS}
++    total = used = 0
++    for row in rows:
++        total += 1
++        if len(row) != len(COMPARE_CHANNELS):
++            raise ValueError(f"Row {total} has {len(row)} values. Rows need {len(COMPARE_CHANNELS)} values, {', '.join(COMPARE_CHANNELS)}.")
++        values = [float(v) for v in row]
++        depth, rop, wob = values[0], values[1], values[2]
++        if not (math.isfinite(depth) and low <= depth <= high):
++            continue
++        if math.isfinite(rop) and rop <= 0.0 or math.isfinite(wob) and wob <= 0.0:
++            continue
++        used += 1
++        for name, value in zip(COMPARE_CHANNELS, values):
++            if math.isfinite(value):
++                columns[name].append(value)
++    if total == 0:
++        raise ValueError("No rows arrived. Send rows of hole depth, ROP, WOB, hookload, surface RPM and flow.")
++    targets = {t.channel: t for t in load_field_channel_targets(target)}
++    channels = []
++    for name in COMPARE_CHANNELS:
++        values = sorted(columns[name])
++        if name not in targets or not values:
++            continue
++        t = targets[name]
++        channels.append(
++            {
++                "channel": name,
++                "count": len(values),
++                "median": median(values),
++                "p05": _quantile(values, 0.05),
++                "p95": _quantile(values, 0.95),
++                "field_median": t.median,
++                "field_p05": t.p05,
++                "field_p95": t.p95,
++                "error_percent": _percent(median(values), t.median),
++            }
++        )
++    return {
++        "reference": reference_id,
++        "interval_m": [None if math.isinf(low) else low, None if math.isinf(high) else high],
++        "rows": total,
++        "rows_used": used,
++        "channels": channels,
++    }
++
++
++def _quantile(values: Sequence[float], q: float) -> float:
++    if len(values) == 1:
++        return values[0]
++    position = q * (len(values) - 1)
++    lower = math.floor(position)
++    upper = min(lower + 1, len(values) - 1)
++    return values[lower] + (values[upper] - values[lower]) * (position - lower)
++
++
++def rows_from_result(result: Any) -> list[tuple[float, ...]]:
++    """Rows of :data:`COMPARE_CHANNELS` from the on-bottom telemetry of a run, for :func:`compare_rows`."""
++    return [
++        (o.hole_depth_m, o.rop_m_per_hr, o.weight_on_bit_n, o.hookload_n, o.actual_surface_rpm, o.flow_rate_m3_per_min)
++        for o in result.ideal_observations
++        if o.on_bottom
++    ]
++
++
++# ------------------------------------------------------------------- lock step
++class Stepper:
++    """A running operation advanced on request, for algorithms that read telemetry in lock step."""
++
++    def __init__(self, scenario: Any) -> None:
++        self.coordinator = run_scenario(scenario)
++        self.activity = "start"
++        self.last = None
++
++    @property
++    def terminal(self) -> bool:
++        return bool(self.coordinator.rig.state.terminal)
++
++    def advance(self, seconds: int) -> tuple:
++        """Advance up to ``seconds`` of rig time and return the latest sample and the terminal flag."""
++        if not isinstance(seconds, int) or isinstance(seconds, bool) or not 1 <= seconds <= 3600:
++            raise ValueError(f"seconds must be an integer from 1 to 3600, not {seconds!r}.")
++        c = self.coordinator
++        for _ in range(seconds):
++            if self.terminal:
++                break
++            if c.clock.physics_step_index >= min(c.settings.max_physics_steps, MAX_STEPS):
++                raise ValueError(f"The operation passed {MAX_STEPS} steps without finishing.")
++            current = c.rig.current_activity
++            if current is not None:
++                self.activity = current.activity
++            step = _step(c)
++            if step.ideal_observation is not None:
++                self.last = step.ideal_observation
++        if self.terminal:
++            self.activity = "terminal"
++        if self.last is None:
++            return (float(c.clock.physics_step_index), self.activity) + (0.0,) * 10 + (self.terminal,)
++        return _sample(c.clock.physics_step_index, self.activity, self.last) + (self.terminal,)
++
++
++def timed(fn: Callable[[], Any]) -> tuple[Any, float]:
++    """The value of ``fn()`` and the wall time it took, in seconds."""
++    start = time.perf_counter()
++    value = fn()
++    return value, time.perf_counter() - start
+diff --git a/page.py b/page.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..1f99434a8607ac6bcb7748cc1c57618719cc6b67
+--- /dev/null
++++ b/page.py
+@@ -0,0 +1,213 @@
++"""The page of the drilling telemetry test bed, with the scenario and the settings on the left.
++
++The tabs hold a simulated operation with its live telemetry, the FORGE reference check beside the cross-well benchmark, the comparison of telemetry of one's own with a FORGE target, and a lock-step run.
++"""
++
++import csv
++import io
++from pathlib import Path
++
++import perdlit as pl
++
++from workflow import check_reference, compare_telemetry, generate_dataset, simulate, step_rig
++
++EXAMPLES = {
++    "precision_st1200_rig_first_example.json": "Vertical rotary, 60 m below 300 m (about 2 s)",
++    "substantial_trip_rig_first_example.json": "Deep trip to 600 m, 10 m drilled (about 4 s)",
++    "substantial_trip_100m_drilling_example.json": "Deep trip, 100 m with connections and surveys (about 9 s)",
++    "build_and_hold_motor_full_operation.json": "Motor build and hold to 20 degrees, 150 m (about 18 s)",
++    "calibration_strip_full_operation.json": "Synthetic calibration strip, 30 m (about 2 s)",
++    "forge_78b_32_full_operation_reference.json": "FORGE 78B-32 motor interval in a full operation (about 4 s)",
++}
++END_DEPTHS = {
++    "precision_st1200_rig_first_example.json": 360.0,
++    "substantial_trip_rig_first_example.json": 610.0,
++    "substantial_trip_100m_drilling_example.json": 700.0,
++    "build_and_hold_motor_full_operation.json": 250.0,
++    "calibration_strip_full_operation.json": 90.0,
++    "forge_78b_32_full_operation_reference.json": 122.62104,
++}
++REFERENCES = {
++    "forge_78b_32_motor_vertical": "FORGE 78B-32, shallow motor interval (about 4 s)",
++    "forge_58_32_vertical": "FORGE 58-32, vertical hydraulics (about 15 s)",
++    "forge_56_32_vertical": "FORGE 56-32, deep vertical, full operation (about 60 s)",
++    "forge_16b_directional": "FORGE 16B, high-angle survey (about 75 s)",
++}
++EXAMPLE_ROWS = Path(__file__).resolve().parent / "data" / "example_telemetry_78b.csv"
++SAMPLE_LABELS = [
++    "Rig time (s)",
++    "Activity",
++    "Hole depth (m)",
++    "Bit depth (m)",
++    "ROP (m/h)",
++    "WOB (kN)",
++    "Hookload (kN)",
++    "Surface RPM",
++    "Torque (kN m)",
++    "Flow (m3/min)",
++    "SPP (kPa)",
++    "DIFP (kPa)",
++]
++
++
++def run_line(run: pl.Run, idle: str) -> None:
++    """The state of a run in words."""
++    if run.state == "running":
++        pl.caption("Running. The results fill in as the answers arrive.")
++    elif run.state == "error":
++        pl.markdown(f"**The run failed.** `{run.error}`")
++    elif run.state == "done" and run.started_at and run.finished_at:
++        pl.caption(f"Finished in {run.finished_at - run.started_at:.0f} s.")
++    elif run.state == "detached":
++        pl.caption("The page restarted during this run. Run it again for its results.")
++    else:
++        pl.caption(idle)
++
++
++def read_rows(upload) -> list[list[float]]:
++    """Rows of hole depth, ROP, WOB, hookload, surface RPM and flow from a CSV file with a header line."""
++    text = upload.read().decode("utf-8") if upload is not None else EXAMPLE_ROWS.read_text(encoding="utf-8")
++    reader = csv.reader(io.StringIO(text))
++    next(reader, None)
++    rows = []
++    for line in reader:
++        if len(line) >= 6:
++            try:
++                rows.append([float(v) if v.strip() else float("nan") for v in line[:6]])
++            except ValueError:
++                continue
++    return rows
++
++
++# --------------------------------------------------------------------- sidebar
++with pl.sidebar:
++    pl.header("Operation")
++    example = pl.selectbox("Bundled operation", list(EXAMPLES), key="example", help="Normal surface-to-surface operations of the original.")
++    pl.caption(EXAMPLES[example])
++    own = pl.checkbox("Use my own scenario JSON", False, key="own")
++    scenario_json = ""
++    if own:
++        scenario_json = pl.text_area(
++            "Scenario JSON",
++            "",
++            key="scenario_json",
++            height=200,
++            monospace=True,
++            help="A scenario in the format of SCENARIO_FORMAT.md. Copy a bundled example and change it. Empty runs the bundled operation.",
++        )
++    seed = pl.number_input("Seed", 0, 2147483647, 0, 1, key="seed", help="0 keeps the seed of the scenario. Seeds change the pipe tally and the machinery noise.")
++    every = pl.number_input("Sample every (s of rig time)", 5, 600, 30, 5, key="every")
++    pl.header("FORGE reference")
++    reference = pl.selectbox("Reference case", list(REFERENCES), key="reference")
++    pl.caption(REFERENCES[reference])
++    pl.caption("The simulator holds no drilling controller. It is a test bed that generates synthetic telemetry.")
++
++# ------------------------------------------------------------------------ page
++pl.title("Drilling telemetry test bed")
++pl.markdown(
++    "Synthetic surface-to-surface rig operations from the deterministic, physics-based **Drilling Telemetry Simulator** of SyntheticFunk. "
++    "The rig picks up the BHA, trips in, drills with connections and surveys, trips out and lays the BHA down, and the telemetry derives from that physical state. "
++    "The data serve as a test bed for rig state classifiers, anomaly detectors and other drilling automation. **The simulator holds no controller, and it is not a digital twin or a safety tool.**"
++)
++
++run_tab, ref_tab, compare_tab, step_tab = pl.tabs(["Simulate", "FORGE check", "Compare my data", "Lock step"], key="tabs")
++
++with run_tab:
++    sim = pl.button(
++        "Simulate the operation",
++        callable=simulate,
++        kwargs={"example": example, "scenario_json": scenario_json, "seed": int(seed), "sample_every_s": float(every)},
++        key="simulate",
++    )
++    run_line(sim, "The bundled operations take 2 to 20 seconds. The label of the operation states its time.")
++    a, b, c, d = pl.columns(4)
++    a.metric("Hole depth (m)", sim, field=3, fmt=".1f", where=(0, "sample"))
++    b.metric("ROP (m/h)", sim, field=5, fmt=".1f", where=(0, "sample"))
++    c.metric("WOB (kN)", sim, field=6, fmt=".1f", where=(0, "sample"))
++    d.metric("Hookload (kN)", sim, field=7, fmt=".0f", where=(0, "sample"))
++    pl.progress(sim, field=3, total=END_DEPTHS[example], text="Hole depth over the planned end depth", where=(0, "sample"), key="sim_progress")
++    pl.line_chart(sim, x=1, y=[3, 4], where=(0, "sample"), labels=["Rig time (s)", "Depth (m)"], legend=["Hole depth", "Bit depth"], key="depth")
++    left, right = pl.columns(2)
++    with left:
++        pl.line_chart(sim, x=1, y=[6, 7], where=(0, "sample"), labels=["Rig time (s)", "Load (kN)"], legend=["WOB", "Hookload"], height=220, key="loads")
++    with right:
++        pl.line_chart(sim, x=1, y=[11, 12], where=(0, "sample"), labels=["Rig time (s)", "Pressure (kPa)"], legend=["SPP", "DIFP"], height=220, key="pressure")
++    pl.feed(sim, fields=list(range(1, 13)), labels=SAMPLE_LABELS, where=(0, "sample"), newest_first=True, height=260, key="samples", empty="Samples appear while the rig works.")
++    pl.feed(sim, fields=[2], labels=["Run summary"], where=(0, "summary"), height=90, key="summary")
++    pl.subheader("Export files")
++    parquet = pl.checkbox("Add Parquet", False, key="parquet")
++    witsml = pl.checkbox("Add static WITSML 1.4.1.1", False, key="witsml")
++    archive = pl.button(
++        "Build the ZIP archive",
++        callable=generate_dataset,
++        kwargs={"example": example, "scenario_json": scenario_json, "seed": int(seed), "parquet": parquet, "witsml": witsml},
++        key="archive",
++    )
++    run_line(archive, "The archive runs the operation again, so it takes as long as the simulation.")
++    data = archive.last[0] if isinstance(archive.last, (tuple, list)) else archive.last
++    if archive.state == "done" and isinstance(data, (bytes, bytearray)):
++        pl.download("Download the export files", bytes(data), filename="rig_telemetry_run.zip", mime="application/zip", key="zip")
++
++with ref_tab:
++    check = pl.button("Run the FORGE check", callable=check_reference, kwargs={"reference": reference, "seed": int(seed)}, key="check")
++    run_line(check, "FORGE 78B-32 takes about 4 s, 58-32 about 15 s, 56-32 about a minute and 16B about 75 s.")
++    pl.markdown(
++        "The table sets the simulated median beside the field median of the compact Utah FORGE target and beside a **benchmark**, the mean of the field medians of the same channel in the other FORGE wells. "
++        "**These comparisons are in-sample calibration closure.** The same field targets chose the effective parameters of the case, so a close median shows a consistent calibration, not a validated prediction. "
++        "The spread ratio compares the width of the simulated p05 to p95 range with that of the field. It was not fitted, and values far below 1 show that the simulator is much steadier than a real rig."
++    )
++    pl.feed(
++        check,
++        fields=[1, 2, 3, 4, 5, 6, 9],
++        labels=["Channel", "Field median", "Simulated median", "Benchmark", "Simulator error (%)", "Benchmark error (%)", "Spread ratio"],
++        where=(0, "channel"),
++        height=330,
++        key="channels",
++        empty="The channel table appears after the run.",
++    )
++    pl.feed(
++        check,
++        fields=[1, 2, 3, 4],
++        labels=["Trajectory quantity", "Median absolute error", "MD-weighted RMSE", "Maximum absolute error"],
++        where=(0, "trajectory"),
++        height=200,
++        key="trajectory",
++        empty="The survey comparison appears for the directional case.",
++    )
++    pl.line_chart(check, x=2, y=3, where=(0, "progress"), labels=["Rig time (s)", "Hole depth (m)"], height=200, key="ref_depth")
++    pl.feed(check, fields=[1], labels=["Case"], where=(0, "info"), height=110, key="info")
++    pl.caption(
++        "Reproduced results. FORGE 56-32 runs 82,672 physics steps as published, with hookload 744.6 kN against 744.2 kN in the field, WOB 203.3 kN against 203.7 kN and ROP 7.52 m/h against 7.55 m/h. FORGE 78B-32 runs 6,561 steps with ROP 18.40 m/h against 18.41 m/h."
++    )
++
++with compare_tab:
++    pl.markdown(
++        "Upload a CSV file with a header line and six columns in this order, hole depth (m), ROP (m/h), WOB (N), hookload (N), surface RPM and flow (m3/min). "
++        "Rows inside the selected depth interval of the chosen FORGE target, with positive ROP and WOB, are compared with the field distribution. "
++        "Without an upload, the page sends a bundled sample of simulated 78B-32 rows."
++    )
++    upload = pl.file_uploader("Telemetry CSV", type=["csv"], key="upload")
++    rows = read_rows(upload)
++    pl.caption(f"{len(rows)} rows are ready to send.")
++    compared = pl.button("Compare with the FORGE target", callable=compare_telemetry, args=[rows], kwargs={"reference": reference}, key="compare")
++    run_line(compared, "The comparison takes under a second.")
++    pl.feed(compared, fields=[0], labels=["Comparison (JSON)"], height=320, key="compare_out", empty="The comparison appears after the run.")
++
++with step_tab:
++    pl.markdown(
++        "A lock-step run advances the chosen operation by a fixed number of seconds per request and answers with the latest telemetry, as an algorithm under test would read it. "
++        "The rig follows its own procedure, so the algorithm reads the data but does not steer the rig."
++    )
++    a, b = pl.columns(2)
++    seconds = a.number_input("Seconds per request", 1, 3600, 120, 10, key="step_seconds")
++    count = b.number_input("Requests", 1, 500, 60, 1, key="step_count")
++    stepped = pl.button(
++        "Run in lock step",
++        callable=step_rig,
++        args=[[int(seconds)] * int(count)],
++        kwargs={"example": example, "scenario_json": scenario_json, "seed": int(seed)},
++        key="step",
++    )
++    run_line(stepped, "Sixty requests of two minutes take a few seconds on the vertical example.")
++    pl.line_chart(stepped, x=0, y=[2, 3], labels=["Rig time (s)", "Depth (m)"], legend=["Hole depth", "Bit depth"], key="step_depth")
++    pl.feed(stepped, fields=list(range(0, 12)) + [12], labels=SAMPLE_LABELS + ["Terminal"], newest_first=True, height=260, key="step_feed")
+diff --git a/perd.toml b/perd.toml
+new file mode 100644
+index 0000000000000000000000000000000000000000..9754ee59538147e445f6b509e7dab2fcd4fb9ddb
+--- /dev/null
++++ b/perd.toml
+@@ -0,0 +1,17 @@
++# PERD's build and Store settings for this workflow.
++# Guide: https://perd.app/docs/workflows/publishing/#compute-class-perdtoml
++
++[compute]
++# small is 2 vCPU and 8 GiB. The simulator is pure Python with NumPy and runs
++# on one core. Measured on one core, the main operation (simulate) takes 2 s on
++# the default vertical example and 18 s on the build and hold example. The
++# longest reference check (FORGE 56-32, 82,672 physics steps) takes 60 s. The
++# Python process peaks near 70 MB.
++class = "small"
++
++[workflow]
++summary = "Synthetic surface-to-surface drilling telemetry from a deterministic physics-based rig simulator, a test bed for drilling automation, with in-sample checks against Utah FORGE field targets."
++tags = ["drilling", "telemetry", "simulator", "synthetic-data", "automation", "edr", "witsml", "utah-forge"]
++category = "Drilling"
++license = "Apache-2.0"
++homepage = "https://github.com/Mechtanium/perd-drilling-telemetry"
+diff --git a/pyproject.toml b/pyproject.toml
+index d96911a163d2c83db762f6342519e0e357757562..c2e729e103260d33ad88468217ed4856e5d071fb 100644
+--- a/pyproject.toml
++++ b/pyproject.toml
+@@ -41,6 +41,8 @@ rig_telemetry_sim = [
+ ]
+ 
+ [tool.pytest.ini_options]
++# The PERD rework runs the tests from a checkout without an install.
++pythonpath = ["src", "."]
+ markers = [
+   "integration: substantial end-to-end lifecycle and package integration",
+   "release: slow field-reference and clean-artifact release gates",
+diff --git a/requirements.txt b/requirements.txt
+new file mode 100644
+index 0000000000000000000000000000000000000000..e4f57d6ca6bab1fe93f30b900f377f0441dc6f8a
+--- /dev/null
++++ b/requirements.txt
+@@ -0,0 +1,7 @@
++# The workflow's own Python dependencies. The build installs perd-worker
++# itself, so it is not listed here. The simulator in src/ runs from the
++# repository without an install, because drilling_testbed.py puts src/ on
++# the import path. These pins satisfy the ranges of pyproject.toml.
++numpy==2.1.3
++pandas==2.2.3
++pyarrow==19.0.1
+diff --git a/tests/conftest.py b/tests/conftest.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..8982b6e723c8f9c8eb6cfa4a95bdec6838e8abcf
+--- /dev/null
++++ b/tests/conftest.py
+@@ -0,0 +1,5 @@
++import sys
++from pathlib import Path
++
++# The workflow and the page import as top-level modules, as on PERD.
++sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+diff --git a/tests/test_documentation.py b/tests/test_documentation.py
+index 194e245873ed168ad66bae7cbe08fb9407d8b965..f962b293a3d055c51066aa2bab2c98508b78a9b4 100644
+--- a/tests/test_documentation.py
++++ b/tests/test_documentation.py
+@@ -24,8 +24,13 @@ from rig_telemetry_sim.resources import bundled_data_path  # noqa: E402
+ from rig_telemetry_sim.scenario import load_scenario  # noqa: E402
+ 
+ 
++# The PERD rework moved the README and the changelog of the original to docs/
++# and put the README and the changelog of the workflow at the root.
++UPSTREAM_README = "docs/UPSTREAM_README.md"
+ PUBLIC_DOCUMENTS = (
+     "README.md",
++    UPSTREAM_README,
++    "docs/UPSTREAM_CHANGELOG.md",
+     "ARCHITECTURE.md",
+     "SCENARIO_FORMAT.md",
+     "DIRECTIONAL_MWD_MODELS.md",
+@@ -103,7 +108,7 @@ class PublicDocumentationTests(unittest.TestCase):
+ 
+     def test_documented_schema_and_output_versions_match_code(self) -> None:
+         scenario_doc = (ROOT / "SCENARIO_FORMAT.md").read_text(encoding="utf-8")
+-        readme = (ROOT / "README.md").read_text(encoding="utf-8")
++        readme = (ROOT / UPSTREAM_README).read_text(encoding="utf-8")
+         self.assertEqual(SCENARIO_SCHEMA_VERSION, 2)
+         self.assertEqual(OUTPUT_SCHEMA_VERSION, 5)
+         self.assertIn('schema version 2', scenario_doc)
+@@ -127,7 +132,7 @@ class PublicDocumentationTests(unittest.TestCase):
+                 self.assertTrue(result.rig_state.terminal)
+ 
+     def test_readme_quick_start_names_a_bundled_normal_example(self) -> None:
+-        readme = (ROOT / "README.md").read_text(encoding="utf-8")
++        readme = (ROOT / UPSTREAM_README).read_text(encoding="utf-8")
+         name = "precision_st1200_rig_first_example.json"
+         self.assertIn(name, bundled_example_names())
+         self.assertIn(f"examples run {name}", readme)
+@@ -143,7 +148,7 @@ class PublicDocumentationTests(unittest.TestCase):
+         self.assertEqual(scenario.directional_drive, "pdm")
+         self.assertTrue(scenario.pdm_enabled)
+         for relative in (
+-            "README.md",
++            UPSTREAM_README,
+             "SCENARIO_FORMAT.md",
+             "DIRECTIONAL_MWD_MODELS.md",
+             "RIG_PROCEDURE_MODELS.md",
+@@ -153,7 +158,7 @@ class PublicDocumentationTests(unittest.TestCase):
+ 
+     def test_documented_survey_schema_tracks_the_exporter(self) -> None:
+         scenario_doc = (ROOT / "SCENARIO_FORMAT.md").read_text(encoding="utf-8")
+-        readme = (ROOT / "README.md").read_text(encoding="utf-8")
++        readme = (ROOT / UPSTREAM_README).read_text(encoding="utf-8")
+         for column in _FIELD_SURVEY_COLUMNS:
+             with self.subTest(column=column):
+                 self.assertIn(column, scenario_doc)
+diff --git a/tests/test_drilling_testbed.py b/tests/test_drilling_testbed.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..0ddf5ca06674f0a3c95cdd33b5db6882c2c058db
+--- /dev/null
++++ b/tests/test_drilling_testbed.py
+@@ -0,0 +1,184 @@
++"""Tests of the method module of the PERD workflow, with the evidence of the rework."""
++
++import io
++import json
++import math
++import zipfile
++
++import pytest
++
++import drilling_testbed as t
++
++
++@pytest.fixture(scope="module")
++def forge78():
++    """The FORGE 78B-32 reference case under its own seed, with its comparison."""
++    scenario = t.reference_scenario("forge_78b_32_motor_vertical")
++    result = t.run(scenario)
++    return result, t.compare_reference("forge_78b_32_motor_vertical", result)
++
++
++@pytest.fixture(scope="module")
++def vertical():
++    """The bundled vertical rotary operation, the default of the workflow."""
++    return t.run(t.build_scenario(t.scenario_mapping()))
++
++
++def channel(report, name):
++    return next(c for c in report["channels"] if c["channel"] == name)
++
++
++def test_forge78_reproduces_the_published_step_count_and_closure(forge78):
++    result, report = forge78
++    # benchmarks/README.md of the original lists 6,561 physics steps for the FORGE 78B motor full operation.
++    assert report["physics_steps"] == 6561
++    assert report["mode"] == "full_operation"
++    assert report["evaluation"] == "in_sample_calibration_closure"
++    rop = channel(report, "rop_m_per_hr")
++    assert rop["simulated_median"] == pytest.approx(rop["field_median"], abs=0.25)
++    assert channel(report, "wob_n")["simulated_median"] == pytest.approx(60495.8, abs=5000.0)
++    assert channel(report, "motor_torque_nm")["simulated_median"] == pytest.approx(440.25, abs=5.0)
++    assert channel(report, "differential_pressure_kpa")["simulated_median"] == pytest.approx(1184.6, abs=30.0)
++
++
++def test_forge78_beats_the_cross_well_benchmark_on_the_calibrated_channels(forge78):
++    _, report = forge78
++    for name in ("rop_m_per_hr", "wob_n", "hookload_n", "surface_rpm", "flow_m3_per_min"):
++        c = channel(report, name)
++        assert c["benchmark"] is not None
++        assert abs(c["simulator_error_percent"]) < abs(c["benchmark_error_percent"]), name
++
++
++def test_forge78_is_far_steadier_than_the_field(forge78):
++    # The spread was not fitted. The simulator holds ROP and WOB almost constant, unlike the rig.
++    _, report = forge78
++    assert channel(report, "rop_m_per_hr")["spread_ratio"] < 0.05
++    assert channel(report, "wob_n")["spread_ratio"] < 0.05
++
++
++def test_cross_well_benchmark_leaves_the_own_well_out():
++    medians = t.field_medians()
++    others = [m["rop_m_per_hr"] for w, m in medians.items() if w != "forge_78b_32_motor_vertical" and "rop_m_per_hr" in m]
++    assert t.cross_well_benchmark("forge_78b_32_motor_vertical", "rop_m_per_hr") == pytest.approx(sum(others) / len(others))
++    assert t.cross_well_benchmark("forge_78b_32_motor_vertical", "motor_torque_nm") is None
++
++
++def test_three_seeds_change_the_medians_only_a_little():
++    study = t.seed_study("forge_78b_32_motor_vertical", (1, 2, 3))
++    rop = study["ranges"]["rop_m_per_hr"]
++    assert rop["maximum"] - rop["minimum"] < 0.05
++    hookload = study["ranges"]["hookload_n"]
++    assert hookload["maximum"] - hookload["minimum"] < 500.0
++
++
++def test_the_vertical_example_runs_surface_to_surface(vertical):
++    summary = t.run_summary(vertical, 1.0)
++    assert summary["completion_status"] == "complete"
++    assert summary["final_hole_depth_m"] == pytest.approx(360.0)
++    assert vertical.physical_state.bit_depth_m == 0.0
++    assert vertical.ground_truth_events[0].activity == "pickup_bha"
++    assert vertical.ground_truth_events[-1].activity == "laydown_bha"
++
++
++def test_runs_repeat_exactly_under_one_seed(vertical):
++    again = t.run(t.build_scenario(t.scenario_mapping()))
++    assert t.surface_csv(again) == t.surface_csv(vertical)
++
++
++def test_a_new_seed_changes_the_pipe_tally():
++    a = t.build_scenario(t.scenario_mapping(seed=11))
++    b = t.build_scenario(t.scenario_mapping(seed=12))
++    assert a.pipe_joints != b.pipe_joints
++
++
++def test_iter_simulation_streams_samples_then_the_result():
++    items = list(t.iter_simulation(t.build_scenario(t.scenario_mapping("calibration_strip_full_operation.json")), 120.0))
++    kinds = [k for k, _ in items]
++    assert kinds[-1] == "result" and kinds.count("result") == 1
++    samples = [v for k, v in items if k == "sample"]
++    assert len(samples) > 10
++    assert all(len(s) == len(t.SAMPLE_FIELDS) for s in samples)
++    assert max(s[2] for s in samples) == pytest.approx(90.0)
++    assert samples[-1][1] == "terminal"
++
++
++def test_surface_csv_has_the_public_columns(vertical):
++    text = t.surface_csv(vertical)
++    header = text.splitlines()[0].split(",")
++    assert header[:2] == ["timestamp", "activity"]
++    assert "hookload_n" in header and "difp_kpa" in header
++    assert len(text.splitlines()) == len(vertical.ideal_observations) + 1
++
++
++def test_export_zip_holds_the_files_of_the_original(vertical):
++    data = t.export_zip(vertical, witsml=True)
++    names = set(zipfile.ZipFile(io.BytesIO(data)).namelist())
++    for name in ("surface_telemetry.csv", "surveys.csv", "events.json", "pipe_tally.csv", "ground_truth.json", "run_metadata.json"):
++        assert name in names
++    assert any(n.startswith("witsml_1411/") for n in names)
++    assert "surface_telemetry.parquet" not in names
++
++
++def test_compare_rows_matches_the_reference_comparison(forge78):
++    result, report = forge78
++    compared = t.compare_rows(t.rows_from_result(result), "forge_78b_32_motor_vertical")
++    assert compared["rows_used"] > 500
++    rop = next(c for c in compared["channels"] if c["channel"] == "rop_m_per_hr")
++    assert rop["median"] == pytest.approx(channel(report, "rop_m_per_hr")["simulated_median"], rel=1e-3)
++    assert rop["field_median"] == pytest.approx(18.406872)
++
++
++def test_compare_rows_skips_rows_outside_the_interval_and_missing_values():
++    rows = [(50.0, 10.0, 5e4, 4e5, 90.0, 3.0), (110.0, 20.0, 6e4, math.nan, 92.0, 3.0), (115.0, 0.0, 6e4, 4e5, 92.0, 3.0)]
++    compared = t.compare_rows(rows, "forge_78b_32_motor_vertical")
++    assert compared["rows"] == 3 and compared["rows_used"] == 1
++    names = {c["channel"] for c in compared["channels"]}
++    assert "hookload_n" not in names and "rop_m_per_hr" in names
++
++
++def test_bad_arguments_name_the_problem():
++    with pytest.raises(ValueError, match="example must be one of"):
++        t.scenario_mapping("missing.json")
++    with pytest.raises(ValueError, match="not valid JSON"):
++        t.scenario_mapping(scenario_json="{")
++    with pytest.raises(ValueError, match="seed must be"):
++        t.scenario_mapping(seed=-1)
++    with pytest.raises(ValueError, match="reference must be one of"):
++        t.reference_scenario("forge_16a_build_hold")
++    with pytest.raises(ValueError, match="Rows need 6 values"):
++        t.compare_rows([(1.0, 2.0)])
++    with pytest.raises(ValueError, match="No rows arrived"):
++        t.compare_rows([])
++
++
++def test_developer_fixtures_are_refused():
++    mapping = json.loads(t.bundled_data_path("examples/vertical_reference.json").read_text())
++    with pytest.raises(ValueError, match="developer fixture"):
++        t.build_scenario(mapping)
++
++
++def test_an_invalid_scenario_is_refused_with_the_reason():
++    mapping = t.scenario_mapping()
++    mapping["unknown_block"] = 1
++    with pytest.raises(ValueError, match="The scenario is not valid"):
++        t.build_scenario(mapping)
++
++
++def test_stepper_advances_in_lock_step_to_the_terminal_state():
++    stepper = t.Stepper(t.build_scenario(t.scenario_mapping("calibration_strip_full_operation.json")))
++    first = stepper.advance(60)
++    assert first[0] == 60.0 and first[-1] is False
++    rows = [first]
++    while not stepper.terminal:
++        rows.append(stepper.advance(600))
++    assert rows[-1][-1] is True and rows[-1][1] == "terminal"
++    assert max(r[2] for r in rows) == pytest.approx(90.0)
++    with pytest.raises(ValueError, match="seconds must be"):
++        stepper.advance(0)
++
++
++def test_list_examples_names_normal_operations_only():
++    rows = t.list_examples()
++    assert {r["name"] for r in rows} == set(t.EXAMPLES)
++    for name in t.EXAMPLES:
++        assert not t.build_scenario(t.scenario_mapping(name)).is_prepositioned_fixture
+diff --git a/tests/test_perd_checks.py b/tests/test_perd_checks.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..7d76b5e4b00b1a2a0d9e74994c8056f10ee14892
+--- /dev/null
++++ b/tests/test_perd_checks.py
+@@ -0,0 +1,44 @@
++"""PERD's pre-publish checks, run locally. Copy this file unchanged."""
++
++import tomllib
++from pathlib import Path
++
++from perd_worker.compiler import compile_contract
++
++import workflow
++
++ROOT = Path(__file__).resolve().parents[1]
++
++
++def test_the_operations_compile_as_on_perd():
++    assert workflow.workflow.ops
++    assert compile_contract("rework", workflow.workflow) is not None
++
++
++def test_perd_toml_passes_the_build_schema():
++    data = tomllib.loads((ROOT / "perd.toml").read_text())
++    assert set(data) <= {"compute", "workflow"}
++    assert set(data["compute"]) <= {"class", "disk"}
++    assert data["compute"]["class"] in {"small", "medium", "large", "gpu_t4"}
++    meta = data["workflow"]
++    assert set(meta) <= {"summary", "tags", "category", "license", "homepage"}
++    assert 0 < len(meta["summary"]) <= 500
++    assert len(meta["tags"]) <= 12 and all(len(tag) <= 32 for tag in meta["tags"])
++    assert all(len(meta.get(key, "")) <= 200 for key in ("category", "license", "homepage"))
++
++
++def test_the_requirements_leave_perd_worker_to_the_build():
++    lines = (ROOT / "requirements.txt").read_text().splitlines()
++    assert not any(line.strip().lower().startswith(("perd-worker", "perd_worker")) for line in lines)
++
++
++def test_the_icon_is_within_the_limit():
++    icon = ROOT / "favicon.ico"
++    assert not icon.exists() or icon.stat().st_size <= 256 * 1024
++
++
++def test_the_page_renders_and_runs_an_operation():
++    from perdlit._script import check_page
++
++    summary = check_page("page", "workflow")
++    assert summary["buttons"]
+diff --git a/tests/test_workflow.py b/tests/test_workflow.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..41f4100be90897d9e412420d8bb96ec528b7b5af
+--- /dev/null
++++ b/tests/test_workflow.py
+@@ -0,0 +1,126 @@
++"""Tests of the PERD operations in workflow.py."""
++
++import asyncio
++import io
++import json
++import subprocess
++import sys
++import zipfile
++from pathlib import Path
++
++import pytest
++
++import workflow as w
++
++
++def collect(agen):
++    async def go():
++        return [row async for row in agen]
++
++    return asyncio.run(go())
++
++
++async def stream(items):
++    for item in items:
++        yield item
++
++
++def test_importing_the_workflow_loads_no_simulator():
++    root = Path(__file__).resolve().parents[1]
++    code = "import sys, workflow; print(any(m.startswith(('rig_telemetry_sim', 'drilling_testbed', 'pandas')) for m in sys.modules))"
++    out = subprocess.run([sys.executable, "-c", code], cwd=root, capture_output=True, text=True, check=True)
++    assert out.stdout.strip() == "False"
++
++
++def test_all_four_modes_are_registered():
++    modes = {op.function_name: op.mode for op in w.workflow.ops.values()}
++    assert set(modes.values()) == {"unary", "input_stream", "output_stream", "bi_di"}
++    assert modes["simulate"] == "output_stream"
++    assert modes["compare_telemetry"] == "input_stream"
++    assert modes["step_rig"] == "bi_di"
++
++
++def test_list_examples_and_example_scenario():
++    rows = json.loads(w.list_examples())
++    assert any(r["name"] == w.DEFAULT_EXAMPLE for r in rows)
++    scenario = json.loads(w.example_scenario(w.DEFAULT_EXAMPLE))
++    assert scenario["schema_version"] == 2
++
++
++def test_simulate_streams_samples_and_a_summary():
++    rows = collect(w.simulate(sample_every_s=120.0))
++    samples = [r for r in rows if r[0] == "sample"]
++    assert len(samples) > 20
++    assert all(len(r) == 13 for r in rows)
++    summary = json.loads(rows[-1][2])
++    assert rows[-1][0] == "summary"
++    assert summary["final_hole_depth_m"] == pytest.approx(360.0)
++    assert max(r[3] for r in samples) == pytest.approx(360.0)
++
++
++def test_simulate_accepts_own_scenario_json_and_seed():
++    text = w.example_scenario("calibration_strip_full_operation.json")
++    rows = collect(w.simulate(scenario_json=text, seed=1, sample_every_s=600.0))
++    assert json.loads(rows[-1][2])["final_hole_depth_m"] == pytest.approx(90.0)
++
++
++def test_simulate_rejects_bad_arguments():
++    with pytest.raises(ValueError, match="example must be one of"):
++        collect(w.simulate(example="nothing.json"))
++    with pytest.raises(ValueError, match="sample_every_s"):
++        collect(w.simulate(sample_every_s=0.0))
++
++
++def test_a_seed_that_breaks_the_original_gives_advice():
++    # The calibration strip of the original fails an internal check under seed 2.
++    with pytest.raises(ValueError, match="Choose another seed"):
++        collect(w.simulate(example="calibration_strip_full_operation.json", seed=2, sample_every_s=600.0))
++
++
++def test_generate_dataset_returns_a_zip():
++    data = asyncio.run(w.generate_dataset(example="calibration_strip_full_operation.json"))
++    names = zipfile.ZipFile(io.BytesIO(data)).namelist()
++    assert "surface_telemetry.csv" in names and "run_metadata.json" in names
++
++
++def test_surface_telemetry_csv():
++    text = asyncio.run(w.surface_telemetry_csv(example="calibration_strip_full_operation.json"))
++    assert text.startswith("timestamp,activity,")
++
++
++def test_check_reference_reports_channels_and_benchmark():
++    rows = collect(w.check_reference())
++    info = json.loads(next(r for r in rows if r[0] == "info")[1])
++    assert info["physics_steps"] == 6561
++    assert info["evaluation"] == "in_sample_calibration_closure"
++    channels = {r[1]: r for r in rows if r[0] == "channel"}
++    rop = channels["rop_m_per_hr"]
++    assert rop[3] == pytest.approx(rop[2], abs=0.25)
++    assert abs(rop[5]) < abs(rop[6])
++    assert all(len(r) == 10 for r in rows)
++
++
++def test_check_reference_rejects_unknown_case():
++    with pytest.raises(ValueError, match="reference must be one of"):
++        collect(w.check_reference(reference="forge_16a_build_hold"))
++
++
++def test_compare_telemetry_reads_the_bundled_example_rows():
++    import csv
++    from pathlib import Path
++
++    path = Path(__file__).resolve().parents[1] / "data" / "example_telemetry_78b.csv"
++    lines = list(csv.reader(path.read_text().splitlines()))[1:]
++    rows = [tuple(float(v) for v in line) for line in lines]
++    answer = json.loads(asyncio.run(w.compare_telemetry(stream(rows))))
++    assert answer["rows"] == len(rows)
++    rop = next(c for c in answer["channels"] if c["channel"] == "rop_m_per_hr")
++    assert rop["median"] == pytest.approx(18.4, abs=0.25)
++
++
++def test_step_rig_answers_each_request_and_ends_at_the_terminal_state():
++    rows = collect(w.step_rig(stream([(600,)] * 50), example="calibration_strip_full_operation.json"))
++    assert rows[0][0] == 600.0
++    assert rows[-1][-1] is True
++    assert len(rows) < 50
++    assert all(len(r) == 13 for r in rows)
+diff --git a/workflow.py b/workflow.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..9a990db14a03b4a0bce5f03e16760eaa431c8edf
+--- /dev/null
++++ b/workflow.py
+@@ -0,0 +1,262 @@
++"""Drilling Telemetry Simulator as a PERD workflow, a test bed of synthetic rig telemetry for drilling automation.
++
++The operations serve the deterministic simulator of SyntheticFunk through the module ``drilling_testbed``. ``simulate`` runs a surface-to-surface operation and streams its telemetry. ``generate_dataset`` and ``surface_telemetry_csv`` return the export files of a run. ``check_reference`` runs a Utah FORGE reference case and compares it with the field targets and a cross-well benchmark. ``compare_telemetry`` compares telemetry rows from any source with a FORGE target. ``step_rig`` advances an operation in lock step with an algorithm under test.
++
++The simulator holds no drilling controller, and its FORGE comparisons are in-sample calibration closure, not held-out validation.
++"""
++
++from __future__ import annotations
++
++import asyncio
++import json
++import math
++import threading
++import time
++from typing import Any, AsyncIterator, Iterator
++
++from perd_worker import WorkflowStreamInput, WorkflowStreamOutput, workflow
++
++DEFAULT_EXAMPLE = "precision_st1200_rig_first_example.json"
++DEFAULT_REFERENCE = "forge_78b_32_motor_vertical"
++
++
++async def _from_thread(items: Iterator[Any]) -> AsyncIterator[Any]:
++    """Run a blocking iterator in a thread, so the worker stays responsive.
++
++    The thread stops at its next item after the caller cancels the job.
++    """
++    loop = asyncio.get_running_loop()
++    queue: asyncio.Queue[Any] = asyncio.Queue()
++    cancelled = threading.Event()
++    finished = object()
++    failure: list[BaseException] = []
++
++    def work() -> None:
++        try:
++            for item in items:
++                if cancelled.is_set():
++                    return
++                loop.call_soon_threadsafe(queue.put_nowait, item)
++        except BaseException as error:  # handed to the caller below
++            failure.append(error)
++        finally:
++            if not cancelled.is_set():
++                loop.call_soon_threadsafe(queue.put_nowait, finished)
++
++    task = asyncio.ensure_future(asyncio.to_thread(work))
++    try:
++        while (item := await queue.get()) is not finished:
++            yield item
++        await task
++        if failure:
++            raise failure[0]
++    finally:
++        cancelled.set()
++
++
++def _scenario(example: str, scenario_json: str, seed: int):
++    import drilling_testbed as t
++
++    if not scenario_json.strip():
++        t._check_example(example)
++    return t.build_scenario(t.scenario_mapping(example, scenario_json, seed))
++
++
++def _num(value: Any) -> float:
++    return float(value) if value is not None and math.isfinite(float(value)) else 0.0
++
++
++# ---------------------------------------------------------------------- scenarios
++@workflow.unary
++def list_examples() -> str:
++    """List the bundled surface-to-surface operations as JSON text.
++
++    The list holds the file name, a label, the seed, the start and end depth of the drilled interval in metres, and the measured run time in seconds.
++    """
++    import drilling_testbed as t
++
++    return json.dumps(t.list_examples())
++
++
++@workflow.unary
++def example_scenario(example: str = DEFAULT_EXAMPLE) -> str:
++    """Return the JSON text of one bundled operation, a starting point for a scenario of one's own."""
++    import drilling_testbed as t
++
++    return t.example_json(example)
++
++
++def _simulate_rows(example: str, scenario_json: str, seed: int, sample_every_s: float, stop: threading.Event) -> Iterator[tuple]:
++    import drilling_testbed as t
++
++    scenario = _scenario(example, scenario_json, seed)
++    start = time.perf_counter()
++    for kind, value in t.iter_simulation(scenario, sample_every_s, stop=stop.is_set):
++        if kind == "sample":
++            yield ("sample",) + value
++        else:
++            summary = t.run_summary(value, time.perf_counter() - start)
++            yield ("summary", float(summary["physics_steps"]), json.dumps(summary)) + (0.0,) * 10
++
++
++@workflow.output_stream
++async def simulate(
++    example: str = DEFAULT_EXAMPLE,
++    scenario_json: str = "",
++    seed: int = 0,
++    sample_every_s: float = 60.0,
++) -> WorkflowStreamOutput[str, float, str, float, float, float, float, float, float, float, float, float, float]:
++    """Run one surface-to-surface rig operation and stream its telemetry.
++
++    ``scenario_json`` is a scenario in the format of SCENARIO_FORMAT.md. Empty, it stands for the bundled operation named by ``example`` (see ``list_examples``). A positive ``seed`` replaces the seed of the scenario, and 0 keeps it.
++
++    The answers are rows of 13 fields, and field 0 names their kind.
++
++    - ``("sample", rig time s, activity, hole depth m, bit depth m, ROP m/h, WOB kN, hookload kN, surface RPM, surface torque kN m, flow m3/min, SPP kPa, DIFP kPa)``, one per ``sample_every_s`` of rig time and one at the end
++    - ``("summary", physics steps, JSON text of the run summary, 0, ...)`` once at the end
++    """
++    stop = threading.Event()
++    try:
++        async for row in _from_thread(_simulate_rows(example, scenario_json, seed, sample_every_s, stop)):
++            yield row
++    finally:
++        stop.set()
++
++
++def _run(example: str, scenario_json: str, seed: int):
++    import drilling_testbed as t
++
++    return t.run(_scenario(example, scenario_json, seed))
++
++
++@workflow.unary
++async def generate_dataset(
++    example: str = DEFAULT_EXAMPLE,
++    scenario_json: str = "",
++    seed: int = 0,
++    parquet: bool = False,
++    witsml: bool = False,
++) -> bytes:
++    """Run one operation and return all its export files as a ZIP archive.
++
++    The archive holds the surface telemetry CSV, the surveys, the events, the pipe tally, the ground truth and the run metadata of the original, plus Parquet and static WITSML 1.4.1.1 files on request. ``example``, ``scenario_json`` and ``seed`` are those of ``simulate``.
++    """
++    import drilling_testbed as t
++
++    def work() -> bytes:
++        return t.export_zip(_run(example, scenario_json, seed), parquet=parquet, witsml=witsml)
++
++    return await asyncio.to_thread(work)
++
++
++@workflow.unary
++async def surface_telemetry_csv(
++    example: str = DEFAULT_EXAMPLE,
++    scenario_json: str = "",
++    seed: int = 0,
++) -> str:
++    """Run one operation and return its public surface telemetry as CSV text, in the ``field_surface_v1`` columns of the original."""
++    import drilling_testbed as t
++
++    return await asyncio.to_thread(lambda: t.surface_csv(_run(example, scenario_json, seed)))
++
++
++# --------------------------------------------------------------------- references
++def _reference_rows(reference: str, seed: int, stop: threading.Event) -> Iterator[tuple]:
++    import drilling_testbed as t
++
++    ref = t._check_reference(reference)
++    start = time.perf_counter()
++    for kind, value in t.iter_reference(reference, seed, stop=stop.is_set):
++        if kind == "sample":
++            yield ("progress", value[1], value[0], value[2], value[4], 0.0, 0.0, 0.0, 0.0, 0.0)
++            continue
++        info = {k: value[k] for k in ("reference", "well", "mode", "physics_steps", "evaluation", "note")}
++        info["wall_seconds"] = time.perf_counter() - start
++        info["expected_seconds"] = ref.seconds
++        yield ("info", json.dumps(info), float(value["physics_steps"]), info["wall_seconds"], 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
++        for c in value["channels"]:
++            yield (
++                "channel",
++                c["channel"],
++                _num(c["field_median"]),
++                _num(c["simulated_median"]),
++                _num(c["benchmark"]),
++                _num(c["simulator_error_percent"]),
++                _num(c["benchmark_error_percent"]),
++                _num(c["field_p05"]),
++                _num(c["field_p95"]),
++                _num(c["spread_ratio"]),
++            )
++        for name, m in value["trajectory"].items():
++            yield ("trajectory", name, _num(m["median_absolute_error"]), _num(m["md_weighted_rmse"]), _num(m["maximum_absolute_error"]), 0.0, 0.0, 0.0, 0.0, 0.0)
++
++
++@workflow.output_stream
++async def check_reference(
++    reference: str = DEFAULT_REFERENCE,
++    seed: int = 0,
++) -> WorkflowStreamOutput[str, str, float, float, float, float, float, float, float, float]:
++    """Run one Utah FORGE reference case and compare it with the compact field target.
++
++    ``reference`` is one of ``forge_78b_32_motor_vertical`` (about 4 s), ``forge_58_32_vertical`` (about 15 s), ``forge_56_32_vertical`` (about 60 s) and ``forge_16b_directional`` (about 75 s). A positive ``seed`` replaces the seed of the case.
++
++    The benchmark is the mean of the field medians of the same channel in the other FORGE wells. The comparison is in-sample calibration closure, since the field targets chose the effective parameters of the case.
++
++    The answers are rows of 10 fields, and field 0 names their kind.
++
++    - ``("progress", activity, rig time s, hole depth m, ROP m/h, 0, ...)`` while the case runs
++    - ``("info", JSON text, physics steps, wall time s, 0, ...)`` once at the end
++    - ``("channel", name, field median, simulated median, benchmark, simulator error %, benchmark error %, field p05, field p95, spread ratio)``, where the spread ratio is the width of the simulated p05 to p95 range over that of the field, and 0 stands for a missing value
++    - ``("trajectory", quantity, median absolute error, MD-weighted RMSE, maximum absolute error, 0, ...)`` for a directional case
++    """
++    stop = threading.Event()
++    try:
++        async for row in _from_thread(_reference_rows(reference, seed, stop)):
++            yield row
++    finally:
++        stop.set()
++
++
++@workflow.input_stream
++async def compare_telemetry(
++    rows: WorkflowStreamInput[float, float, float, float, float, float],
++    reference: str = DEFAULT_REFERENCE,
++) -> str:
++    """Compare rows of surface telemetry from any source with the field target of a FORGE reference.
++
++    The rows are ``(hole depth m, ROP m/h, WOB N, hookload N, surface RPM, flow m3/min)``, with NaN for a missing value. Rows in the selected depth interval of the target with positive ROP and WOB enter the comparison. The answer is JSON text with the median, p05 and p95 of the rows beside those of the field, by channel. At most 1,000,000 rows are read.
++    """
++    import drilling_testbed as t
++
++    t._check_reference(reference)
++    collected: list[tuple[float, ...]] = []
++    async for item in rows:
++        collected.append(tuple(float(v) for v in item))
++        if len(collected) > 1_000_000:
++            raise ValueError("More than 1,000,000 rows arrived. Send a decimated series.")
++    return json.dumps(await asyncio.to_thread(t.compare_rows, collected, reference))
++
++
++@workflow.bi_di
++async def step_rig(
++    commands: WorkflowStreamInput[int],
++    example: str = DEFAULT_EXAMPLE,
++    scenario_json: str = "",
++    seed: int = 0,
++) -> WorkflowStreamOutput[float, str, float, float, float, float, float, float, float, float, float, float, bool]:
++    """Advance one operation in lock step with an algorithm under test.
++
++    Each input item is a number of seconds of rig time, from 1 to 3,600. The answer to each item is the latest sample after the advance, ``(rig time s, activity, hole depth m, bit depth m, ROP m/h, WOB kN, hookload kN, surface RPM, surface torque kN m, flow m3/min, SPP kPa, DIFP kPa, terminal)``. The stream ends after the terminal sample. ``example``, ``scenario_json`` and ``seed`` are those of ``simulate``.
++
++    The rig follows its own procedure, so an algorithm reads the telemetry but does not steer the rig.
++    """
++    import drilling_testbed as t
++
++    stepper = await asyncio.to_thread(lambda: t.Stepper(_scenario(example, scenario_json, seed)))
++    async for item in commands:
++        seconds = item[0] if isinstance(item, (tuple, list)) else item
++        row = await asyncio.to_thread(stepper.advance, int(seconds))
++        yield row
++        if stepper.terminal:
++            break
