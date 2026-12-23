@@ -1,0 +1,1464 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index 0e2cb5735410821d0bc14d11d23d8fe021e41f0d..08e134096a599257cdab10b85206175aa19931e6 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -1,82 +1,9 @@
+ # Changelog
+ 
+-<!--next-version-placeholder-->
++## 0.1.0
+ 
+-## v0.3.2 (11/10/2023)
+-
+-**Critical fix:**
+-
+-- :bug: fix import error pitfall for maturin by @frank1010111 in https://github.com/frank1010111/pywaterflood/pull/62
+-
+-**Python version update:**
+-
+-- :test_tube: bump latest tested python to 3.12 by @frank1010111 in https://github.com/frank1010111/pywaterflood/pull/60
+-
+-**Added tests:**
+-
+-- Add tests by @frank1010111 in https://github.com/frank1010111/pywaterflood/pull/56
+-- Add tests by @frank1010111 in https://github.com/frank1010111/pywaterflood/pull/57
+-
+-**Dependency updates:**
+-
+-- build(deps): bump pypa/cibuildwheel from 2.15.0 to 2.16.0 by @dependabot in https://github.com/frank1010111/pywaterflood/pull/55
+-- build(deps): bump pypa/cibuildwheel from 2.16.0 to 2.16.1 by @dependabot in https://github.com/frank1010111/pywaterflood/pull/59
+-- :memo: :bug: :hammer: change from myst_nb to myst_parser for docs to … by @frank1010111 in https://github.com/frank1010111/pywaterflood/pull/63
+-
+-**Full Changelog**: https://github.com/frank1010111/pywaterflood/compare/v0.3.1...v0.3.2
+-
+-## v0.3.1 (16/09/2023)
+-
+-**Code improvements**:
+-
+-- Fix MPI to be symmetric (https://github.com/frank1010111/pywaterflood/pull/47)
+-- Cleaner rust import (https://github.com/frank1010111/pywaterflood/pull/54)
+-
+-**Documentation**:
+-
+-- 35 update docs by @frank1010111 in https://github.com/frank1010111/pywaterflood/pull/36
+-- :memo: add MPI example by @frank1010111 in https://github.com/frank1010111/pywaterflood/pull/47
+-- Submit to joss by @frank1010111 in https://github.com/frank1010111/pywaterflood/pull/50
+-
+-## v0.3.0 (03/05/2023)
+-
+-Code improvements:
+-
+-- New Rust computational backend in https://github.com/frank1010111/pywaterflood/pull/25
+-
+-Non-code improvements:
+-
+-- Pre commit changes by @frank1010111 in https://github.com/frank1010111/pywaterflood/pull/27
+-- update pandas version to fix numpy incompatiblility
+-
+-## v0.2.0 (21/05/2022)
+-
+-### Features
+-
+-- Added `q_BHP` and `CRMCompensated` to perform copensated CRM where bottom hole
+-  pressure variations are taken into account.
+-- Updated and simplified dockerfile
+-
+-### Bugfixes
+-
+-- Fixed testing bugs
+-
+-### Deprecated
+-
+-- support for python 3.6
+-
+-## v0.1.1 (3/11/2021)
+-
+-- The great renaming to `pywaterflood`
+-
+-### Features
+-
+-- multiwell productivity index added
+-
+-## v0.1.0 (23/08/2021)
+-
+-- First pip build of `pyCRM`!
+-
+-## v0.0.1 (15/01/2020)
+-
+-- First release of `pyCRM`!
++- First version as a PERD workflow, built on the `CRM` class of pywaterflood 0.4.0 by Frank Male.
++- The model is fitted on the first 70 % of the time steps by default and scored on the rest. An option restores the fit on the whole history of pywaterflood.
++- A linear model on injection, the last value and the mean of the fit period serve as benchmarks.
++- A seed can draw random starting gains, so the spread over starting points can be measured.
++- A new operation forecasts the change of production after a change of the injection of one injector.
+diff --git a/README.md b/README.md
+index 9ad3cbc9c9cbd55bb1a730dd34977c502e8d272f..a189c9fef44b82e41c853e61b46e021779dae8c2 100644
+--- a/README.md
++++ b/README.md
+@@ -1,113 +1,76 @@
+-# `pywaterflood`: Waterflood Connectivity Analysis
++# Waterflood Connectivity
+ 
+-[![PyPI version](https://badge.fury.io/py/pywaterflood.svg)](https://badge.fury.io/py/pywaterflood)
+-[![Conda](https://img.shields.io/conda/v/conda-forge/pywaterflood)](https://anaconda.org/conda-forge/pywaterflood)
+-[![PyPI - Downloads](https://img.shields.io/pypi/dm/pywaterflood)](https://pypi.org/project/pywaterflood/)
++This [PERD](https://perd.app) workflow estimates the connectivity between the injectors and the producers of a waterflood with capacitance resistance models (CRM). It is built on [pywaterflood](https://github.com/frank1010111/pywaterflood) by Frank Male, released under the BSD 2-Clause License, and uses its `CRM` class unchanged from the PyPI release 0.4.0. The original README is in [docs/UPSTREAM_README.md](docs/UPSTREAM_README.md), and the original code, documentation and test data keep their folders.
+ 
+-[![Documentation Status](https://readthedocs.org/projects/pywaterflood/badge/?version=latest)](https://pywaterflood.readthedocs.io/en/latest/?badge=latest)
+-[![DOI](https://zenodo.org/badge/234408267.svg)](https://zenodo.org/badge/latestdoi/234408267)
+-[![status](https://joss.theoj.org/papers/2fdffa96e936553d289e622e5e12388c/status.svg)](https://joss.theoj.org/papers/2fdffa96e936553d289e622e5e12388c)
++Please cite the original work as Male, F. (2024), "Pywaterflood: Well connectivity analysis through capacitance-resistance modeling", Journal of Open Source Software 9(95), 6191, doi 10.21105/joss.06191. The file [CITATION.cff](CITATION.cff) has the details.
+ 
+-[![License](https://img.shields.io/badge/License-BSD_2--Clause-orange.svg)](https://opensource.org/licenses/BSD-2-Clause)
+-[![codecov](https://codecov.io/gh/frank1010111/pywaterflood/branch/master/graph/badge.svg?token=3XRGLKO7T8)](https://codecov.io/gh/frank1010111/pywaterflood)
+-[![pre-commit](https://img.shields.io/badge/pre--commit-enabled-brightgreen?logo=pre-commit&logoColor=white)](https://github.com/pre-commit/pre-commit)
++## Method
+ 
+-`pywaterflood` provides tools for capacitance resistance modeling, a
+-physics-inspired model for estimating well connectivity between injectors and
+-producers or producers and other producers. It is useful for analyzing and
+-optimizing waterfloods, CO<sub>2</sub> floods, and geothermal projects.
++A capacitance resistance model treats the reservoir between an injector and a producer as a tank that delays and damps the injected water. The rate $q_k$ of producer $k$ at time $t_n$ is
+ 
+-## Overview
++$$q_k(t_n) = \lambda_{p,k}\, q_k(t_0)\, e^{-t_n/\tau_{p,k}} + \sum_i \lambda_{ik} \sum_{m \le n} \left(1 - e^{-\Delta t_m/\tau_{ik}}\right) w_i(t_m)\, e^{-(t_n - t_m)/\tau_{ik}}$$
+ 
+-A literature review has been written by Holanda, Gildin, Jensen, Lake and Kabir,
+-entitled "A State-of-the-Art Literature Review on Capacitance Resistance Models
+-for Reservoir Characterization and Performance Forecasting."
+-[They](https://doi.org/10.3390/en11123368) describe CRM as the following:
++where:
+ 
+-> The Capacitance Resistance Model (CRM) is a fast way for modeling and
+-> simulating gas and waterflooding recovery processes, making it a useful tool
+-> for improving flood management in real-time. CRM is an input-output and
+-> material balance-based model, and requires only injection and production
+-> history, which are the most readily available data gathered throughout the
+-> production life of a reservoir.
++- $w_i(t_m)$ is the injection rate of injector $i$ in time step $m$
++- $\lambda_{ik}$ is the gain, the share of the water of injector $i$ that supports producer $k$
++- $\tau_{ik}$ is the time constant, the delay of that support
++- $\lambda_{p,k}$ and $\tau_{p,k}$ describe the primary production that declines without injection
++- $\Delta t_m$ is the length of time step $m$
+ 
+-There are several CRM versions (see Holanda et al., 2018). Through passing
+-different parameters when creating the CRM instance, you can choose between
+-CRMIP, where a unique time constant is used for each injector-producer pair, and
+-CRMP, where a unique time constant is used for each producer. CRMIP is more
+-reliable given sufficient data. With CRMP, you can reduce the number of
+-unknowns, which is useful if available production data is limited.
++The time constants are either one for each producer (CRM-P, the default) or one for each injector and producer pair (CRM-IP). The gains are fitted by least squares for each producer, within bounds set by the chosen constraint. Large gains point to the injectors that act as levers on a producer.
+ 
+-## Getting started
++## Operations
+ 
+-You can install this package from PyPI with the line
++| Operation | Purpose | Answers |
++| --- | --- | --- |
++| `fit` | Fits the model on the early time steps, forecasts the later steps from the injection alone and scores the forecast against benchmarks | A stream of producer fits, gains, scores, total rates by step and the fitted model as JSON text |
++| `respond` | Forecasts the change of cumulative production after the injection of one injector is scaled from a chosen step on | One row for each producer and one for the field |
++| `example` | Returns one table of the bundled synthetic waterflood | CSV text |
+ 
+-```
+-pip install pywaterflood
+-```
++The page runs `fit` and `respond`, charts the total rate of the field and lists the gains, the scores and the forecast changes.
+ 
+-Or from conda/mamba with
++## Input data
+ 
+-```
+-conda install -c conda-forge pywaterflood
+-```
++The workflow opens with the synthetic waterflood of the pywaterflood tests, with 5 injectors, 4 producers and 298 time steps of about 30 days. Other floods need three CSV files with the same number of rows, one row per time step.
+ 
+-Then, [read the docs](https://pywaterflood.readthedocs.io/) to learn more. If you
+-want to try it out online before installing it on your computer, you can run
+-[this google colab notebook](https://colab.research.google.com/github/frank1010111/pywaterflood/blob/master/docs/user-guide/7-minutes-to-pywaterflood.ipynb).
++| File | Content |
++| --- | --- |
++| Production | One column of rates for each producer, with an optional header row of names |
++| Injection | One column of rates for each injector, in the same volume unit, with an optional header row |
++| Time | One column of increasing times, for example in days |
+ 
+-### A simple example
++The tables need between 17 and 2,000 rows and at most 60 wells each. Rates must be zero or more, without empty cells.
+ 
+-    import numpy as np
+-    import pandas as pd
+-    from pywaterflood import CRM
++## Accuracy on the bundled example
+ 
+-    gh_url = "https://raw.githubusercontent.com/frank1010111/pywaterflood/master/testing/data/"
+-    prod = pd.read_csv(gh_url + 'production.csv', header=None).values
+-    inj = pd.read_csv(gh_url + "injection.csv", header=None).values
+-    time = pd.read_csv(gh_url + "time.csv", header=None).values[:,0]
++**Reproduction.** Fitted on the whole history as in pywaterflood, with per-producer time constants, the up-to-one constraint and a primary term, the gains differ from the gains stored in the pywaterflood tests by at most 0.0001, and the time constants by at most 0.2 %. The stored parameters reproduce the stored forecast exactly. The primary gains are weakly determined by the data and differ from the stored ones by up to 0.11.
+ 
+-    crm = CRM(tau_selection='per-pair', constraints='up-to one')
+-    crm.fit(prod, inj, time)
+-    q_hat = crm.predict()
+-    residuals = crm.residual()
++**Held-out steps.** pywaterflood fits the whole history and scores only the fit. This workflow fits the first 70 % of the steps (209 steps) by default and scores the forecast of the remaining 89 steps from the injection alone. The rates are in the units of the example tables. Ranges cover the default start and three random starts (seeds 0, 1 and 2).
+ 
+-    print("MAE by well:", np.round(np.abs(residuals).mean(axis=0), 2), "barrels")
+-    print("MAPE by well:", np.round(np.mean(np.abs(residuals) / prod * 100, axis=0), 2), "percent")
+-    print("RMSE by well:", np.round(np.sqrt(np.sum(residuals**2, axis=0)), 2))
++| Forecast of the 89 held-out steps | RMSE | MAE | R² |
++| --- | --- | --- | --- |
++| CRM-P with primary term (default) | 3.96 to 3.97 | 2.49 to 2.50 | 0.998 |
++| CRM-P without primary term | 3.94 | 2.53 | 0.998 |
++| CRM-IP with primary term | 4.58 to 5.53 | 2.97 to 3.50 | 0.997 to 0.998 |
++| Linear model on injection (benchmark) | 8.10 | 5.89 | 0.993 |
++| Last value of the fit period (benchmark) | 112.07 | 85.98 | -0.34 |
++| Mean of the fit period (benchmark) | 135.03 | 110.37 | -0.95 |
+ 
+-## Contributing
++The default model halves the error of the linear benchmark, a least squares fit of each producer rate on the injection rates of the same step. The per-pair model has more parameters, depends more on its start and forecasts slightly worse on this example. The gains fitted on 70 % of the history stay within 0.004 of the stored gains for CRM-P.
+ 
+-Contributions are extremely welcome! Have [an issue to report](https://github.com/frank1010111/bluebonnet/issues/new)?
+-Want to offer new features or documentation? Check out the [contribution guide](https://github.com/frank1010111/pywaterflood/blob/master/CONTRIBUTING.md)
+-to help you set up. Discussions could start anytime at
+-[the discussions section](https://github.com/frank1010111/pywaterflood/discussions).
++These figures come from synthetic data, which follow the assumptions of the model closely. Field data with changing well controls, shut-ins and measurement noise give larger errors.
+ 
+-`pywaterflood` uses Rust for computation and python as the high level interface.
+-Luckily, [maturin](https://www.maturin.rs/) is a very convenient tool for working
+-with mixed Python-Rust projects.
++## Limits
+ 
+-Running tests, building the package, linting to conform to code standards, and building the documentation are all handled by [nox](https://nox.thea.codes).
++- The gains are fitted associations between injection and production histories. They are useful hints of connectivity, but they are not a proof of cause and effect, and the `respond` forecast holds only as far as the model holds.
++- The base model assumes constant bottomhole pressures at the producers. The pressure-compensated model of pywaterflood is not offered in this version.
++- A fit with per-pair time constants takes about ten times longer than one with per-producer time constants.
+ 
+-### Running tests
++## Data terms
+ 
+-The [guide for getting started](https://github.com/frank1010111/pywaterflood/blob/master/CONTRIBUTING.md#get-started), has instructions for installing rust, python, and nox. At that point, both the lint and unit test sessions are run with the command
++The bundled tables are the test data of the pywaterflood repository, described there as a synthetic waterflood. No separate terms are stated for them, so they are distributed under the BSD 2-Clause License of the repository. Uploaded data stay with the user.
+ 
+-```
+-nox
+-```
++## Licence
+ 
+-## License
+-
+-This software library is released under a BSD 2-Clause License.
+-
+-## Acknowledgments
+-
+-Capacitance resistance modeling would not have caught on without the persistence
+-of two professors: Larry Lake and Jerry Jensen. Both of these gentlemen generously
+-helped answer questions in the development of this library. Research funding for
+-this project came from the Department of Energy grant "Optimizing Sweep based on
+-Geochemical and Reservoir Characterization of the Residual Oil Zone of Hess Seminole
+-Unit" (PI: Ian Duncan) and the State of Texas Advanced Resource Recovery program
+-(PI: William Ambrose). Further development is supported by Penn State faculty
+-promotion funds and volunteer time.
++The original code is Copyright (c) 2020-2023 Frank Male, under the BSD 2-Clause License in [LICENSE](LICENSE). The workflow files follow the same licence.
+diff --git a/docs/UPSTREAM_CHANGELOG.md b/docs/UPSTREAM_CHANGELOG.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..0e2cb5735410821d0bc14d11d23d8fe021e41f0d
+--- /dev/null
++++ b/docs/UPSTREAM_CHANGELOG.md
+@@ -0,0 +1,82 @@
++# Changelog
++
++<!--next-version-placeholder-->
++
++## v0.3.2 (11/10/2023)
++
++**Critical fix:**
++
++- :bug: fix import error pitfall for maturin by @frank1010111 in https://github.com/frank1010111/pywaterflood/pull/62
++
++**Python version update:**
++
++- :test_tube: bump latest tested python to 3.12 by @frank1010111 in https://github.com/frank1010111/pywaterflood/pull/60
++
++**Added tests:**
++
++- Add tests by @frank1010111 in https://github.com/frank1010111/pywaterflood/pull/56
++- Add tests by @frank1010111 in https://github.com/frank1010111/pywaterflood/pull/57
++
++**Dependency updates:**
++
++- build(deps): bump pypa/cibuildwheel from 2.15.0 to 2.16.0 by @dependabot in https://github.com/frank1010111/pywaterflood/pull/55
++- build(deps): bump pypa/cibuildwheel from 2.16.0 to 2.16.1 by @dependabot in https://github.com/frank1010111/pywaterflood/pull/59
++- :memo: :bug: :hammer: change from myst_nb to myst_parser for docs to … by @frank1010111 in https://github.com/frank1010111/pywaterflood/pull/63
++
++**Full Changelog**: https://github.com/frank1010111/pywaterflood/compare/v0.3.1...v0.3.2
++
++## v0.3.1 (16/09/2023)
++
++**Code improvements**:
++
++- Fix MPI to be symmetric (https://github.com/frank1010111/pywaterflood/pull/47)
++- Cleaner rust import (https://github.com/frank1010111/pywaterflood/pull/54)
++
++**Documentation**:
++
++- 35 update docs by @frank1010111 in https://github.com/frank1010111/pywaterflood/pull/36
++- :memo: add MPI example by @frank1010111 in https://github.com/frank1010111/pywaterflood/pull/47
++- Submit to joss by @frank1010111 in https://github.com/frank1010111/pywaterflood/pull/50
++
++## v0.3.0 (03/05/2023)
++
++Code improvements:
++
++- New Rust computational backend in https://github.com/frank1010111/pywaterflood/pull/25
++
++Non-code improvements:
++
++- Pre commit changes by @frank1010111 in https://github.com/frank1010111/pywaterflood/pull/27
++- update pandas version to fix numpy incompatiblility
++
++## v0.2.0 (21/05/2022)
++
++### Features
++
++- Added `q_BHP` and `CRMCompensated` to perform copensated CRM where bottom hole
++  pressure variations are taken into account.
++- Updated and simplified dockerfile
++
++### Bugfixes
++
++- Fixed testing bugs
++
++### Deprecated
++
++- support for python 3.6
++
++## v0.1.1 (3/11/2021)
++
++- The great renaming to `pywaterflood`
++
++### Features
++
++- multiwell productivity index added
++
++## v0.1.0 (23/08/2021)
++
++- First pip build of `pyCRM`!
++
++## v0.0.1 (15/01/2020)
++
++- First release of `pyCRM`!
+diff --git a/docs/UPSTREAM_README.md b/docs/UPSTREAM_README.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..9ad3cbc9c9cbd55bb1a730dd34977c502e8d272f
+--- /dev/null
++++ b/docs/UPSTREAM_README.md
+@@ -0,0 +1,113 @@
++# `pywaterflood`: Waterflood Connectivity Analysis
++
++[![PyPI version](https://badge.fury.io/py/pywaterflood.svg)](https://badge.fury.io/py/pywaterflood)
++[![Conda](https://img.shields.io/conda/v/conda-forge/pywaterflood)](https://anaconda.org/conda-forge/pywaterflood)
++[![PyPI - Downloads](https://img.shields.io/pypi/dm/pywaterflood)](https://pypi.org/project/pywaterflood/)
++
++[![Documentation Status](https://readthedocs.org/projects/pywaterflood/badge/?version=latest)](https://pywaterflood.readthedocs.io/en/latest/?badge=latest)
++[![DOI](https://zenodo.org/badge/234408267.svg)](https://zenodo.org/badge/latestdoi/234408267)
++[![status](https://joss.theoj.org/papers/2fdffa96e936553d289e622e5e12388c/status.svg)](https://joss.theoj.org/papers/2fdffa96e936553d289e622e5e12388c)
++
++[![License](https://img.shields.io/badge/License-BSD_2--Clause-orange.svg)](https://opensource.org/licenses/BSD-2-Clause)
++[![codecov](https://codecov.io/gh/frank1010111/pywaterflood/branch/master/graph/badge.svg?token=3XRGLKO7T8)](https://codecov.io/gh/frank1010111/pywaterflood)
++[![pre-commit](https://img.shields.io/badge/pre--commit-enabled-brightgreen?logo=pre-commit&logoColor=white)](https://github.com/pre-commit/pre-commit)
++
++`pywaterflood` provides tools for capacitance resistance modeling, a
++physics-inspired model for estimating well connectivity between injectors and
++producers or producers and other producers. It is useful for analyzing and
++optimizing waterfloods, CO<sub>2</sub> floods, and geothermal projects.
++
++## Overview
++
++A literature review has been written by Holanda, Gildin, Jensen, Lake and Kabir,
++entitled "A State-of-the-Art Literature Review on Capacitance Resistance Models
++for Reservoir Characterization and Performance Forecasting."
++[They](https://doi.org/10.3390/en11123368) describe CRM as the following:
++
++> The Capacitance Resistance Model (CRM) is a fast way for modeling and
++> simulating gas and waterflooding recovery processes, making it a useful tool
++> for improving flood management in real-time. CRM is an input-output and
++> material balance-based model, and requires only injection and production
++> history, which are the most readily available data gathered throughout the
++> production life of a reservoir.
++
++There are several CRM versions (see Holanda et al., 2018). Through passing
++different parameters when creating the CRM instance, you can choose between
++CRMIP, where a unique time constant is used for each injector-producer pair, and
++CRMP, where a unique time constant is used for each producer. CRMIP is more
++reliable given sufficient data. With CRMP, you can reduce the number of
++unknowns, which is useful if available production data is limited.
++
++## Getting started
++
++You can install this package from PyPI with the line
++
++```
++pip install pywaterflood
++```
++
++Or from conda/mamba with
++
++```
++conda install -c conda-forge pywaterflood
++```
++
++Then, [read the docs](https://pywaterflood.readthedocs.io/) to learn more. If you
++want to try it out online before installing it on your computer, you can run
++[this google colab notebook](https://colab.research.google.com/github/frank1010111/pywaterflood/blob/master/docs/user-guide/7-minutes-to-pywaterflood.ipynb).
++
++### A simple example
++
++    import numpy as np
++    import pandas as pd
++    from pywaterflood import CRM
++
++    gh_url = "https://raw.githubusercontent.com/frank1010111/pywaterflood/master/testing/data/"
++    prod = pd.read_csv(gh_url + 'production.csv', header=None).values
++    inj = pd.read_csv(gh_url + "injection.csv", header=None).values
++    time = pd.read_csv(gh_url + "time.csv", header=None).values[:,0]
++
++    crm = CRM(tau_selection='per-pair', constraints='up-to one')
++    crm.fit(prod, inj, time)
++    q_hat = crm.predict()
++    residuals = crm.residual()
++
++    print("MAE by well:", np.round(np.abs(residuals).mean(axis=0), 2), "barrels")
++    print("MAPE by well:", np.round(np.mean(np.abs(residuals) / prod * 100, axis=0), 2), "percent")
++    print("RMSE by well:", np.round(np.sqrt(np.sum(residuals**2, axis=0)), 2))
++
++## Contributing
++
++Contributions are extremely welcome! Have [an issue to report](https://github.com/frank1010111/bluebonnet/issues/new)?
++Want to offer new features or documentation? Check out the [contribution guide](https://github.com/frank1010111/pywaterflood/blob/master/CONTRIBUTING.md)
++to help you set up. Discussions could start anytime at
++[the discussions section](https://github.com/frank1010111/pywaterflood/discussions).
++
++`pywaterflood` uses Rust for computation and python as the high level interface.
++Luckily, [maturin](https://www.maturin.rs/) is a very convenient tool for working
++with mixed Python-Rust projects.
++
++Running tests, building the package, linting to conform to code standards, and building the documentation are all handled by [nox](https://nox.thea.codes).
++
++### Running tests
++
++The [guide for getting started](https://github.com/frank1010111/pywaterflood/blob/master/CONTRIBUTING.md#get-started), has instructions for installing rust, python, and nox. At that point, both the lint and unit test sessions are run with the command
++
++```
++nox
++```
++
++## License
++
++This software library is released under a BSD 2-Clause License.
++
++## Acknowledgments
++
++Capacitance resistance modeling would not have caught on without the persistence
++of two professors: Larry Lake and Jerry Jensen. Both of these gentlemen generously
++helped answer questions in the development of this library. Research funding for
++this project came from the Department of Energy grant "Optimizing Sweep based on
++Geochemical and Reservoir Characterization of the Residual Oil Zone of Hess Seminole
++Unit" (PI: Ian Duncan) and the State of Texas Advanced Resource Recovery program
++(PI: William Ambrose). Further development is supported by Penn State faculty
++promotion funds and volunteer time.
+diff --git a/docs/changelog.md b/docs/changelog.md
+index d9e79ba64848091a9bccd21dc241c61c669dad7f..3d9944228790782465e93a67127180a9fc3f886b 100644
+--- a/docs/changelog.md
++++ b/docs/changelog.md
+@@ -1,3 +1,3 @@
+-```{include} ../CHANGELOG.md
++```{include} UPSTREAM_CHANGELOG.md
+ 
+ ```
+diff --git a/page.py b/page.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..8fa663523be0b4685675c57f1aeba11c4b5b8fad
+--- /dev/null
++++ b/page.py
+@@ -0,0 +1,109 @@
++"""The page of the waterflood connectivity workflow, with the data and settings on the left.
++
++The Connectivity tab runs ``fit``, shows the gains between wells and compares the forecast of held-out steps with simple benchmarks. The Injection change tab runs ``respond`` with the fitted model.
++"""
++
++import json
++
++import perdlit as pl
++
++from workflow import fit, respond
++
++UPLOADS = [("production", "Production rates", "One column per producer, one row per time step."), ("injection", "Injection rates", "One column per injector, one row per time step."), ("time", "Time", "One column of times, for example in days.")]
++
++
++def run_line(run: pl.Run, idle: str) -> None:
++    """The state of a run in words."""
++    if run.state == "running":
++        pl.caption("Running. The results fill in as the producers are fitted.")
++    elif run.state == "error":
++        pl.markdown(f"**The run failed.** `{run.error}`")
++    elif run.state == "done" and run.started_at and run.finished_at:
++        pl.caption(f"Finished in {run.finished_at - run.started_at:.0f} s.")
++    elif run.state == "detached":
++        pl.caption("The page restarted during this run. Run it again for its results.")
++    else:
++        pl.caption(idle)
++
++
++def rows_of(run: pl.Run, kind: str) -> list:
++    return [row for row in run.outputs if isinstance(row, (list, tuple)) and row[0] == kind]
++
++
++# --------------------------------------------------------------------- sidebar
++tables = {"production": "", "injection": "", "time": ""}
++ready = True
++with pl.sidebar:
++    pl.header("Waterflood history")
++    source = pl.radio("Source", ["Synthetic example", "Upload CSV files"], key="source")
++    if source == "Upload CSV files":
++        for name, label, hint in UPLOADS:
++            uploaded = pl.file_uploader(label, type=["csv"], key=f"upload_{name}", help=hint + " A header row with names is optional.")
++            if uploaded is not None:
++                tables[name] = uploaded.read().decode("utf-8", errors="replace")
++        ready = all(tables.values())
++
++    pl.header("Model")
++    tau_selection = pl.selectbox("Time constants", ["per-producer", "per-pair"], key="tau_selection", help="per-producer (CRM-P) fits one time constant for each producer. per-pair (CRM-IP) fits one for each injector and producer pair and runs about ten times longer.")
++    constraints = pl.selectbox("Gain constraint", ["up-to one", "positive", "sum-to-one"], key="constraints", help="up-to one keeps each gain between 0 and 1. sum-to-one makes the gains of each producer add up to one.")
++    primary = pl.checkbox("Primary production term", True, key="primary", help="Adds a decline of the initial production that does not depend on injection.")
++
++    pl.header("Scoring")
++    fit_fraction = pl.slider("Share of steps that fit the model", 0.3, 1.0, 0.7, 0.05, key="fit_fraction", help="The remaining steps test the forecast. 1.0 fits the whole history, as pywaterflood does, and then scores only the fit.")
++    seed = pl.number_input("Seed of the starting gains", -1, 2**31 - 1, -1, 1, key="seed", help="-1 starts from the equal gains of pywaterflood. Other numbers draw random starting gains.")
++
++# ------------------------------------------------------------------------ page
++pl.title("Waterflood connectivity")
++pl.markdown("A **capacitance resistance model** estimates the share of the water from each injector that supports each producer, called the gain, and the delay of that support, called the time constant. The model uses only injection and production rates. The gains show the injectors that act as levers on each producer.")
++if not ready:
++    pl.caption("Upload the three CSV files in the sidebar to begin.")
++
++connectivity_tab, response_tab = pl.tabs(["Connectivity", "Injection change"], key="tabs")
++
++with connectivity_tab:
++    run = pl.button("Fit the model", callable=fit, kwargs={**tables, "primary": primary, "tau_selection": tau_selection, "constraints": constraints, "fit_fraction": fit_fraction, "seed": seed}, key="fit", disabled=not ready)
++    run_line(run, "The example takes about 5 s with per-producer time constants and about 40 to 70 s with per-pair time constants.")
++    producers = rows_of(run, "producer")
++    pl.progress(run, total=producers[0][2] if producers else None, field=1, where=(0, "producer"), label="Producers fitted", key="fit_progress")
++
++    held_out = fit_fraction < 1.0
++    columns = pl.columns(4)
++    columns[0].metric("CRM RMSE", run, field=3, fmt=".2f", where=[(0, "score"), (7, "CRM")])
++    columns[1].metric("Linear model RMSE", run, field=3, fmt=".2f", where=[(0, "score"), (7, "Linear model on injection")])
++    columns[2].metric("Last value RMSE", run, field=3, fmt=".2f", where=[(0, "score"), (7, "Last value")])
++    columns[3].metric("CRM R²", run, field=5, fmt=".3f", where=[(0, "score"), (7, "CRM")])
++    if held_out:
++        pl.caption("Errors of the rate forecasts over the held-out steps, in the rate units of the tables. The benchmarks are a least squares fit of each producer rate on the injection rates of the same step, the last rate of the fit period and the mean rate of the fit period. A useful model has to beat them.")
++    else:
++        pl.caption("With all steps in the fit, the errors measure the match to history and not a forecast. The last value and mean benchmarks need held-out steps and are left out.")
++
++    pl.subheader("Total production of all producers")
++    steps = rows_of(run, "step") if run.state == "done" else []
++    first_test = next((row[3] for row in steps if row[7] == "test"), None)
++    pl.line_chart(run, x=3, y=[4, 5, 6], where=(0, "step"), labels=["Time", "Rate"], legend=["Actual", "CRM", "Linear model"], x_marks=[(first_test, "test")] if first_test is not None else None, key="totals")
++
++    pl.subheader("Gains between injectors and producers")
++    pl.feed(run, fields=[7, 3, 4, 5], labels=["Pair", "Gain", "Time constant", "Stored gain (example)"], where=(0, "gain"), height=300, key="gains", empty="The gains appear as the producers are fitted.")
++    reference = rows_of(run, "reference")
++    if reference:
++        pl.caption(f"On the example, the largest difference between these gains and the gains stored in the tests of pywaterflood is {reference[-1][3]:.4f}. A stored gain of -1 marks uploaded data.")
++
++    pl.subheader("Scores")
++    pl.feed(run, fields=[7, 2, 3, 4, 5], labels=["Model", "Scored steps", "RMSE", "MAE", "R²"], where=(0, "score"), height=200, key="scores", empty="The scores appear after the fit.")
++    pl.feed(run, fields=[7, 3, 4, 5, 6], labels=["Producer", "Fit RMSE", "Mean time constant", "Primary gain", "Primary time constant"], where=(0, "producer"), height=200, key="producers", empty="The producers appear as they are fitted.")
++
++models = rows_of(run, "model") if run.state == "done" else []
++model_text = models[-1][7] if models else ""
++injector_count = len(json.loads(model_text)["gains"][0]) if model_text else 1
++
++with response_tab:
++    pl.markdown("The fitted model forecasts the production after the injection of one injector is scaled from a chosen step on. The gains are fitted correlations, so the result is an estimate under the assumptions of the model and not a proven cause and effect.")
++    a, b, c = pl.columns(3)
++    injector = a.number_input("Injector number", 1, max(injector_count, 1), 1, 1, key="injector")
++    factor = b.number_input("Injection factor", 0.0, 10.0, 1.2, 0.1, key="factor", help="1.2 raises the injection by 20 %. 0 shuts the injector in.")
++    start_fraction = c.slider("Change starts at this share of the history", 0.0, 0.95, 0.7, 0.05, key="start_fraction")
++    change = pl.button("Forecast the change", callable=respond, kwargs={"model": model_text, **tables, "injector": injector, "factor": factor, "start_fraction": start_fraction}, key="respond", disabled=not model_text)
++    run_line(change, "Fit the model first. The forecast takes about one second.")
++    pl.metric("Change of field production (%)", change, field=4, fmt=".2f", where=(0, "field"))
++    pl.feed(change, fields=[5, 2, 3, 4], labels=["Producer", "Base volume", "Changed volume", "Change (%)"], key="responses", empty="The changes appear after the forecast.")
++    pl.caption("Volumes are rates times step lengths over the changed period, in the units of the tables.")
+diff --git a/perd.toml b/perd.toml
+new file mode 100644
+index 0000000000000000000000000000000000000000..e0e10b54b4e79334f0b94e54aa86fab519fa8ac9
+--- /dev/null
++++ b/perd.toml
+@@ -0,0 +1,16 @@
++# PERD's build and Store settings for this workflow.
++# Guide: https://perd.app/docs/workflows/publishing/#compute-class-perdtoml
++
++[compute]
++# small is 2 vCPU and 8 GiB. The main operation, fit, runs on one core.
++# Measured on the bundled example (298 steps, 4 producers, 5 injectors), a fit
++# with per-producer time constants takes about 3 s and one with per-pair time
++# constants about 33 s, and the worker peaks at about 115 MB.
++class = "small"
++
++[workflow]
++summary = "Injector to producer connectivity of a waterflood with capacitance resistance models (pywaterflood), scored on held-out time steps against linear, last value and mean benchmarks, with a forecast of injection changes."
++tags = ["waterflood", "connectivity", "capacitance-resistance-model", "crm", "injection", "production", "reservoir-management"]
++category = "Reservoir"
++license = "BSD-2-Clause"
++homepage = "https://github.com/Mechtanium/perd-waterflood-crm"
+diff --git a/requirements.txt b/requirements.txt
+new file mode 100644
+index 0000000000000000000000000000000000000000..1d2e9616cdc9f4712d7d739808f26aa219ebb835
+--- /dev/null
++++ b/requirements.txt
+@@ -0,0 +1,8 @@
++# The workflow's own Python dependencies. The build installs perd-worker itself.
++# pywaterflood comes as a wheel from PyPI, because the repository needs a Rust compiler to build.
++pywaterflood==0.4.0
++numpy==2.4.1
++scipy==1.18.1
++pandas==3.1.2
++joblib==1.6.0
++openpyxl==3.1.5
+diff --git a/tests/conftest.py b/tests/conftest.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..8982b6e723c8f9c8eb6cfa4a95bdec6838e8abcf
+--- /dev/null
++++ b/tests/conftest.py
+@@ -0,0 +1,5 @@
++import sys
++from pathlib import Path
++
++# The workflow and the page import as top-level modules, as on PERD.
++sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+diff --git a/tests/test_perd_checks.py b/tests/test_perd_checks.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..7d76b5e4b00b1a2a0d9e74994c8056f10ee14892
+--- /dev/null
++++ b/tests/test_perd_checks.py
+@@ -0,0 +1,44 @@
++"""PERD's pre-publish checks, run locally. Copy this file unchanged."""
++
++import tomllib
++from pathlib import Path
++
++from perd_worker.compiler import compile_contract
++
++import workflow
++
++ROOT = Path(__file__).resolve().parents[1]
++
++
++def test_the_operations_compile_as_on_perd():
++    assert workflow.workflow.ops
++    assert compile_contract("rework", workflow.workflow) is not None
++
++
++def test_perd_toml_passes_the_build_schema():
++    data = tomllib.loads((ROOT / "perd.toml").read_text())
++    assert set(data) <= {"compute", "workflow"}
++    assert set(data["compute"]) <= {"class", "disk"}
++    assert data["compute"]["class"] in {"small", "medium", "large", "gpu_t4"}
++    meta = data["workflow"]
++    assert set(meta) <= {"summary", "tags", "category", "license", "homepage"}
++    assert 0 < len(meta["summary"]) <= 500
++    assert len(meta["tags"]) <= 12 and all(len(tag) <= 32 for tag in meta["tags"])
++    assert all(len(meta.get(key, "")) <= 200 for key in ("category", "license", "homepage"))
++
++
++def test_the_requirements_leave_perd_worker_to_the_build():
++    lines = (ROOT / "requirements.txt").read_text().splitlines()
++    assert not any(line.strip().lower().startswith(("perd-worker", "perd_worker")) for line in lines)
++
++
++def test_the_icon_is_within_the_limit():
++    icon = ROOT / "favicon.ico"
++    assert not icon.exists() or icon.stat().st_size <= 256 * 1024
++
++
++def test_the_page_renders_and_runs_an_operation():
++    from perdlit._script import check_page
++
++    summary = check_page("page", "workflow")
++    assert summary["buttons"]
+diff --git a/tests/test_waterflood_crm.py b/tests/test_waterflood_crm.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..f76717aa91757e8c042e579b0c5c29bec97a5c7e
+--- /dev/null
++++ b/tests/test_waterflood_crm.py
+@@ -0,0 +1,95 @@
++"""Tests of the method, including the reproduction of the stored pywaterflood results."""
++
++import numpy as np
++import pytest
++
++import waterflood_crm as w
++
++DATA = w.EXAMPLE_DIR
++
++
++def stored(name):
++    return np.genfromtxt(DATA / f"{name}.csv", delimiter=",")
++
++
++@pytest.fixture(scope="module")
++def flood():
++    return w.flood_from_tables()
++
++
++@pytest.fixture(scope="module")
++def full_fit(flood):
++    settings = w.Settings(fit_fraction=1.0)
++    return w.Model.from_fits(list(w.fit_producers(flood, settings)), settings)
++
++
++def test_the_example_has_four_producers_five_injectors_and_298_steps(flood):
++    assert flood.production.shape == (298, 4)
++    assert flood.injection.shape == (298, 5)
++    assert flood.producers == ["P1", "P2", "P3", "P4"]
++
++
++def test_a_fit_on_the_whole_history_reproduces_the_stored_parameters(full_fit):
++    np.testing.assert_allclose(full_fit.gains, stored("gains"), atol=1e-3)
++    np.testing.assert_allclose(full_fit.tau[:, 0], stored("taus"), rtol=1e-2)
++    # The primary gains are weakly determined by the data and differ by up to 0.11, so they are not compared.
++
++
++def test_the_stored_parameters_reproduce_the_stored_forecast(flood):
++    model = w.Model(True, "per-producer", stored("gains"), stored("taus")[:, None], stored("gain_producer"), stored("tau_producer"))
++    np.testing.assert_allclose(model.predict(flood), stored("prediction_primary_per-producer"), atol=1e-6)
++
++
++def test_the_held_out_forecast_beats_the_benchmarks(flood):
++    settings = w.Settings()
++    model = w.Model.from_fits(list(w.fit_producers(flood, settings)), settings)
++    end = w.fit_end(flood.steps, settings.fit_fraction)
++    assert end == 209
++    scores = {name: w.score(flood.production[end:], f[end:]).rmse for name, f in w.forecasts(flood, model, end).items()}
++    assert scores[w.CRM_NAME] < 5.0
++    assert scores[w.CRM_NAME] < scores[w.LINEAR_NAME] < scores[w.LAST_NAME]
++
++
++def test_the_model_survives_its_json_text(full_fit, flood):
++    again = w.Model.from_json(full_fit.to_json())
++    np.testing.assert_allclose(again.predict(flood), full_fit.predict(flood))
++
++
++def test_a_factor_of_one_changes_nothing_and_more_water_adds_oil(full_fit, flood):
++    same = w.injection_response(full_fit, flood, 2, 1.0, 200)
++    assert all(abs(r.change) < 1e-6 for r in same)
++    more = w.injection_response(full_fit, flood, 2, 1.5, 200)
++    assert all(r.change > 0 for r in more)
++
++
++def test_a_header_row_gives_the_names():
++    matrix, names = w.read_table("A,B\n1,2\n3,4\n", "production")
++    assert names == ["A", "B"] and matrix.tolist() == [[1, 2], [3, 4]]
++
++
++@pytest.mark.parametrize(
++    "tables, message",
++    [
++        (("1\n2", "", ""), "all three"),
++        (("a,b\n1", "1\n2", "1\n2"), "header"),
++        (("1,2\n3", "1\n2", "1\n2"), "different numbers"),
++        (("1\nx", "1\n2", "1\n2"), "not a number"),
++    ],
++)
++def test_bad_tables_are_refused(tables, message):
++    with pytest.raises(ValueError, match=message):
++        w.flood_from_tables(*tables)
++
++
++def test_short_or_unsorted_histories_are_refused():
++    rows = "\n".join(str(v) for v in range(20))
++    with pytest.raises(ValueError, match="increase"):
++        w.flood_from_tables(rows, rows, "\n".join(str(20 - v) for v in range(20)))
++    with pytest.raises(ValueError, match="at least"):
++        w.flood_from_tables("1\n2", "1\n2", "1\n2")
++
++
++@pytest.mark.parametrize("change, message", [({"tau_selection": "per-well"}, "tau_selection"), ({"constraints": "none"}, "constraints"), ({"fit_fraction": 0.1}, "fit_fraction"), ({"seed": -2}, "seed")])
++def test_bad_settings_are_refused(change, message):
++    with pytest.raises(ValueError, match=message):
++        w.Settings(**change).check()
+diff --git a/tests/test_workflow.py b/tests/test_workflow.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..352416703700bcc1c9f24342abab50935fe59aa6
+--- /dev/null
++++ b/tests/test_workflow.py
+@@ -0,0 +1,121 @@
++"""Tests of the operations and of the page with finished runs."""
++
++import asyncio
++
++import numpy as np
++import pytest
++
++import waterflood_crm as w
++import workflow
++
++
++def collect(stream):
++    async def run():
++        return [item async for item in stream]
++
++    return asyncio.run(run())
++
++
++def synthetic_tables(steps=60, seed=3):
++    """A small flood with two injectors, two producers and known gains."""
++    rng = np.random.default_rng(seed)
++    time = np.arange(1, steps + 1) * 30.0
++    injection = rng.uniform(500, 1500, (steps, 2))
++    gains = np.array([[0.7, 0.2], [0.3, 0.8]])
++    model = w.Model(False, "per-producer", gains, np.array([[20.0], [40.0]]), np.zeros(2), np.ones(2))
++    flood = w.Flood(np.ones((steps, 2)), injection, time)
++    production = model.predict(flood)
++
++    def text(m, header):
++        return ",".join(header) + "\n" + "\n".join(",".join(f"{v:.6f}" for v in row) for row in m)
++
++    return text(production, ["North", "South"]), text(injection, ["W1", "W2"]), "\n".join(f"{t}" for t in time), gains
++
++
++@pytest.fixture(scope="module")
++def example_rows():
++    return collect(workflow.fit())
++
++
++def test_fit_streams_typed_rows_for_the_example(example_rows):
++    types = workflow.workflow.ops["fit"].output_item_types
++    assert all(tuple(type(v) for v in row) == types for row in example_rows)
++    kinds = [row[0] for row in example_rows]
++    assert kinds.count("producer") == 4 and kinds.count("gain") == 20 and kinds.count("step") == 298
++    assert kinds[-1] == "model"
++    reference = next(row for row in example_rows if row[0] == "reference")
++    assert reference[3] < 0.01
++    scores = {row[7]: row[3] for row in example_rows if row[0] == "score"}
++    assert set(scores) == {w.CRM_NAME, w.LINEAR_NAME, w.LAST_NAME, w.MEAN_NAME}
++    assert scores[w.CRM_NAME] < scores[w.LINEAR_NAME]
++
++
++def test_fit_recovers_known_gains_from_uploaded_tables():
++    production, injection, time, gains = synthetic_tables()
++    rows = collect(workflow.fit(production, injection, time, primary=False))
++    found = np.zeros((2, 2))
++    for row in rows:
++        if row[0] == "gain":
++            found[row[1] - 1, row[2] - 1] = row[3]
++            assert row[5] == -1.0
++    np.testing.assert_allclose(found, gains, atol=0.02)
++    assert [row[7] for row in rows if row[0] == "producer"] == ["North", "South"]
++    assert not any(row[0] == "reference" for row in rows)
++
++
++def test_a_full_fit_scores_only_the_model_and_the_linear_benchmark():
++    production, injection, time, _ = synthetic_tables()
++    rows = collect(workflow.fit(production, injection, time, primary=False, fit_fraction=1.0))
++    assert [row[7] for row in rows if row[0] == "score"] == [w.CRM_NAME, w.LINEAR_NAME]
++    assert {row[7] for row in rows if row[0] == "step"} == {"fit"}
++
++
++def test_respond_reports_producers_and_the_field(example_rows):
++    model = example_rows[-1][7]
++    rows = collect(workflow.respond(model, injector=1, factor=0.0))
++    types = workflow.workflow.ops["respond"].output_item_types
++    assert all(tuple(type(v) for v in row) == types for row in rows)
++    assert [row[0] for row in rows] == ["producer"] * 4 + ["field"]
++    assert all(row[3] <= row[2] for row in rows)
++    assert rows[-1][2] == pytest.approx(sum(row[2] for row in rows[:-1]))
++
++
++def test_example_returns_the_bundled_tables():
++    assert asyncio.run(workflow.example("time")).startswith("3.098")
++    with pytest.raises(ValueError, match="table"):
++        asyncio.run(workflow.example("pressure"))
++
++
++@pytest.mark.parametrize(
++    "call, message",
++    [
++        (lambda: workflow.fit(tau_selection="per-well"), "tau_selection"),
++        (lambda: workflow.fit(fit_fraction=float("nan")), "fit_fraction"),
++        (lambda: workflow.fit(production="1\n2"), "all three"),
++        (lambda: workflow.respond("{}"), "model text"),
++        (lambda: workflow.respond('{"primary": false, "tau_selection": "per-producer", "gains": [[1]], "tau": [[1]], "gains_primary": [0], "tau_primary": [1]}'), "producers"),
++    ],
++)
++def test_bad_arguments_are_refused(call, message):
++    with pytest.raises(ValueError, match=message):
++        collect(call())
++
++
++def test_respond_refuses_a_missing_injector(example_rows):
++    with pytest.raises(ValueError, match="injector"):
++        collect(workflow.respond(example_rows[-1][7], injector=9))
++
++
++def test_the_page_renders_finished_runs(example_rows):
++    from perdlit._context import Session
++    from perdlit._runs import Run, RunTable
++    from perdlit._script import ScriptRunner, _walk
++
++    responses = collect(workflow.respond(example_rows[-1][7]))
++    table = RunTable()
++    table.add(Run("r1", "k_fit", "Fit the model", state="done", outputs=list(example_rows), started_at=1.0, finished_at=4.0))
++    table.add(Run("r2", "k_respond", "Forecast the change", state="done", outputs=responses, started_at=5.0, finished_at=6.0))
++    tree = ScriptRunner("page").run(Session(id="test"), table).tree()
++    elements = [e for region in ("main", "sidebar") for e in _walk(tree[region])]
++    assert not [e for e in elements if e["type"] == "error"]
++    assert any("stored in the tests of pywaterflood" in str(e) for e in elements)
+diff --git a/waterflood_crm.py b/waterflood_crm.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..512bf22fc7f344884f710c4c8ce380de632411d9
+--- /dev/null
++++ b/waterflood_crm.py
+@@ -0,0 +1,369 @@
++"""Waterflood connectivity with capacitance resistance models, usable without PERD.
++
++This module wraps the ``CRM`` class of `pywaterflood <https://github.com/frank1010111/pywaterflood>`_ by Frank Male. It reads injection and production tables, fits the model on the early part of the history, forecasts the later part from the injection alone, compares the forecast with two simple benchmarks and computes the effect of a change of injection on the producers.
++
++The model predicts the rate :math:`q_k` of producer :math:`k` from the injection rates :math:`w_i` of the injectors.
++
++.. math::
++
++    q_k(t_n) = \\lambda_{p,k}\\, q_k(t_0)\\, e^{-t_n/\\tau_{p,k}} + \\sum_i \\lambda_{ik} \\sum_{m \\le n} \\left(1 - e^{-\\Delta t_m/\\tau_{ik}}\\right) w_i(t_m)\\, e^{-(t_n - t_m)/\\tau_{ik}}
++
++where:
++
++- :math:`\\lambda_{ik}` is the gain, the share of the injection of injector :math:`i` that reaches producer :math:`k`
++- :math:`\\tau_{ik}` is the time constant of the response, in the unit of the time column
++- :math:`\\lambda_{p,k}` and :math:`\\tau_{p,k}` describe the primary production of producer :math:`k`
++- :math:`\\Delta t_m` is the length of time step :math:`m`
++"""
++
++from __future__ import annotations
++
++import csv
++import io
++import json
++import math
++from dataclasses import dataclass, field
++from pathlib import Path
++from typing import Iterator
++
++import numpy as np
++
++EXAMPLE_DIR = Path(__file__).resolve().parent / "testing" / "data"
++TAU_SELECTIONS = ("per-producer", "per-pair")
++CONSTRAINTS = ("up-to one", "positive", "sum-to-one")
++MIN_FIT_STEPS = 12
++MIN_TEST_STEPS = 5
++MAX_STEPS = 2000
++MAX_WELLS = 60
++
++CRM_NAME = "CRM"
++LINEAR_NAME = "Linear model on injection"
++LAST_NAME = "Last value"
++MEAN_NAME = "Mean of the fit period"
++
++
++@dataclass
++class Flood:
++    """The rates of a waterflood, with one row per time step."""
++
++    production: np.ndarray
++    injection: np.ndarray
++    time: np.ndarray
++    producers: list[str] = field(default_factory=list)
++    injectors: list[str] = field(default_factory=list)
++
++    def __post_init__(self) -> None:
++        if not self.producers:
++            self.producers = [f"P{k + 1}" for k in range(self.production.shape[1])]
++        if not self.injectors:
++            self.injectors = [f"I{i + 1}" for i in range(self.injection.shape[1])]
++        self.check()
++
++    @property
++    def steps(self) -> int:
++        return len(self.time)
++
++    def check(self) -> None:
++        """Raise ``ValueError`` if the tables do not fit together."""
++        n = self.time.shape[0]
++        if self.production.shape[0] != n or self.injection.shape[0] != n:
++            raise ValueError(
++                f"The tables need the same number of rows, but production has {self.production.shape[0]}, injection {self.injection.shape[0]} and time {n}. Give one row per time step in all three."
++            )
++        if n < MIN_FIT_STEPS + MIN_TEST_STEPS:
++            raise ValueError(f"The history has {n} time steps. Give at least {MIN_FIT_STEPS + MIN_TEST_STEPS}.")
++        if n > MAX_STEPS:
++            raise ValueError(f"The history has {n} time steps. Give at most {MAX_STEPS}, for example monthly rates.")
++        for name, table in (("production", self.production), ("injection", self.injection)):
++            if table.shape[1] > MAX_WELLS:
++                raise ValueError(f"The {name} table has {table.shape[1]} wells. Give at most {MAX_WELLS}.")
++        for name, table in (("production", self.production), ("injection", self.injection), ("time", self.time)):
++            if not np.all(np.isfinite(table)):
++                raise ValueError(f"The {name} table has empty or non-numeric cells. Fill them with numbers.")
++            if np.any(table < 0):
++                raise ValueError(f"The {name} table has negative values. Rates and times must be zero or more.")
++        if np.any(np.diff(self.time) <= 0):
++            raise ValueError("The time column must increase from row to row. Sort the rows by time.")
++
++
++def read_table(text: str, name: str) -> tuple[np.ndarray, list[str]]:
++    """Read a CSV text into a matrix of floats and its column names.
++
++    A first row with any non-numeric cell counts as a header. Without a header the columns get no names.
++    """
++    rows = [row for row in csv.reader(io.StringIO(text.strip())) if any(cell.strip() for cell in row)]
++    if not rows:
++        raise ValueError(f"The {name} table is empty. Give a CSV text with one row per time step.")
++    header: list[str] = []
++    try:
++        [float(cell) for cell in rows[0]]
++    except ValueError:
++        header = [cell.strip() for cell in rows[0]]
++        rows = rows[1:]
++    widths = {len(row) for row in rows}
++    if len(widths) != 1:
++        raise ValueError(f"The rows of the {name} table have different numbers of columns. Give the same columns in all rows.")
++    try:
++        matrix = np.array([[float(cell) for cell in row] for row in rows], dtype=float)
++    except ValueError as error:
++        raise ValueError(f"The {name} table has a cell that is not a number ({error}). Use plain numbers below the header.") from None
++    if header and len(header) != matrix.shape[1]:
++        raise ValueError(f"The header of the {name} table has {len(header)} names for {matrix.shape[1]} columns.")
++    return matrix, header
++
++
++def example_tables() -> tuple[str, str, str]:
++    """The CSV texts of the synthetic waterflood that comes with pywaterflood."""
++    return tuple((EXAMPLE_DIR / f"{name}.csv").read_text() for name in ("production", "injection", "time"))
++
++
++def flood_from_tables(production: str = "", injection: str = "", time: str = "") -> Flood:
++    """Build a flood from three CSV texts. Three empty texts give the bundled example."""
++    if not (production.strip() or injection.strip() or time.strip()):
++        production, injection, time = example_tables()
++    elif not (production.strip() and injection.strip() and time.strip()):
++        raise ValueError("Give all three tables (production, injection and time) or none of them for the bundled example.")
++    prod, producers = read_table(production, "production")
++    inj, injectors = read_table(injection, "injection")
++    t, _ = read_table(time, "time")
++    if t.shape[1] != 1:
++        raise ValueError(f"The time table has {t.shape[1]} columns. Give a single column of times.")
++    return Flood(prod, inj, t[:, 0], producers, injectors)
++
++
++def reference_gains() -> np.ndarray:
++    """The gains that pywaterflood stores for its test data, shape (producers, injectors)."""
++    return np.genfromtxt(EXAMPLE_DIR / "gains.csv", delimiter=",")
++
++
++@dataclass
++class Settings:
++    """The choices of the model and of the scoring."""
++
++    primary: bool = True
++    tau_selection: str = "per-producer"
++    constraints: str = "up-to one"
++    fit_fraction: float = 0.7
++    seed: int = -1
++    max_iterations: int = 0
++
++    def check(self) -> None:
++        if self.tau_selection not in TAU_SELECTIONS:
++            raise ValueError(f"tau_selection must be one of {TAU_SELECTIONS}, not {self.tau_selection!r}.")
++        if self.constraints not in CONSTRAINTS:
++            raise ValueError(f"constraints must be one of {CONSTRAINTS}, not {self.constraints!r}.")
++        if not (math.isfinite(self.fit_fraction) and 0.3 <= self.fit_fraction <= 1.0):
++            raise ValueError(f"fit_fraction must lie between 0.3 and 1.0, not {self.fit_fraction}. Use 1.0 to fit the whole history as in pywaterflood.")
++        if not -1 <= self.seed <= 2**31 - 1:
++            raise ValueError(f"seed must be -1 (the default start) or a number from 0 to 2147483647, not {self.seed}.")
++        if not 0 <= self.max_iterations <= 5000:
++            raise ValueError(f"max_iterations must lie between 0 (the default of the solver) and 5000, not {self.max_iterations}.")
++
++
++def fit_end(steps: int, fit_fraction: float) -> int:
++    """The number of time steps that fit the model. The rest test the forecast."""
++    if fit_fraction >= 1.0:
++        return steps
++    end = int(round(steps * fit_fraction))
++    return max(MIN_FIT_STEPS, min(end, steps - MIN_TEST_STEPS))
++
++
++@dataclass
++class ProducerFit:
++    """The fitted parameters of one producer."""
++
++    producer: int
++    gains: np.ndarray
++    tau: np.ndarray
++    gain_primary: float
++    tau_primary: float
++    loss: float
++
++
++def _initial_guess(model, primary: bool, seed: int, producer: int, producers: int) -> list[np.ndarray]:
++    """The starting point of the optimizer for one producer.
++
++    Without a seed it equals the start of ``CRM.fit`` on all producers together, with gains of one over the number of producers. A seed draws the gains of the producer at random, with a sum of one.
++    """
++    x0 = model._get_initial_guess()
++    n_inj = model.injection.shape[1]
++    x0[0][:n_inj] = 1.0 / producers
++    if seed >= 0:
++        rng = np.random.default_rng([seed, producer])
++        x0[0][:n_inj] = rng.dirichlet(np.ones(n_inj))
++        if primary:
++            x0[0][-2] = rng.random()
++    return x0
++
++
++def fit_producers(flood: Flood, settings: Settings) -> Iterator[ProducerFit]:
++    """Fit the model producer by producer on the fit period, as pywaterflood does in ``CRM.fit``."""
++    from pywaterflood import CRM
++
++    settings.check()
++    end = fit_end(flood.steps, settings.fit_fraction)
++    injection, time = flood.injection[:end], flood.time[:end]
++    for k in range(flood.production.shape[1]):
++        model = CRM(settings.primary, settings.tau_selection, settings.constraints)
++        production = flood.production[:end, [k]]
++        model.set_rates(production, injection, time)
++        x0 = _initial_guess(model, settings.primary, settings.seed, k, flood.production.shape[1])
++        options = {"options": {"maxiter": settings.max_iterations}} if settings.max_iterations else {}
++        model.fit(production, injection, time, initial_guess=x0, **options)
++        q_hat = model.predict()
++        loss = float(np.sqrt(np.mean((production - q_hat) ** 2)))
++        yield ProducerFit(
++            k,
++            np.asarray(model.gains[0], dtype=float),
++            np.atleast_1d(np.asarray(model.tau[0], dtype=float)),
++            float(model.gains_producer[0]),
++            float(model.tau_producer[0]),
++            loss,
++        )
++
++
++@dataclass
++class Model:
++    """A fitted capacitance resistance model of a flood."""
++
++    primary: bool
++    tau_selection: str
++    gains: np.ndarray
++    tau: np.ndarray
++    gains_primary: np.ndarray
++    tau_primary: np.ndarray
++
++    @classmethod
++    def from_fits(cls, fits: list[ProducerFit], settings: Settings) -> "Model":
++        fits = sorted(fits, key=lambda f: f.producer)
++        return cls(
++            settings.primary,
++            settings.tau_selection,
++            np.vstack([f.gains for f in fits]),
++            np.vstack([f.tau for f in fits]),
++            np.array([f.gain_primary for f in fits]),
++            np.array([f.tau_primary for f in fits]),
++        )
++
++    def to_json(self) -> str:
++        return json.dumps(
++            {
++                "primary": self.primary,
++                "tau_selection": self.tau_selection,
++                "gains": self.gains.tolist(),
++                "tau": self.tau.tolist(),
++                "gains_primary": self.gains_primary.tolist(),
++                "tau_primary": self.tau_primary.tolist(),
++            }
++        )
++
++    @classmethod
++    def from_json(cls, text: str) -> "Model":
++        try:
++            data = json.loads(text)
++            model = cls(
++                bool(data["primary"]),
++                str(data["tau_selection"]),
++                np.array(data["gains"], dtype=float),
++                np.array(data["tau"], dtype=float),
++                np.array(data["gains_primary"], dtype=float),
++                np.array(data["tau_primary"], dtype=float),
++            )
++        except (ValueError, KeyError, TypeError) as error:
++            raise ValueError(f"The model text cannot be read ({error}). Pass the model row of a fit unchanged.") from None
++        if model.tau_selection not in TAU_SELECTIONS or model.gains.ndim != 2:
++            raise ValueError("The model text is not a fitted model. Pass the model row of a fit unchanged.")
++        return model
++
++    def predict(self, flood: Flood) -> np.ndarray:
++        """Forecast the production of all producers over the whole history from the injection."""
++        from pywaterflood import CRM
++
++        if flood.injection.shape[1] != self.gains.shape[1] or flood.production.shape[1] != self.gains.shape[0]:
++            raise ValueError(
++                f"The model has {self.gains.shape[0]} producers and {self.gains.shape[1]} injectors, but the tables have {flood.production.shape[1]} and {flood.injection.shape[1]}. Use the tables of the fit."
++            )
++        crm = CRM(self.primary, self.tau_selection)
++        tau = self.tau if self.tau_selection == "per-pair" else self.tau[:, 0]
++        connections = {"gains": self.gains, "tau": tau, "gains_producer": self.gains_primary, "tau_producer": self.tau_primary}
++        if not self.primary:
++            connections["gains_producer"] = np.zeros(len(self.gains_primary))
++            connections["tau_producer"] = np.ones(len(self.tau_primary))
++        crm.primary = self.primary
++        return crm.predict(flood.injection, flood.time, connections=connections, production=flood.production)
++
++
++def linear_benchmark(flood: Flood, end: int) -> np.ndarray:
++    """Least squares of each producer rate on the injection rates of the same step and a constant, fitted on the fit period."""
++    design = np.column_stack([np.ones(flood.steps), flood.injection])
++    coefficients, *_ = np.linalg.lstsq(design[:end], flood.production[:end], rcond=None)
++    return np.clip(design @ coefficients, 0.0, None)
++
++
++def last_value_benchmark(flood: Flood, end: int) -> np.ndarray:
++    """The last rate of the fit period, held for all later steps. Fit steps keep their own rates."""
++    forecast = flood.production.copy()
++    forecast[end:] = flood.production[end - 1]
++    return forecast
++
++
++def mean_benchmark(flood: Flood, end: int) -> np.ndarray:
++    """The mean rate of the fit period, held for all steps."""
++    return np.broadcast_to(flood.production[:end].mean(axis=0), flood.production.shape).copy()
++
++
++@dataclass
++class Score:
++    rmse: float
++    mae: float
++    r2: float
++
++
++def score(actual: np.ndarray, forecast: np.ndarray) -> Score:
++    """Root mean square error, mean absolute error and coefficient of determination over all wells and steps."""
++    error = (actual - forecast).ravel()
++    total = float(np.sum((actual - actual.mean(axis=0)) ** 2))
++    r2 = 1.0 - float(np.sum(error**2)) / total if total > 0 else 0.0
++    return Score(float(np.sqrt(np.mean(error**2))), float(np.mean(np.abs(error))), r2)
++
++
++def forecasts(flood: Flood, model: Model, end: int) -> dict[str, np.ndarray]:
++    """The forecasts of the model and of the benchmarks over the whole history."""
++    return {
++        CRM_NAME: model.predict(flood),
++        LINEAR_NAME: linear_benchmark(flood, end),
++        LAST_NAME: last_value_benchmark(flood, end),
++        MEAN_NAME: mean_benchmark(flood, end),
++    }
++
++
++@dataclass
++class Response:
++    """The change of production that follows a change of the injection of one injector."""
++
++    producer: str
++    base: float
++    changed: float
++
++    @property
++    def change(self) -> float:
++        return self.changed - self.base
++
++
++def injection_response(model: Model, flood: Flood, injector: int, factor: float, start: int) -> list[Response]:
++    """Cumulative production of the producers from step ``start`` on, before and after the injection of one injector is multiplied by ``factor``.
++
++    The volumes are sums of rate times step length, in the units of the tables.
++    """
++    if not 0 <= injector < flood.injection.shape[1]:
++        raise ValueError(f"injector must lie between 1 and {flood.injection.shape[1]}, not {injector + 1}.")
++    if not (math.isfinite(factor) and 0.0 <= factor <= 10.0):
++        raise ValueError(f"factor must lie between 0 and 10, not {factor}.")
++    if not 0 <= start < flood.steps:
++        raise ValueError(f"start must lie between 0 and {flood.steps - 1}, not {start}.")
++    changed = Flood(flood.production, flood.injection.copy(), flood.time, flood.producers, flood.injectors)
++    changed.injection[start:, injector] *= factor
++    steps = np.diff(np.concatenate([[0.0], flood.time]))[start:, None]
++    base = (model.predict(flood)[start:] * steps).sum(axis=0)
++    after = (model.predict(changed)[start:] * steps).sum(axis=0)
++    return [Response(name, float(b), float(a)) for name, b, a in zip(flood.producers, base, after)]
+diff --git a/workflow.py b/workflow.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..a6efef03b27a3ba6eec33386e727fd60e03dcfb9
+--- /dev/null
++++ b/workflow.py
+@@ -0,0 +1,167 @@
++"""Waterflood connectivity with capacitance resistance models, as a PERD workflow.
++
++Three operations serve the ``CRM`` model of pywaterflood by Frank Male. ``fit`` estimates the gains between injectors and producers on the early part of a history, forecasts the later part from the injection alone and scores the forecast against simple benchmarks. ``respond`` uses a fitted model to compute the change of production after a change of the injection of one injector. ``example`` returns a table of the bundled synthetic waterflood. The method itself lives in ``waterflood_crm.py``.
++"""
++
++from __future__ import annotations
++
++import asyncio
++import threading
++from typing import Any, AsyncIterator, Iterator
++
++from perd_worker import WorkflowStreamOutput, workflow
++
++EXAMPLE_NAMES = ("production", "injection", "time")
++
++
++async def _from_thread(items: Iterator[Any]) -> AsyncIterator[Any]:
++    """Run a blocking iterator in a thread, so the worker stays responsive.
++
++    The thread stops at its next item after the caller cancels the job.
++    """
++    loop = asyncio.get_running_loop()
++    queue: asyncio.Queue[Any] = asyncio.Queue()
++    cancelled = threading.Event()
++    finished = object()
++
++    def work() -> None:
++        try:
++            for item in items:
++                if cancelled.is_set():
++                    return
++                loop.call_soon_threadsafe(queue.put_nowait, item)
++        finally:
++            if not cancelled.is_set():
++                loop.call_soon_threadsafe(queue.put_nowait, finished)
++
++    task = asyncio.ensure_future(asyncio.to_thread(work))
++    try:
++        while (item := await queue.get()) is not finished:
++            yield item
++        await task  # raises the error of the thread, if any
++    finally:
++        cancelled.set()
++
++
++def _fit_rows(flood, settings, bundled: bool) -> Iterator[tuple]:
++    import numpy as np
++
++    import waterflood_crm as w
++
++    end = w.fit_end(flood.steps, settings.fit_fraction)
++    reference = w.reference_gains() if bundled else None
++    fits = []
++    for fit in w.fit_producers(flood, settings):
++        fits.append(fit)
++        name = flood.producers[fit.producer]
++        yield "producer", fit.producer + 1, len(flood.producers), fit.loss, float(np.mean(fit.tau)), fit.gain_primary, fit.tau_primary, name
++        for i, gain in enumerate(fit.gains):
++            tau = float(fit.tau[i] if fit.tau.size > 1 else fit.tau[0])
++            stored = float(reference[fit.producer, i]) if reference is not None else -1.0
++            yield "gain", fit.producer + 1, i + 1, float(gain), tau, stored, 0.0, f"{flood.injectors[i]} to {name}"
++    model = w.Model.from_fits(fits, settings)
++    if reference is not None and reference.shape == model.gains.shape:
++        difference = np.abs(model.gains - reference)
++        yield "reference", 0, 0, float(difference.max()), float(difference.mean()), 0.0, 0.0, "stored pywaterflood gains"
++
++    predictions = w.forecasts(flood, model, end)
++    held_out = end < flood.steps
++    scored = slice(end, None) if held_out else slice(0, end)
++    names = [w.CRM_NAME, w.LINEAR_NAME, w.LAST_NAME, w.MEAN_NAME] if held_out else [w.CRM_NAME, w.LINEAR_NAME]
++    for rank, name in enumerate(names, 1):
++        s = w.score(flood.production[scored], predictions[name][scored])
++        yield "score", rank, flood.steps - end if held_out else end, s.rmse, s.mae, s.r2, 0.0, name
++
++    totals = {name: values.sum(axis=1) for name, values in predictions.items()}
++    actual = flood.production.sum(axis=1)
++    for t in range(flood.steps):
++        split = "fit" if t < end else "test"
++        yield "step", t, 0, float(flood.time[t]), float(actual[t]), float(totals[w.CRM_NAME][t]), float(totals[w.LINEAR_NAME][t]), split
++    yield "model", end, flood.steps, 0.0, 0.0, 0.0, 0.0, model.to_json()
++
++
++@workflow.output_stream
++async def fit(
++    production: str = "",
++    injection: str = "",
++    time: str = "",
++    primary: bool = True,
++    tau_selection: str = "per-producer",
++    constraints: str = "up-to one",
++    fit_fraction: float = 0.7,
++    seed: int = -1,
++    max_iterations: int = 0,
++) -> WorkflowStreamOutput[str, int, int, float, float, float, float, str]:
++    """Fit a capacitance resistance model and score its forecast of held-out time steps.
++
++    ``production`` and ``injection`` are CSV texts with one column per well and one row per time step, and ``time`` is a CSV text with one column of times. A header row with the well names is optional. Three empty texts stand for the synthetic waterflood of pywaterflood, with 5 injectors, 4 producers and 298 monthly steps. The first ``fit_fraction`` of the steps fit the model, and the forecast of the rest is scored against three benchmarks. A ``fit_fraction`` of 1.0 fits the whole history, as pywaterflood does, and scores the fit itself. ``tau_selection`` is ``"per-producer"`` (CRM-P) or ``"per-pair"`` (CRM-IP), and ``constraints`` is ``"up-to one"``, ``"positive"`` or ``"sum-to-one"``. A ``seed`` of -1 keeps the starting point of pywaterflood, and other seeds draw random starting gains. A ``max_iterations`` of 0 keeps the default of the solver.
++
++    The answers are rows of eight fields, and field 0 names their kind.
++
++    - ``("producer", number, producers, fit RMSE, mean time constant, primary gain, primary time constant, name)``
++    - ``("gain", producer, injector, gain, time constant, stored gain or -1, 0, "injector to producer")``
++    - ``("reference", 0, 0, largest gain difference, mean gain difference, 0, 0, label)``, for the bundled data only
++    - ``("score", rank, scored steps, RMSE, MAE, R2, 0, model)``
++    - ``("step", index, 0, time, actual total, CRM total, linear total, split)``
++    - ``("model", fit steps, steps, 0, 0, 0, 0, model as JSON text)``
++    """
++    import waterflood_crm as w
++
++    settings = w.Settings(primary, tau_selection, constraints, fit_fraction, seed, max_iterations)
++    settings.check()
++    bundled = not (production.strip() or injection.strip() or time.strip())
++    flood = await asyncio.to_thread(w.flood_from_tables, production, injection, time)
++    async for row in _from_thread(_fit_rows(flood, settings, bundled)):
++        yield row
++
++
++def _response_rows(model, flood, injector: int, factor: float, start: int) -> Iterator[tuple]:
++    import waterflood_crm as w
++
++    responses = w.injection_response(model, flood, injector, factor, start)
++    base = changed = 0.0
++    for k, r in enumerate(responses, 1):
++        base += r.base
++        changed += r.changed
++        percent = 100.0 * r.change / r.base if r.base > 0 else 0.0
++        yield "producer", k, r.base, r.changed, percent, r.producer
++    percent = 100.0 * (changed - base) / base if base > 0 else 0.0
++    yield "field", 0, base, changed, percent, "All producers"
++
++
++@workflow.output_stream
++async def respond(
++    model: str,
++    production: str = "",
++    injection: str = "",
++    time: str = "",
++    injector: int = 1,
++    factor: float = 1.2,
++    start_fraction: float = 0.7,
++) -> WorkflowStreamOutput[str, int, float, float, float, str]:
++    """Compute the change of cumulative production after a change of the injection of one injector.
++
++    ``model`` is the JSON text of the ``model`` row of ``fit``, and the tables are those of the fit. The injection of injector number ``injector`` (counted from 1) is multiplied by ``factor`` from the step at ``start_fraction`` of the history on. The answers are ``("producer", number, base volume, changed volume, change in percent, name)`` for the producers and a last ``("field", 0, ...)`` row for their sum. Volumes are rates times step lengths over the changed period, in the units of the tables. The gains are correlations fitted to history, so the change is an estimate under the assumptions of the model.
++    """
++    import waterflood_crm as w
++
++    fitted = w.Model.from_json(model)
++    flood = await asyncio.to_thread(w.flood_from_tables, production, injection, time)
++    if not (0.0 <= start_fraction < 1.0):
++        raise ValueError(f"start_fraction must lie between 0 and 1, not {start_fraction}.")
++    start = int(flood.steps * start_fraction)
++    async for row in _from_thread(_response_rows(fitted, flood, injector - 1, factor, start)):
++        yield row
++
++
++@workflow.unary
++async def example(table: str = "production") -> str:
++    """Return one CSV table of the bundled synthetic waterflood.
++
++    ``table`` is ``"production"``, ``"injection"`` or ``"time"``. The tables come from the test data of pywaterflood and have no header row.
++    """
++    import waterflood_crm as w
++
++    if table not in EXAMPLE_NAMES:
++        raise ValueError(f"table must be one of {EXAMPLE_NAMES}, not {table!r}.")
++    return w.example_tables()[EXAMPLE_NAMES.index(table)]
