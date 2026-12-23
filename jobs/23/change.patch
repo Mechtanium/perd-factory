@@ -1,0 +1,1442 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..06f8c96b12a02b7279590467ae1678f86024c892
+--- /dev/null
++++ b/CHANGELOG.md
+@@ -0,0 +1,9 @@
++# Changelog
++
++## 0.1.0
++
++- First version as a PERD workflow, ported from the produced-water-lithium study of Ethan Levy at commit 08e90ca.
++- The study code in `src/pwlithium` is unchanged. The module `lithium_screen.py` runs it on one table of wells without the cairn harness.
++- Six operations screen wells, measure the held-out prediction error, predict lithium for new wells in a table or a stream, screen a stream of wells and repeat the measurement bias check.
++- The evaluation reports a ridge model and the mean of the training wells on the same held-out wells as benchmarks.
++- The evaluation runs one protocol with one model per call, in two worker processes, instead of the full study grid in eight.
+diff --git a/README.md b/README.md
+index 28ca318797245c3b002288c55fe567bf429e5652..dc011cbe149c98f5bd7e0579b80c73c67a78a909 100644
+--- a/README.md
++++ b/README.md
+@@ -1,156 +1,53 @@
+ # Produced-Water Lithium
+ 
+-Where is lithium in U.S. oil and gas produced water, and how much of that picture is an
+-artifact of what was sampled, measured and compiled? A pre-registered screening and
+-prediction study on the USGS National Produced Waters Geochemical Database v3.0, built and
+-verified under the [cairn](https://github.com/ethannol/cairn) harness.
+-
+-## What the analysis shows
+-
+-The database can support an initial screen of measured wells, but it cannot establish
+-how much lithium a basin contains. Few measured wells meet both screening criteria,
+-and model performance varies substantially when predicting a new basin. Missing
+-measurements and differences between source datasets constrain the conclusions.
+-
+-This study combines a data-quality audit, basin comparisons with uncertainty, and
+-prediction evaluated on held-out wells, datasets, and basins.
+-
+-[Read the report](reports/report.md) · [Five-minute walkthrough](docs/walkthrough.md) · [Reproduce the analysis](#setup)
+-
+-![Prediction error when holding out wells, datasets, or basins](reports/figures/fig5_prediction_error.png)
+-
+-<details>
+-<summary>Detailed findings and estimates</summary>
+-
+-All estimates below are rendered from the recorded results in `artifacts/numbers.json`.
+-
+-
+-- **Non-detects cannot be identified in v3.0.** The lithium column has 6416
+-  values, 0 zeros, 0 negatives and
+-  0 flags; the dictionary has 0
+-  detection-limit fields. A result below detection is an empty cell, indistinguishable
+-  from "not analyzed".
+-- **Few wells pass.** Of 4141 wells with lithium, 261
+-  reach 100 mg/L and 100
+-  (2.4%) also meet Mg/Li <= 10.
+-  22 basins have at least 20 lithium wells;
+-  3 have a screened fraction whose interval
+-  excludes zero: Amarillo Arch (10 of 27
+-  wells), Arkla (23 of 255) and
+-  Appalachian (27 of 564). By median
+-  lithium the leader is Amarillo Arch at 181 mg/L, but
+-  on 27 wells from one dataset with centroid coordinates and an
+-  interval of 34 to 299; then
+-  Arkla (67, 21 to
+-  111, 255 wells) and Appalachian
+-  (55, 48 to
+-  67, 564 wells).
+-- **The named compilation bias is small; dataset effects are large.** The four datasets
+-  the USGS version history calls lithium-focused hold 11
+-  lithium wells; removing them changes nothing (5 of `5` top
+-  basins kept, 0 reversals). But within basins that have
+-  more than one dataset, dataset medians differ by a median factor of
+-  4.1 and up to 59.
+-- **Missing is not random.** Lithium was measured on 5.5% of rows;
+-  25 of 62 datasets never measured it,
+-  46% of dated lithium rows are from the 1960s, and a
+-  model predicts whether a row has lithium with AUC 0.75.
+-- **Prediction works within basin, degrades across datasets and basins.** Gradient
+-  boosting on major-ion log-ratios, TDS, depth, play type and era: RMSE of log10 Li
+-  0.37 under random folds by well (folds
+-  0.33 to 0.41),
+-  0.51 leaving one dataset out (0.18
+-  to 1.77), 0.51 leaving one
+-  basin out (0.27 to 1.19);
+-  a mean predictor scores 0.76. R-squared 0.76,
+-  0.53, 0.55. The pre-registered rule
+-  returns "useful out of basin", but precision at the floor falls from
+-  0.78 to 0.28 out of basin
+-  and only 6 of 22 held-out
+-  basins are predicted usefully on their own. Positive control (TDS from the same
+-  features): R-squared 0.83, passes.
+-
+-Read the [full report](reports/report.md) or the [five-minute walkthrough](docs/walkthrough.md).
+-
+-![Basin ranking](reports/figures/fig2_basin_ranking.png)
+-
+-</details>
+-
+-## What is not claimed
+-
+-No resource estimate, no economic conclusion, no claim about any company or site. No claim
+-below basin scale (25% of lithium wells have
+-centroid coordinates). The ranking describes wells that were analyzed for lithium, not
+-basins. Thresholds are literature screening values. Non-detects cannot be recovered from
+-this version of the database.
+-
+-## Setup
+-
+-Requires Python 3.12 and [uv](https://docs.astral.sh/uv/). From the cloned repository:
+-
+-```bash
+-python3 scripts/bootstrap.py
+-```
+-
+-This installs dependencies from the lockfile and checks out Cairn at the study's
+-recorded revision (`1d6e81093eeb4f81cd36d77fa1a47903f0e3be91`) in `../cairn-lithium-baseline`.
+-It leaves existing checkouts untouched and refuses a baseline folder with a different
+-revision or uncommitted changes. The initial installation needs network access.
+-
+-To reproduce the analysis after installation:
+-
+-```bash
+-uv run pytest                # focused tests of every component
+-uv run cairn run             # scripts/00..60 in order, offline, from the committed extract
+-uv run cairn verify          # frozen plan, checks, lint, placeholders, clean rerun
+-uv run cairn render          # reports/report.md from report.tmpl.md and the ledger
+-uv run python scripts/download.py   # ONLY to refresh the archive and extract (network); re-freeze after
+-```
+-
+-After installation, the analysis runs offline from the committed extract.
+-The model steps set `OMP_NUM_THREADS=1` and run folds in parallel processes.
+-
+-## Data provenance
+-
+-- U.S. Geological Survey National Produced Waters Geochemical Database, version 3.0
+-  (December 2023), doi:10.5066/P9DSRCZJ, public domain. Citation in `data/raw/manifest.json`.
+-- The 80625044-byte workbook (SHA-256 `f201cdfdab7e3a29b4e3422a74af8e116db347730a4e0e00e0e11c53d17f7c79`) stays in
+-  `data/archive/` (gitignored). `data/raw/npwgd_v3_extract.csv` is a deterministic
+-  113135-row, 68-column extract written once by
+-  `scripts/download.py`; the manifest holds the URLs, HTTP headers, sizes and SHA-256 of
+-  every archive file and of the extract. The extract is hashed by `cairn freeze` and is
+-  never modified; all cleaning happens downstream with `data/derived/exclusion_log.csv`.
+-- Metadata XML, version history and the data dictionary are committed beside the extract.
+-  Field notes: `docs/data_dictionary.md`.
+-
+-## Layout
+-
+-```
+-src/pwlithium/   acquire, extract, prepare, screen, features, models, cv, missing, figures, util
+-scripts/         00_profile 10_prepare 20_missingness 30_screen 40_model 45_control 50_figures 60_docs; download.py
+-data/raw/        committed extract, manifest, metadata, version history, dictionary (frozen)
+-data/derived/    included rows, wells, lithium wells, exclusion log, out-of-fold predictions
+-artifacts/       numbers.json (ledger), checks.jsonl
+-reports/         report.md (rendered), figures/, tables/
+-docs/            prereg.md (frozen), decisions.md, data_dictionary.md, walkthrough.md, resume_bullet.md
+-tests/           13 pytest tests
+-```
+-
+-## How AI was used
+-
+-This project was built in a Claude Code session with Claude Fable 5.1 from the project
+-brief: the agent verified the download URLs, inspected the archive, found and cited the
+-threshold sources, wrote the pre-registration, the code, the tests and the templates, and
+-ran the pipeline under cairn. The author reviewed the pre-registration, the tests and the
+-findings. No language model is called by the pipeline.
+-
+-## License
+-
+-MIT for the code. The USGS data are public domain.
+-
+-
+-## Practical applicability and supplementary coverage
+-
+-Passing the frozen pooled usefulness rule does not establish reliable screening in each new basin. Held-out screening precision is 0.28, and only 6 of 22 basins meet the R-squared bar. These limits govern application of predictions to unmeasured wells.
+-
+-The [supplementary screening and calibration audit](docs/screening-calibration.md) separates missing-Mg unknowns from failures and reports reliability by held-out basin and dataset with bin support. Its outputs are exploratory and do not change the frozen screen denominator or model verdict.
++Screening of U.S. oil and gas produced water for lithium, and a model of lithium whose error is measured on held-out wells, datasets and basins. The workflow runs the study of [Ethan Levy, produced-water-lithium](https://github.com/ethannol/produced-water-lithium) on the USGS National Produced Waters Geochemical Database v3.0.
++
++## Limits of use
++
++The predictions describe wells that were analysed for lithium, not basins. They are no resource estimate and no economic conclusion, and they make no claim about any company or site. Out of basin, the screening precision at 100 mg/L falls to 0.28, and only 6 of 22 held-out basins meet the R-squared bar of 0.3. Non-detects cannot be told apart from missing values in version 3.0 of the database. Lithium was measured on about 5.5 percent of its rows, chosen in a way that a simple model predicts with an AUC of 0.75. These limits govern any use of the predictions for wells without a measurement.
++
++## Operations
++
++| Operation | Kind | Purpose |
++| --- | --- | --- |
++| `screen` | unary | Applies the screen of lithium at or above 100 mg/L and Mg/Li at or below 10, and ranks basins by median lithium with bootstrap intervals that resample datasets, then wells |
++| `evaluate` | output stream | Scores gradient boosting or ridge regression on held-out folds and streams one row per fold, with a ridge model and the training mean as benchmarks |
++| `predict` | unary | Trains on the bundled wells and estimates lithium for new wells, with a range and the probability of reaching the floor |
++| `predict_stream` | bidirectional stream | The same estimate for wells sent one at a time |
++| `screen_stream` | input stream | Counts wells sent one at a time that pass the screen, by basin |
++| `measurement_bias` | unary | Repeats the check that lithium was not measured at random, with a logistic model scored on five folds grouped by well |
++
++All operations run on the bundled data without an upload. Tables travel as CSV text with the column names of the USGS database, as in `data/derived/li_wells_primary.csv`.
++
++## Method
++
++The model predicts $\log_{10}$ of lithium in mg/L from the centred log-ratios of Na, K, Ca, Mg and Cl, the log of TDS, the log of the mid depth with an indicator for a missing depth, the play type and the geological era. The centred log-ratio of an ion $i$ is
++
++$$\mathrm{clr}_i = \log_{10} c_i - \frac{1}{5} \sum_{j=1}^{5} \log_{10} c_j$$
++
++where:
++
++- $c_i$ is the concentration of ion $i$ in mg/L,
++- the sum runs over Na, K, Ca, Mg and Cl.
++
++The learning rate and the number of leaves of the gradient boosting model, or the penalty of the ridge model, are chosen on three grouped inner folds of the training part of every outer fold. The held-out wells, datasets or basins take no part in that choice. Datasets and basins with at least 20 usable wells are held out one at a time.
++
++## Results
++
++The evaluation reproduces the published values of the original exactly on the 3,921 usable wells. The table gives the pooled RMSE of $\log_{10}$ Li on held-out wells.
++
++| Held-out unit | Gradient boosting | Ridge regression | Training mean |
++| --- | --- | --- | --- |
++| Random folds by well | 0.369 (0.366 to 0.372 over seeds 0, 1 and 2) | 0.454 | 0.759 |
++| One dataset out (24 datasets) | 0.514 | 0.509 | 0.780 |
++| One basin out (22 basins) | 0.512 | 0.506 | 0.792 |
++
++Within basins, gradient boosting beats both benchmarks clearly, with an R-squared of 0.76. For a new dataset or a new basin it beats the training mean, with an R-squared near 0.55, but it is no better than ridge regression. An RMSE of 0.51 means a typical error of a factor of about 3 in concentration. Of 4,141 wells with lithium, 261 reach 100 mg/L and 100 also meet Mg/Li at or below 10.
++
++## Data
++
++The data come from the U.S. Geological Survey National Produced Waters Geochemical Database, version 3.0 (December 2023), doi:10.5066/P9DSRCZJ, in the public domain. The repository holds a 113,135-row extract in `data/raw/` and the 4,141 wells with lithium in `data/derived/li_wells_primary.csv`, both written by the original's code. Citation details are in `data/raw/manifest.json`.
++
++## Credits and licence
++
++The study, its code and its pre-registration are by Ethan Levy, under the MIT licence in `LICENSE`. The original README is kept in `docs/UPSTREAM_README.md` and the full report in `reports/report.md`. The PERD rework adds `workflow.py`, `lithium_screen.py`, `page.py` and the tests of these files.
+diff --git a/docs/UPSTREAM_README.md b/docs/UPSTREAM_README.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..28ca318797245c3b002288c55fe567bf429e5652
+--- /dev/null
++++ b/docs/UPSTREAM_README.md
+@@ -0,0 +1,156 @@
++# Produced-Water Lithium
++
++Where is lithium in U.S. oil and gas produced water, and how much of that picture is an
++artifact of what was sampled, measured and compiled? A pre-registered screening and
++prediction study on the USGS National Produced Waters Geochemical Database v3.0, built and
++verified under the [cairn](https://github.com/ethannol/cairn) harness.
++
++## What the analysis shows
++
++The database can support an initial screen of measured wells, but it cannot establish
++how much lithium a basin contains. Few measured wells meet both screening criteria,
++and model performance varies substantially when predicting a new basin. Missing
++measurements and differences between source datasets constrain the conclusions.
++
++This study combines a data-quality audit, basin comparisons with uncertainty, and
++prediction evaluated on held-out wells, datasets, and basins.
++
++[Read the report](reports/report.md) · [Five-minute walkthrough](docs/walkthrough.md) · [Reproduce the analysis](#setup)
++
++![Prediction error when holding out wells, datasets, or basins](reports/figures/fig5_prediction_error.png)
++
++<details>
++<summary>Detailed findings and estimates</summary>
++
++All estimates below are rendered from the recorded results in `artifacts/numbers.json`.
++
++
++- **Non-detects cannot be identified in v3.0.** The lithium column has 6416
++  values, 0 zeros, 0 negatives and
++  0 flags; the dictionary has 0
++  detection-limit fields. A result below detection is an empty cell, indistinguishable
++  from "not analyzed".
++- **Few wells pass.** Of 4141 wells with lithium, 261
++  reach 100 mg/L and 100
++  (2.4%) also meet Mg/Li <= 10.
++  22 basins have at least 20 lithium wells;
++  3 have a screened fraction whose interval
++  excludes zero: Amarillo Arch (10 of 27
++  wells), Arkla (23 of 255) and
++  Appalachian (27 of 564). By median
++  lithium the leader is Amarillo Arch at 181 mg/L, but
++  on 27 wells from one dataset with centroid coordinates and an
++  interval of 34 to 299; then
++  Arkla (67, 21 to
++  111, 255 wells) and Appalachian
++  (55, 48 to
++  67, 564 wells).
++- **The named compilation bias is small; dataset effects are large.** The four datasets
++  the USGS version history calls lithium-focused hold 11
++  lithium wells; removing them changes nothing (5 of `5` top
++  basins kept, 0 reversals). But within basins that have
++  more than one dataset, dataset medians differ by a median factor of
++  4.1 and up to 59.
++- **Missing is not random.** Lithium was measured on 5.5% of rows;
++  25 of 62 datasets never measured it,
++  46% of dated lithium rows are from the 1960s, and a
++  model predicts whether a row has lithium with AUC 0.75.
++- **Prediction works within basin, degrades across datasets and basins.** Gradient
++  boosting on major-ion log-ratios, TDS, depth, play type and era: RMSE of log10 Li
++  0.37 under random folds by well (folds
++  0.33 to 0.41),
++  0.51 leaving one dataset out (0.18
++  to 1.77), 0.51 leaving one
++  basin out (0.27 to 1.19);
++  a mean predictor scores 0.76. R-squared 0.76,
++  0.53, 0.55. The pre-registered rule
++  returns "useful out of basin", but precision at the floor falls from
++  0.78 to 0.28 out of basin
++  and only 6 of 22 held-out
++  basins are predicted usefully on their own. Positive control (TDS from the same
++  features): R-squared 0.83, passes.
++
++Read the [full report](reports/report.md) or the [five-minute walkthrough](docs/walkthrough.md).
++
++![Basin ranking](reports/figures/fig2_basin_ranking.png)
++
++</details>
++
++## What is not claimed
++
++No resource estimate, no economic conclusion, no claim about any company or site. No claim
++below basin scale (25% of lithium wells have
++centroid coordinates). The ranking describes wells that were analyzed for lithium, not
++basins. Thresholds are literature screening values. Non-detects cannot be recovered from
++this version of the database.
++
++## Setup
++
++Requires Python 3.12 and [uv](https://docs.astral.sh/uv/). From the cloned repository:
++
++```bash
++python3 scripts/bootstrap.py
++```
++
++This installs dependencies from the lockfile and checks out Cairn at the study's
++recorded revision (`1d6e81093eeb4f81cd36d77fa1a47903f0e3be91`) in `../cairn-lithium-baseline`.
++It leaves existing checkouts untouched and refuses a baseline folder with a different
++revision or uncommitted changes. The initial installation needs network access.
++
++To reproduce the analysis after installation:
++
++```bash
++uv run pytest                # focused tests of every component
++uv run cairn run             # scripts/00..60 in order, offline, from the committed extract
++uv run cairn verify          # frozen plan, checks, lint, placeholders, clean rerun
++uv run cairn render          # reports/report.md from report.tmpl.md and the ledger
++uv run python scripts/download.py   # ONLY to refresh the archive and extract (network); re-freeze after
++```
++
++After installation, the analysis runs offline from the committed extract.
++The model steps set `OMP_NUM_THREADS=1` and run folds in parallel processes.
++
++## Data provenance
++
++- U.S. Geological Survey National Produced Waters Geochemical Database, version 3.0
++  (December 2023), doi:10.5066/P9DSRCZJ, public domain. Citation in `data/raw/manifest.json`.
++- The 80625044-byte workbook (SHA-256 `f201cdfdab7e3a29b4e3422a74af8e116db347730a4e0e00e0e11c53d17f7c79`) stays in
++  `data/archive/` (gitignored). `data/raw/npwgd_v3_extract.csv` is a deterministic
++  113135-row, 68-column extract written once by
++  `scripts/download.py`; the manifest holds the URLs, HTTP headers, sizes and SHA-256 of
++  every archive file and of the extract. The extract is hashed by `cairn freeze` and is
++  never modified; all cleaning happens downstream with `data/derived/exclusion_log.csv`.
++- Metadata XML, version history and the data dictionary are committed beside the extract.
++  Field notes: `docs/data_dictionary.md`.
++
++## Layout
++
++```
++src/pwlithium/   acquire, extract, prepare, screen, features, models, cv, missing, figures, util
++scripts/         00_profile 10_prepare 20_missingness 30_screen 40_model 45_control 50_figures 60_docs; download.py
++data/raw/        committed extract, manifest, metadata, version history, dictionary (frozen)
++data/derived/    included rows, wells, lithium wells, exclusion log, out-of-fold predictions
++artifacts/       numbers.json (ledger), checks.jsonl
++reports/         report.md (rendered), figures/, tables/
++docs/            prereg.md (frozen), decisions.md, data_dictionary.md, walkthrough.md, resume_bullet.md
++tests/           13 pytest tests
++```
++
++## How AI was used
++
++This project was built in a Claude Code session with Claude Fable 5.1 from the project
++brief: the agent verified the download URLs, inspected the archive, found and cited the
++threshold sources, wrote the pre-registration, the code, the tests and the templates, and
++ran the pipeline under cairn. The author reviewed the pre-registration, the tests and the
++findings. No language model is called by the pipeline.
++
++## License
++
++MIT for the code. The USGS data are public domain.
++
++
++## Practical applicability and supplementary coverage
++
++Passing the frozen pooled usefulness rule does not establish reliable screening in each new basin. Held-out screening precision is 0.28, and only 6 of 22 basins meet the R-squared bar. These limits govern application of predictions to unmeasured wells.
++
++The [supplementary screening and calibration audit](docs/screening-calibration.md) separates missing-Mg unknowns from failures and reports reliability by held-out basin and dataset with bin support. Its outputs are exploratory and do not change the frozen screen denominator or model verdict.
+diff --git a/lithium_screen.py b/lithium_screen.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..ba543f0312847d1f45ca6a22c298c39459069f22
+--- /dev/null
++++ b/lithium_screen.py
+@@ -0,0 +1,321 @@
++"""Lithium screening and held-out prediction error for U.S. produced water.
++
++This module wraps the study code of Ethan Levy's produced-water-lithium repository, kept unchanged in ``src/pwlithium``, so that it runs on one table of wells without the cairn harness. It imports without PERD.
++
++The data are well-level medians from the USGS National Produced Waters Geochemical Database v3.0 (public domain). The bundled table ``data/derived/li_wells_primary.csv`` holds the 4,141 wells with a lithium value that the original pipeline keeps at its primary charge-balance tolerance of 10 percent.
++
++The model predicts :math:`\\log_{10}` of lithium (mg/L) from centred log-ratios of Na, K, Ca, Mg and Cl, the log of TDS, the log of depth, the play type and the geological era. Hyperparameters are chosen inside the training part of every fold, so the held-out wells, datasets or basins never take part in the choice.
++"""
++
++from __future__ import annotations
++
++import io
++import json
++import math
++import os
++import sys
++from collections.abc import Iterator
++from dataclasses import dataclass
++from pathlib import Path
++
++ROOT = Path(__file__).resolve().parent
++if str(ROOT / "src") not in sys.path:
++    sys.path.insert(0, str(ROOT / "src"))
++
++BUNDLED_WELLS = ROOT / "data" / "derived" / "li_wells_primary.csv"
++RAW_EXTRACT = ROOT / "data" / "raw" / "npwgd_v3_extract.csv"
++
++FLOOR = 100.0  # mg/L, the literature screening floor of the original
++CEILING = 10.0  # Mg/Li mass ratio, the screening ceiling of the original
++MIN_GROUP = 20  # wells, the smallest dataset or basin held out as one fold
++PROTOCOLS = ("random", "lodo", "lobo")
++MODELS = ("hgb", "ridge")
++PROTOCOL_NAMES = {
++    "random": "random folds by well",
++    "lodo": "leave one dataset out",
++    "lobo": "leave one basin out",
++}
++#: Columns a table of wells needs for the model. Li is needed only to score or screen.
++MODEL_COLUMNS = ["Na", "K", "Ca", "Mg", "Cl", "TDS", "depth_mid_ft", "PLAYTYPE", "ERA"]
++GROUP_COLUMNS = ["well_id", "IDDB", "BASIN"]
++#: Pooled held-out RMSE of log10 Li for the boosted model leaving one basin out (original ledger).
++LOBO_RMSE = 0.512
++
++LIMITS = (
++    "The predictions describe wells that were analysed for lithium, not basins. "
++    "They are no resource estimate and no economic conclusion. "
++    "Out of basin, the screening precision at 100 mg/L falls to 0.28, and only 6 of 22 held-out basins meet the R-squared bar of 0.3. "
++    "Non-detects cannot be told apart from missing values in version 3.0 of the database, and lithium was measured on about 5.5 percent of its rows, chosen in a way that a simple model predicts with an AUC of 0.75."
++)
++
++
++# ---------------------------------------------------------------- tables
++def read_wells(table: str = "") -> "pd.DataFrame":  # noqa: F821
++    """Read a CSV text of wells, or the bundled table when ``table`` is empty.
++
++    Missing optional columns are added as empty. A ValueError names absent required columns.
++    """
++    import pandas as pd
++
++    if not table.strip():
++        return pd.read_csv(BUNDLED_WELLS, low_memory=False)
++    try:
++        df = pd.read_csv(io.StringIO(table), low_memory=False)
++    except Exception as error:  # pandas raises several error types for bad text
++        raise ValueError(f"The table cannot be read as CSV ({error}). Upload a comma-separated file with a header row.") from error
++    if df.empty:
++        raise ValueError("The table has no rows. Upload a CSV file with one row per well.")
++    return df
++
++
++def require(df: "pd.DataFrame", columns: list[str], purpose: str) -> None:  # noqa: F821
++    absent = [c for c in columns if c not in df.columns]
++    if absent:
++        raise ValueError(f"The table has no column {', '.join(absent)}, which {purpose} needs. Add the column, with the names of the USGS database.")
++
++
++def prepare_model_table(df: "pd.DataFrame", target: bool = True) -> "pd.DataFrame":  # noqa: F821
++    """Fill optional columns, coerce numbers and keep only the rows the model can use."""
++    import pandas as pd
++
++    from pwlithium import features
++
++    df = df.copy()
++    for c in ("depth_mid_ft", "PLAYTYPE", "ERA"):
++        if c not in df.columns:
++            df[c] = None
++    numeric = ["Na", "K", "Ca", "Mg", "Cl", "TDS", "depth_mid_ft"] + (["Li"] if target else [])
++    for c in numeric:
++        df[c] = pd.to_numeric(df[c], errors="coerce")
++    if target:
++        mask = features.modelling_mask(df, "Li")
++    else:
++        need = features.SUBCOMP + ["TDS"]
++        mask = df[need].notna().all(axis=1) & (df[need] > 0).all(axis=1)
++    return df.loc[mask].reset_index(drop=True)
++
++
++# ---------------------------------------------------------------- screening
++def screen_wells(df: "pd.DataFrame", floor: float = FLOOR, ceiling: float = CEILING, min_wells: int = MIN_GROUP,  # noqa: F821
++                 bootstrap: bool = True, n_boot: int = 1000) -> dict:
++    """Apply the screen (Li at or above the floor and Mg/Li at or below the ceiling) and rank basins by median Li.
++
++    Wells without Mg cannot pass. Basins with at least ``min_wells`` wells get two-stage bootstrap intervals that resample datasets, then wells.
++    """
++    import numpy as np
++    import pandas as pd
++
++    from pwlithium import screen
++
++    require(df, ["Li", "Mg", "BASIN"], "the screen")
++    w = df.copy()
++    for c in ("Li", "Mg", "TDS"):
++        if c in w.columns:
++            w[c] = pd.to_numeric(w[c], errors="coerce")
++    w = w.loc[w["Li"].notna()].copy()
++    if w.empty:
++        raise ValueError("No row has a lithium value. Add the Li column in mg/L.")
++    for c, fill in (("IDDB", "unknown"), ("n_rows", 1), ("sg_estimated", False), ("coord_approx", False),
++                    ("balanced_by_construction", False), ("TDS", np.nan)):
++        if c not in w.columns:
++            w[c] = fill
++    w["mg_li"] = w["Mg"] / w["Li"]
++    ok = screen.passes_screen(w["Li"], w["Mg"], floor, ceiling)
++    table = screen.group_table(w, "BASIN", min_wells, floor, ceiling, n_boot=n_boot, bootstrap=bootstrap)
++    keep = ["rank", "BASIN", "n_wells", "n_datasets", "median_li", "median_lo", "median_hi", "n_pass",
++            "frac_pass", "frac_lo", "frac_hi", "mgli_median"]
++    table = table[keep]
++    return {
++        "n_wells": int(len(w)),
++        "n_above_floor": int((w["Li"] >= floor).sum()),
++        "n_pass": int(ok.sum()),
++        "share_pass": float(ok.mean()),
++        "n_without_mg": int(w["Mg"].isna().sum()),
++        "n_basins_ranked": int(table["rank"].notna().sum()),
++        "basins": table.to_csv(index=False, float_format="%.4g"),
++    }
++
++
++# ---------------------------------------------------------------- evaluation
++@dataclass
++class FoldResult:
++    """Scores of one held-out fold, for the model, the ridge model and the training mean."""
++
++    index: int
++    label: str
++    n_test: int
++    rmse: float
++    r2: float
++    ridge_rmse: float
++    mean_rmse: float
++    auc: float
++
++
++def folds_for(protocol: str, w: "pd.DataFrame", seed: int) -> tuple[list, "np.ndarray"]:  # noqa: F821
++    from pwlithium import cv
++
++    if protocol == "random":
++        groups = w["well_id"].astype(str).values
++        folds = [(f"fold{i}", tr, te) for i, (tr, te) in enumerate(cv.random_group_folds(groups, 5, seed))]
++    elif protocol == "lodo":
++        groups = w["IDDB"].astype(str).values
++        folds = cv.leave_one_group_out(groups, MIN_GROUP)
++    elif protocol == "lobo":
++        groups = w["BASIN"].astype(str).values
++        folds = cv.leave_one_group_out(groups, MIN_GROUP)
++    else:
++        raise ValueError(f"protocol must be one of {', '.join(PROTOCOLS)}, not {protocol!r}.")
++    if len(folds) < 2:
++        raise ValueError(f"The protocol {protocol!r} finds fewer than two groups with {MIN_GROUP} usable wells. Use the random protocol or a larger table.")
++    return folds, groups
++
++
++def _fold(model, X, y, groups, label, tr, te, floor_log, seed):
++    """One outer fold with inner grid selection, as in the original, plus the two benchmarks."""
++    os.environ.setdefault("OMP_NUM_THREADS", "1")
++    import numpy as np
++
++    from pwlithium import cv
++
++    row, oof = cv._one_fold(model, X, y, groups, groups, label, tr, te, floor_log, seed)
++    ridge_row, ridge_oof = cv._one_fold("ridge", X, y, groups, groups, label, tr, te, floor_log, seed)
++    mean_pred = np.full(len(te), float(np.mean(y[tr])))
++    return row, oof, ridge_oof, mean_pred
++
++
++def evaluate(df: "pd.DataFrame", protocol: str = "lobo", model: str = "hgb", seed: int = 0,  # noqa: F821
++             n_jobs: int = 2, floor: float = FLOOR) -> Iterator[FoldResult | dict]:
++    """Score the model on held-out folds, yielding one FoldResult per fold as it finishes and a pooled summary last.
++
++    The grid of the model is chosen on three grouped inner folds of the training part only. The ridge model and the mean of the training targets are scored on the same held-out wells.
++    """
++    import numpy as np
++    from joblib import Parallel, delayed
++
++    from pwlithium import cv, features
++
++    if model not in MODELS:
++        raise ValueError(f"model must be one of {', '.join(MODELS)}, not {model!r}.")
++    require(df, ["Li", "Na", "K", "Ca", "Mg", "Cl", "TDS"] + GROUP_COLUMNS, "the evaluation")
++    w = prepare_model_table(df, target=True)
++    if len(w) < 100:
++        raise ValueError(f"Only {len(w)} wells have positive Li, Na, K, Ca, Mg, Cl and TDS. The evaluation needs at least 100.")
++    X = features.build_features(w)
++    y = features.target(w).values
++    folds, groups = folds_for(protocol, w, seed)
++    floor_log = math.log10(floor)
++    jobs = Parallel(n_jobs=max(1, n_jobs), prefer="processes", return_as="generator_unordered")(
++        delayed(_fold)(model, X, y, groups, label, tr, te, floor_log, seed) for label, tr, te in folds
++    )
++    oofs, ridge, mean = [], [], []
++    for i, (row, oof, ridge_oof, mean_pred) in enumerate(jobs, 1):
++        oofs.append(oof)
++        ridge.append(ridge_oof)
++        mean.append(mean_pred)
++        yield FoldResult(i, str(row["fold"]), int(row["n_test"]), float(row["rmse"]), float(row["r2"]),
++                         cv.rmse(ridge_oof["y"], ridge_oof["pred"]), cv.rmse(oof["y"], mean_pred),
++                         float(row["cls_auc"]))
++    import pandas as pd
++
++    o = pd.concat(oofs, ignore_index=True)
++    r = pd.concat(ridge, ignore_index=True)
++    m = np.concatenate(mean)
++    s = cv.screening_metrics(o["y"], o["pred"], o["sigma"].values, floor_log)
++    yield {
++        "protocol": protocol, "model": model, "n_wells": int(len(w)), "n_folds": len(folds),
++        "rmse": cv.rmse(o["y"], o["pred"]), "r2": cv.r2(o["y"], o["pred"]),
++        "ridge_rmse": cv.rmse(r["y"], r["pred"]), "ridge_r2": cv.r2(r["y"], r["pred"]),
++        "mean_rmse": cv.rmse(o["y"], m), "mean_r2": cv.r2(o["y"], m),
++        "auc": s["auc"], "precision": s["precision"], "recall": s["recall"],
++    }
++
++
++# ---------------------------------------------------------------- prediction
++def fit(df: "pd.DataFrame", model: str = "hgb", seed: int = 0):  # noqa: F821
++    """Fit the model on all usable wells, with the grid chosen on up to five inner folds grouped by basin."""
++    from pwlithium import cv, features
++    from pwlithium.models import make_model
++
++    if model not in MODELS:
++        raise ValueError(f"model must be one of {', '.join(MODELS)}, not {model!r}.")
++    require(df, ["Li", "Na", "K", "Ca", "Mg", "Cl", "TDS", "BASIN"], "the training")
++    w = prepare_model_table(df, target=True)
++    if len(w) < 100:
++        raise ValueError(f"Only {len(w)} training wells are usable. Training needs at least 100.")
++    X = features.build_features(w)
++    y = features.target(w).values
++    groups = w["BASIN"].astype(str).values
++    if len(set(groups)) < 3:  # too few basins for grouped folds, so wells form the groups
++        groups = w.index.astype(str).values
++    params, _ = cv.select_params(model, X, y, groups, seed, k=min(5, len(set(groups))))
++    m = make_model(model, params, seed)
++    m.fit(X, y)
++    return m, list(X.columns), params
++
++
++def predict(fitted, columns: list[str], new: "pd.DataFrame", floor: float = FLOOR, error_sd: float = LOBO_RMSE) -> "pd.DataFrame":  # noqa: F821
++    """Predict Li (mg/L) for new wells, with the probability that Li reaches the floor.
++
++    The probability assumes a normal error of ``error_sd`` in :math:`\\log_{10}` Li, by default the held-out error for a new basin.
++    """
++    import numpy as np
++    import pandas as pd
++    from scipy.stats import norm
++
++    from pwlithium import features
++
++    require(new, ["Na", "K", "Ca", "Mg", "Cl", "TDS"], "the prediction")
++    w = prepare_model_table(new, target=False)
++    if w.empty:
++        raise ValueError("No row has positive Na, K, Ca, Mg, Cl and TDS in mg/L. Fill these columns.")
++    X = features.build_features(w).reindex(columns=columns, fill_value=0.0)
++    p = fitted.predict(X)
++    out = pd.DataFrame({"well_id": w["well_id"] if "well_id" in w.columns else np.arange(1, len(w) + 1)})
++    if "BASIN" in w.columns:
++        out["BASIN"] = w["BASIN"]
++    out["log10_li_pred"] = p
++    out["li_pred_mg_l"] = 10 ** p
++    out["li_low_mg_l"] = 10 ** (p - 1.96 * error_sd)
++    out["li_high_mg_l"] = 10 ** (p + 1.96 * error_sd)
++    out["p_above_floor"] = 1.0 - norm.cdf((math.log10(floor) - p) / error_sd)
++    if "Li" in w.columns:
++        out["li_measured_mg_l"] = pd.to_numeric(w["Li"], errors="coerce")
++    return out
++
++
++def example_new_wells(n: int = 25, seed: int = 7) -> "pd.DataFrame":  # noqa: F821
++    """A small example of wells for prediction, drawn from the bundled table, with their measured Li kept for comparison."""
++    df = read_wells("")
++    w = prepare_model_table(df, target=True).sample(n, random_state=seed)
++    return w[["well_id", "BASIN", *MODEL_COLUMNS, "Li"]].reset_index(drop=True)
++
++
++# ---------------------------------------------------------------- measurement bias
++def measurement_auc(seed: int = 0) -> dict:
++    """Cross-validated AUC of a logistic model that predicts whether a row of the database has a lithium value.
++
++    It follows the original's step 2 on the committed 113,135-row extract and takes about 20 seconds.
++    """
++    from pwlithium import missing, prepare
++
++    raw = prepare.derive(prepare.load_raw(RAW_EXTRACT))
++    rows, _ = prepare.apply_inclusion(raw)
++    rows = prepare.well_key(rows)
++    auc, aucs = missing.measured_auc(rows, seed=seed)
++    return {"n_rows": int(len(rows)), "share_measured": float(rows["li_measured"].mean()),
++            "auc": auc, "auc_folds": aucs}
++
++
++def _clean(value):
++    if isinstance(value, float) and not math.isfinite(value):
++        return None
++    if isinstance(value, dict):
++        return {k: _clean(v) for k, v in value.items()}
++    if isinstance(value, (list, tuple)):
++        return [_clean(v) for v in value]
++    return value
++
++
++def to_json(value: dict) -> str:
++    """JSON text with missing numbers as null."""
++    return json.dumps(_clean(value), allow_nan=False)
+diff --git a/page.py b/page.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..2e0d605f9cc34971590a259e01d43c5b4c4496f4
+--- /dev/null
++++ b/page.py
+@@ -0,0 +1,159 @@
++"""The page of the produced-water lithium workflow, with the data and settings on the left.
++
++The Screen tab runs ``screen`` and ranks basins. The Prediction error tab runs ``evaluate`` and sets the model beside a ridge model and the training mean. The Predict tab runs ``predict``, and the Measurement bias tab runs ``measurement_bias``.
++"""
++
++import csv
++import io
++import json
++
++import perdlit as pl
++
++import lithium_screen as ls
++from workflow import evaluate, measurement_bias, predict, screen
++
++
++def run_line(run: pl.Run, idle: str) -> None:
++    """The state of a run in words."""
++    if run.state == "running":
++        pl.caption("Running. The results fill in as the answers arrive.")
++    elif run.state == "error":
++        pl.markdown(f"**The run failed.** `{run.error}`")
++    elif run.state == "done" and run.started_at and run.finished_at:
++        pl.caption(f"Finished in {run.finished_at - run.started_at:.0f} s.")
++    elif run.state == "detached":
++        pl.caption("The page restarted during this run. Run it again for its results.")
++    else:
++        pl.caption(idle)
++
++
++def csv_rows(text: str) -> list[dict]:
++    return list(csv.DictReader(io.StringIO(text)))
++
++
++def read_upload(label: str, key: str, help: str) -> str:
++    uploaded = pl.file_uploader(label, type=["csv"], key=key, help=help)
++    return uploaded.read().decode("utf-8", errors="replace") if uploaded is not None else ""
++
++
++# --------------------------------------------------------------------- sidebar
++with pl.sidebar:
++    pl.header("Wells")
++    source = pl.radio("Source", ["USGS wells with lithium (bundled)", "Upload CSV"], key="source")
++    table = ""
++    if source == "Upload CSV":
++        table = read_upload("Wells", "upload", "One row per well, with the column names of the bundled table: well_id, IDDB, BASIN, Li, Na, K, Ca, Mg, Cl, TDS in mg/L, and optionally depth_mid_ft, PLAYTYPE and ERA.")
++    pl.header("Screen")
++    floor = pl.number_input("Lithium floor (mg/L)", 1.0, 10000.0, 100.0, 10.0, key="floor")
++    ceiling = pl.number_input("Mg/Li ceiling", 0.1, 10000.0, 10.0, 1.0, key="ceiling", help="Mass ratio. A low ratio makes lithium easier to recover.")
++    min_wells = pl.number_input("Wells for a ranked basin", 2, 1000, 20, 1, key="min_wells")
++    pl.header("Model")
++    protocol = pl.selectbox("Held-out unit", ["lobo", "lodo", "random"], key="protocol", help="lobo leaves one basin out, lodo one dataset, random holds out wells in five folds.")
++    model = pl.selectbox("Model", ["hgb", "ridge"], key="model", help="hgb is gradient boosting, ridge a linear model.")
++    seed = pl.number_input("Random seed", 0, 2**31 - 1, 0, 1, key="seed", help="Sets the random folds.")
++
++upload_missing = source == "Upload CSV" and not table
++
++# ------------------------------------------------------------------------ page
++pl.title("Produced-water lithium screen")
++pl.markdown(
++    "Lithium in U.S. oil and gas produced water from the USGS National Produced Waters Geochemical Database v3.0. "
++    "The screen keeps wells with lithium at or above the floor and an Mg/Li ratio at or below the ceiling. "
++    "A gradient boosting model estimates lithium from major ions, TDS, depth, play type and era, and its error is measured on held-out wells, datasets and basins."
++)
++pl.markdown(f"**Limits of use.** {ls.LIMITS}")
++if upload_missing:
++    pl.caption("Upload a CSV file in the sidebar to begin.")
++
++screen_tab, error_tab, predict_tab, bias_tab = pl.tabs(["Screen", "Prediction error", "Predict", "Measurement bias"], key="tabs")
++
++with screen_tab:
++    screened = pl.button(
++        "Screen wells",
++        callable=screen,
++        kwargs={"table": table, "floor": floor, "ceiling": ceiling, "min_wells": min_wells, "bootstrap": True},
++        key="screen",
++        disabled=upload_missing,
++    )
++    run_line(screened, "The screen takes about 10 seconds for the bundled wells.")
++    if screened.state == "done" and screened.result:
++        result = json.loads(screened.result)
++        a, b, c, d = pl.columns(4)
++        a.metric("Wells with lithium", result["n_wells"])
++        b.metric("At or above the floor", result["n_above_floor"])
++        c.metric("Pass both criteria", result["n_pass"])
++        d.metric("Share passing (%)", round(100 * result["share_pass"], 1))
++        pl.caption(f"{result['n_without_mg']} wells have no Mg value and cannot pass. Intervals are 95 percent bootstrap intervals that resample datasets, then wells.")
++        basins = csv_rows(result["basins"])
++        ranked = [r for r in basins if r["rank"]]
++        pl.subheader("Basins ranked by median lithium")
++        pl.bar_chart([(r["BASIN"], float(r["median_li"])) for r in ranked], labels=["Basin", "Median Li (mg/L)"], height=300)
++        pl.dataframe(basins, height=360)
++        pl.download("Download the basin table", result["basins"].encode(), filename="basins.csv", mime="text/csv", key="basins_csv")
++        pl.caption("The ranking describes wells that were analysed for lithium, not the lithium a basin contains.")
++
++with error_tab:
++    pl.markdown("Error of $\\log_{10}$ Li on wells the model has not seen. A ridge model and the mean of the training wells are scored on the same held-out wells as benchmarks.")
++    scored = pl.button(
++        "Measure the prediction error",
++        callable=evaluate,
++        kwargs={"table": table, "protocol": protocol, "model": model, "seed": seed, "floor": floor, "jobs": 2},
++        key="evaluate",
++        disabled=upload_missing,
++    )
++    run_line(scored, "About 70 seconds for one basin or dataset protocol on two cores, and about 20 seconds for random folds.")
++    n_folds = {"lobo": 22, "lodo": 24, "random": 5}[protocol] if not table else None
++    if n_folds:
++        pl.progress(scored, total=n_folds, field=1, where=(0, "fold"), key="progress")
++    a, b, c = pl.columns(3)
++    a.metric("Model RMSE (log10 Li)", scored, field=4, fmt=".3f", where=(0, "summary"))
++    b.metric("Ridge RMSE", scored, field=6, fmt=".3f", where=(0, "summary"))
++    c.metric("Training-mean RMSE", scored, field=7, fmt=".3f", where=(0, "summary"))
++    a, b, c = pl.columns(3)
++    a.metric("Model R²", scored, field=5, fmt=".2f", where=(0, "summary"))
++    b.metric("AUC at the floor", scored, field=4, fmt=".2f", where=(0, "screen"))
++    c.metric("Precision at the floor", scored, field=5, fmt=".2f", where=(0, "screen"))
++    pl.caption(
++        "Published values for the bundled wells with gradient boosting are RMSE 0.37 for random folds, 0.51 leaving one dataset out and 0.51 leaving one basin out, against 0.79 for the training mean leaving one basin out. "
++        "Ridge regression scores 0.51 out of basin as well, so the boosted model gains nothing over a linear model for a new basin. An RMSE of 0.51 is a factor of about 3 in concentration."
++    )
++    pl.subheader("Held-out folds")
++    pl.feed(
++        scored,
++        fields=[2, 3, 4, 5, 6, 7],
++        labels=["Held-out group", "Wells", "RMSE", "R²", "Ridge RMSE", "Mean RMSE"],
++        where=(0, "fold"),
++        height=320,
++        key="folds",
++        empty="The folds appear as they finish.",
++    )
++
++with predict_tab:
++    pl.markdown("Estimates of lithium for wells without a measurement, from a model trained on the bundled wells. The range and the probability assume the held-out error for a new basin, 0.51 in $\\log_{10}$ Li.")
++    new_table = read_upload("Wells to predict", "predict_upload", "Columns Na, K, Ca, Mg, Cl and TDS in mg/L, and optionally well_id, BASIN, depth_mid_ft, PLAYTYPE and ERA. Without a file, 25 bundled wells serve as an example.")
++    predicted = pl.button(
++        "Predict lithium",
++        callable=predict,
++        kwargs={"table": new_table, "model": model, "floor": floor, "error_sd": ls.LOBO_RMSE, "seed": seed},
++        key="predict",
++    )
++    run_line(predicted, "Training and prediction take about 20 seconds.")
++    if predicted.state == "done" and predicted.result:
++        rows = csv_rows(predicted.result)
++        pl.dataframe(rows, height=360)
++        pl.download("Download the predictions", predicted.result.encode(), filename="lithium_predictions.csv", mime="text/csv", key="pred_csv")
++        if not new_table:
++            pl.caption("The example wells stay out of the training, so their measured lithium is a fair check of the estimates.")
++
++with bias_tab:
++    pl.markdown("Lithium was measured on few rows of the database. A logistic model predicts from TDS, depth, decade, play type and basin whether a row has a lithium value. An AUC near 0.5 would mean that the rows were chosen at random, and the published value is 0.75.")
++    checked = pl.button("Check the measurement bias", callable=measurement_bias, kwargs={"seed": seed}, key="bias")
++    run_line(checked, "The check reads the 113,135-row extract and takes about 20 seconds.")
++    if checked.state == "done" and checked.result:
++        bias = json.loads(checked.result)
++        a, b, c = pl.columns(3)
++        a.metric("Rows", bias["n_rows"])
++        b.metric("Share with lithium (%)", round(100 * bias["share_measured"], 1))
++        c.metric("AUC", round(bias["auc"], 3))
++
++pl.caption("Data from the USGS National Produced Waters Geochemical Database v3.0 (doi:10.5066/P9DSRCZJ), public domain. Method and code by Ethan Levy, MIT licence.")
+diff --git a/perd.toml b/perd.toml
+new file mode 100644
+index 0000000000000000000000000000000000000000..e73cac73f82a1ea159c3a73cc39797c705459f60
+--- /dev/null
++++ b/perd.toml
+@@ -0,0 +1,17 @@
++# PERD's build and Store settings for this workflow.
++# Guide: https://perd.app/docs/workflows/publishing/#compute-class-perdtoml
++
++[compute]
++# small is 2 vCPU and 8 GiB. The main operation, evaluate leaving one basin
++# out with gradient boosting on the 3,921 bundled wells, took 70 s on two
++# cores with two worker processes and peaked at 695 MB for the whole process
++# tree. Random folds take about 20 s, screen about 10 s, predict about 20 s
++# and measurement_bias about 20 s.
++class = "small"
++
++[workflow]
++summary = "Screening of U.S. produced water for lithium with basin rankings and bootstrap intervals, and a gradient boosting model of lithium scored on held-out wells, datasets and basins beside ridge and mean benchmarks, on the USGS National Produced Waters Geochemical Database v3.0."
++tags = ["produced-water", "lithium", "geochemistry", "usgs", "screening", "gradient-boosting", "cross-validation"]
++category = "Produced water"
++license = "MIT"
++homepage = "https://github.com/ethannol/produced-water-lithium"
+diff --git a/requirements.txt b/requirements.txt
+new file mode 100644
+index 0000000000000000000000000000000000000000..61b83b445147a0b56501693fe9aad520219f869f
+--- /dev/null
++++ b/requirements.txt
+@@ -0,0 +1,10 @@
++# The workflow's own Python dependencies. The build installs perd-worker
++# itself, so it is not listed here. Versions follow the uv.lock of the
++# original where the environment allows it.
++numpy==2.4.1
++pandas==3.0.6
++scipy==1.18.1
++scikit-learn==1.9.1
++joblib==1.6.0
++# openpyxl is needed only by the original's extraction code and its tests.
++openpyxl==3.1.5
+diff --git a/tests/conftest.py b/tests/conftest.py
+index fb7847dbe038835798f6008a3fdf771e65a45132..842fe92afd97f3c89c6af72b98743e9d7f7cb60c 100644
+--- a/tests/conftest.py
++++ b/tests/conftest.py
+@@ -1,5 +1,13 @@
++import sys
++from pathlib import Path
++
+ import pytest
+ 
++# The workflow and the page import as top-level modules, as on PERD.
++sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
++# The study code of the original lives in src/pwlithium.
++sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
++
+ 
+ @pytest.fixture(autouse=True)
+ def _isolate_cairn(tmp_path, monkeypatch):
+diff --git a/tests/test_lithium_screen.py b/tests/test_lithium_screen.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..8c2e9a8371dbf9c25f79fbd5b0c02fe4931192bf
+--- /dev/null
++++ b/tests/test_lithium_screen.py
+@@ -0,0 +1,85 @@
++"""Tests of the method module against the published results of the original."""
++
++import io
++
++import numpy as np
++import pandas as pd
++import pytest
++
++import lithium_screen as ls
++
++
++def synthetic_wells(n: int = 240, seed: int = 0) -> pd.DataFrame:
++    """Wells in four basins and four datasets, with lithium tied to Cl and TDS."""
++    rng = np.random.default_rng(seed)
++    basin = np.repeat(["A", "B", "C", "D"], n // 4)
++    cl = 10 ** rng.uniform(3, 5.2, n)
++    na, ca = cl * rng.uniform(0.4, 0.6, n), cl * rng.uniform(0.05, 0.2, n)
++    mg, k = cl * rng.uniform(0.01, 0.04, n), cl * rng.uniform(0.005, 0.02, n)
++    li = 10 ** (np.log10(cl) - 3.2 + rng.normal(0, 0.15, n))
++    return pd.DataFrame({
++        "well_id": [f"w{i}" for i in range(n)], "IDDB": np.repeat(["d1", "d2", "d3", "d4"], n // 4), "BASIN": basin,
++        "Li": li, "Na": na, "K": k, "Ca": ca, "Mg": mg, "Cl": cl, "TDS": na + k + ca + mg + cl,
++        "depth_mid_ft": rng.uniform(2000, 12000, n), "PLAYTYPE": "Sedimentary", "ERA": "Paleozoic",
++    })
++
++
++def test_the_bundled_screen_matches_the_published_counts():
++    r = ls.screen_wells(ls.read_wells(""), bootstrap=False)
++    assert (r["n_wells"], r["n_above_floor"], r["n_pass"], r["n_basins_ranked"]) == (4141, 261, 100, 22)
++    top = pd.read_csv(io.StringIO(r["basins"])).head(3)
++    assert list(top["BASIN"]) == ["Amarillo Arch", "Arkla", "Appalachian"]
++    assert list(top["median_li"]) == pytest.approx([181, 67, 54.7])
++
++
++def test_the_bootstrap_interval_matches_the_published_interval():
++    wells = ls.read_wells("")
++    r = ls.screen_wells(wells.loc[wells["BASIN"] == "Amarillo Arch"], n_boot=1000)
++    row = pd.read_csv(io.StringIO(r["basins"])).iloc[0]
++    assert (row["median_lo"], row["median_hi"]) == pytest.approx((34, 299))
++
++
++def test_ridge_leaving_one_basin_out_reproduces_the_ledger():
++    items = list(ls.evaluate(ls.read_wells(""), "lobo", "ridge", n_jobs=2))
++    summary = items[-1]
++    assert summary["n_wells"] == 3921 and summary["n_folds"] == 22
++    assert summary["rmse"] == pytest.approx(0.505942, abs=1e-6)  # model.lobo.ridge.rmse_pooled
++    assert summary["mean_rmse"] > summary["rmse"]
++    assert len(items) == 23
++
++
++def test_the_evaluation_runs_on_a_small_table_and_beats_the_mean():
++    items = list(ls.evaluate(synthetic_wells(), "lobo", "hgb", n_jobs=1))
++    folds, summary = items[:-1], items[-1]
++    assert sorted(f.label for f in folds) == ["A", "B", "C", "D"]
++    assert summary["rmse"] < summary["mean_rmse"]
++
++
++def test_the_boosted_model_does_not_depend_on_its_seed():
++    w = synthetic_wells()
++    a = ls.predict(*ls.fit(w, "hgb", 0)[:2], w)
++    b = ls.predict(*ls.fit(w, "hgb", 5)[:2], w)
++    assert np.allclose(a["log10_li_pred"], b["log10_li_pred"])
++
++
++def test_prediction_fits_new_wells_and_skips_unusable_rows():
++    w = synthetic_wells()
++    fitted, columns, _ = ls.fit(w, "ridge")
++    new = w.drop(columns=["Li", "depth_mid_ft", "PLAYTYPE", "ERA"]).head(5).copy()
++    new.loc[0, "Mg"] = np.nan
++    out = ls.predict(fitted, columns, new)
++    assert len(out) == 4
++    assert np.all((out["li_low_mg_l"] < out["li_pred_mg_l"]) & (out["li_pred_mg_l"] < out["li_high_mg_l"]))
++    assert out["p_above_floor"].between(0, 1).all()
++
++
++@pytest.mark.parametrize("call, message", [
++    (lambda: ls.read_wells("a,b\n"), "no rows"),
++    (lambda: ls.screen_wells(pd.DataFrame({"Li": [1.0]})), "no column Mg, BASIN"),
++    (lambda: list(ls.evaluate(synthetic_wells(), "lobo", "svm")), "model"),
++    (lambda: list(ls.evaluate(synthetic_wells(), "region", "hgb")), "protocol"),
++    (lambda: list(ls.evaluate(synthetic_wells().head(50), "random", "hgb")), "at least 100"),
++])
++def test_bad_input_is_refused(call, message):
++    with pytest.raises(ValueError, match=message):
++        call()
+diff --git a/tests/test_perd_checks.py b/tests/test_perd_checks.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..7d76b5e4b00b1a2a0d9e74994c8056f10ee14892
+--- /dev/null
++++ b/tests/test_perd_checks.py
+@@ -0,0 +1,44 @@
++"""PERD's pre-publish checks, run locally. Copy this file unchanged."""
++
++import tomllib
++from pathlib import Path
++
++from perd_worker.compiler import compile_contract
++
++import workflow
++
++ROOT = Path(__file__).resolve().parents[1]
++
++
++def test_the_operations_compile_as_on_perd():
++    assert workflow.workflow.ops
++    assert compile_contract("rework", workflow.workflow) is not None
++
++
++def test_perd_toml_passes_the_build_schema():
++    data = tomllib.loads((ROOT / "perd.toml").read_text())
++    assert set(data) <= {"compute", "workflow"}
++    assert set(data["compute"]) <= {"class", "disk"}
++    assert data["compute"]["class"] in {"small", "medium", "large", "gpu_t4"}
++    meta = data["workflow"]
++    assert set(meta) <= {"summary", "tags", "category", "license", "homepage"}
++    assert 0 < len(meta["summary"]) <= 500
++    assert len(meta["tags"]) <= 12 and all(len(tag) <= 32 for tag in meta["tags"])
++    assert all(len(meta.get(key, "")) <= 200 for key in ("category", "license", "homepage"))
++
++
++def test_the_requirements_leave_perd_worker_to_the_build():
++    lines = (ROOT / "requirements.txt").read_text().splitlines()
++    assert not any(line.strip().lower().startswith(("perd-worker", "perd_worker")) for line in lines)
++
++
++def test_the_icon_is_within_the_limit():
++    icon = ROOT / "favicon.ico"
++    assert not icon.exists() or icon.stat().st_size <= 256 * 1024
++
++
++def test_the_page_renders_and_runs_an_operation():
++    from perdlit._script import check_page
++
++    summary = check_page("page", "workflow")
++    assert summary["buttons"]
+diff --git a/tests/test_workflow.py b/tests/test_workflow.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..d8a47dd2d11d3f79b6e5db9dcdc5d163a14bf3ad
+--- /dev/null
++++ b/tests/test_workflow.py
+@@ -0,0 +1,112 @@
++"""Tests of the operations, called as PERD calls them."""
++
++import asyncio
++import io
++import json
++import math
++
++import pandas as pd
++import pytest
++from tests.test_lithium_screen import synthetic_wells
++
++import workflow
++
++
++def collect(stream):
++    async def run():
++        return [item async for item in stream]
++
++    return asyncio.run(run())
++
++
++async def items(values):
++    for v in values:
++        yield v
++
++
++def test_the_operations_are_registered_with_four_kinds():
++    ops = workflow.workflow.ops
++    assert sorted(ops) == ["evaluate", "measurement_bias", "predict", "predict_stream", "screen", "screen_stream"]
++    assert {op.mode for op in ops.values()} == {"unary", "input_stream", "output_stream", "bi_di"}
++
++
++def test_importing_the_workflow_loads_no_heavy_package():
++    import subprocess
++    import sys
++
++    code = "import sys, workflow; print('sklearn' in sys.modules or 'pandas' in sys.modules)"
++    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, cwd=workflow.__file__.rsplit("/", 1)[0])
++    assert out.stdout.strip() == "False"
++
++
++def test_screen_returns_the_published_counts():
++    r = json.loads(asyncio.run(workflow.screen(bootstrap=False)))
++    assert (r["n_wells"], r["n_above_floor"], r["n_pass"]) == (4141, 261, 100)
++
++
++def test_evaluate_streams_folds_then_the_summary():
++    rows = collect(workflow.evaluate(table=synthetic_wells().to_csv(index=False), protocol="lodo", jobs=1))
++    types = workflow.workflow.ops["evaluate"].output_item_types
++    assert all(tuple(type(v) for v in row) == types for row in rows)
++    kinds = [r[0] for r in rows]
++    assert kinds == ["fold"] * 4 + ["summary", "screen"]
++    assert [r[1] for r in rows[:4]] == [1, 2, 3, 4]
++    summary = rows[4]
++    assert summary[3] == 240 and summary[4] < summary[7]
++
++
++def test_predict_example_keeps_the_measured_lithium_out_of_training():
++    out = pd.read_csv(io.StringIO(asyncio.run(workflow.predict(model="ridge"))))
++    assert len(out) == 25
++    err = (out["log10_li_pred"] - out["li_measured_mg_l"].map(math.log10)).abs()
++    assert err.median() < 0.6
++
++
++def test_screen_stream_counts_by_basin():
++    wells = [("a", "Arkla", 150.0, 900.0), ("b", "Arkla", 150.0, -1.0), ("c", "Permian", 20.0, 100.0)]
++    r = json.loads(asyncio.run(workflow.screen_stream(items(wells))))
++    assert (r["n_wells"], r["n_above_floor"], r["n_pass"], r["passed"]) == (3, 2, 1, ["a"])
++    assert r["basins"]["Arkla"] == {"wells": 2, "above_floor": 2, "pass": 1}
++
++
++def test_predict_stream_answers_each_well():
++    wells = [
++        ("a", 60000.0, 1000.0, 20000.0, 3000.0, 140000.0, 230000.0, 8000.0, "Sedimentary", "Mesozoic"),
++        ("b", 0.0, 1.0, 1.0, 1.0, 1.0, 1.0, 0.0, "", ""),
++    ]
++    rows = collect(workflow.predict_stream(items(wells), model="ridge"))
++    assert [r[0] for r in rows] == ["a", "b"]
++    assert rows[0][2] < rows[0][1] < rows[0][3] and 0 <= rows[0][4] <= 1
++    assert math.isnan(rows[1][1])
++
++
++def test_measurement_bias_reproduces_the_published_auc():
++    r = json.loads(asyncio.run(workflow.measurement_bias()))
++    assert r["auc"] == pytest.approx(0.749327, abs=1e-5)  # miss.auc
++    assert r["n_rows"] == 112335
++
++
++@pytest.mark.parametrize("call, message", [
++    (lambda: workflow.screen(floor=-1), "floor"),
++    (lambda: workflow.screen(table="x,y\n1,2"), "no column"),
++    (lambda: workflow.predict(error_sd=float("nan")), "error_sd"),
++    (lambda: workflow.measurement_bias(seed=-3), "seed"),
++])
++def test_bad_arguments_of_unary_operations_are_refused(call, message):
++    with pytest.raises(ValueError, match=message):
++        asyncio.run(call())
++
++
++@pytest.mark.parametrize("call, message", [
++    (lambda: workflow.evaluate(protocol="region"), "protocol"),
++    (lambda: workflow.evaluate(jobs=0), "jobs"),
++    (lambda: workflow.predict_stream(items([]), model="svm"), "model"),
++])
++def test_bad_arguments_of_streams_are_refused(call, message):
++    with pytest.raises(ValueError, match=message):
++        collect(call())
++
++
++def test_an_empty_stream_is_refused():
++    with pytest.raises(ValueError, match="no wells"):
++        asyncio.run(workflow.screen_stream(items([])))
+diff --git a/workflow.py b/workflow.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..24003d17805c0426fa81c7c470bd97826e0e6288
+--- /dev/null
++++ b/workflow.py
+@@ -0,0 +1,239 @@
++"""Produced-water lithium screening as a PERD workflow.
++
++The operations serve the method of Ethan Levy's produced-water-lithium study on the USGS National Produced Waters Geochemical Database v3.0. ``screen`` applies the lithium and Mg/Li screen and ranks basins. ``evaluate`` measures the prediction error of the lithium model on held-out wells, datasets or basins, beside a ridge model and the training mean. ``predict`` and ``predict_stream`` estimate lithium for wells without a measurement. ``screen_stream`` screens wells sent one at a time. ``measurement_bias`` repeats the check that lithium was not measured at random. The method lives in ``lithium_screen.py`` and ``src/pwlithium``.
++"""
++
++from __future__ import annotations
++
++import asyncio
++import math
++import threading
++from typing import Any, AsyncIterator, Iterator
++
++from perd_worker import WorkflowStreamInput, WorkflowStreamOutput, workflow
++
++import lithium_screen as ls
++
++MAX_TABLE = 50_000_000  # characters of CSV text
++
++
++def _check(name: str, value: float, low: float, high: float) -> None:
++    if not (isinstance(value, (int, float)) and math.isfinite(value) and low <= value <= high):
++        raise ValueError(f"{name} must lie between {low} and {high}, not {value}.")
++
++
++def _check_table(name: str, table: str) -> None:
++    if len(table) > MAX_TABLE:
++        raise ValueError(f"{name} holds {len(table):,} characters, more than the limit of {MAX_TABLE:,}. Send fewer rows.")
++
++
++async def _from_thread(items: Iterator[Any]) -> AsyncIterator[Any]:
++    """Run a blocking iterator in a thread, so the worker stays responsive.
++
++    The thread stops at its next item after the caller cancels the job.
++    """
++    loop = asyncio.get_running_loop()
++    queue: asyncio.Queue[Any] = asyncio.Queue()
++    cancelled = threading.Event()
++    finished = object()
++
++    def work() -> None:
++        try:
++            for item in items:
++                if cancelled.is_set():
++                    return
++                loop.call_soon_threadsafe(queue.put_nowait, item)
++        finally:
++            if not cancelled.is_set():
++                loop.call_soon_threadsafe(queue.put_nowait, finished)
++
++    task = asyncio.ensure_future(asyncio.to_thread(work))
++    try:
++        while (item := await queue.get()) is not finished:
++            yield item
++        await task  # raises the error of the thread, if any
++    finally:
++        cancelled.set()
++
++
++@workflow.unary
++async def screen(
++    table: str = "",
++    floor: float = 100.0,
++    ceiling: float = 10.0,
++    min_wells: int = 20,
++    bootstrap: bool = True,
++) -> str:
++    """Screen wells for lithium and rank basins by their median lithium.
++
++    ``table`` is a CSV text with one row per well and at least the columns BASIN, Li and Mg in mg/L, and optionally IDDB for the dataset. Empty, it stands for the 4,141 bundled wells of the USGS database. A well passes when Li reaches ``floor`` and Mg/Li stays at or below ``ceiling``. Basins with at least ``min_wells`` wells are ranked, with bootstrap intervals that resample datasets and then wells when ``bootstrap`` is set.
++
++    The result is JSON text with the counts and the basin table as CSV text under ``basins``.
++    """
++    _check_table("table", table)
++    _check("floor", floor, 0.001, 100_000)
++    _check("ceiling", ceiling, 0.001, 100_000)
++    _check("min_wells", min_wells, 2, 100_000)
++
++    def work() -> str:
++        return ls.to_json(ls.screen_wells(ls.read_wells(table), floor, ceiling, int(min_wells), bootstrap))
++
++    return await asyncio.to_thread(work)
++
++
++@workflow.output_stream
++async def evaluate(
++    table: str = "",
++    protocol: str = "lobo",
++    model: str = "hgb",
++    seed: int = 0,
++    floor: float = 100.0,
++    jobs: int = 2,
++) -> WorkflowStreamOutput[str, int, str, int, float, float, float, float]:
++    """Measure the prediction error of log10 lithium on held-out folds.
++
++    ``protocol`` is ``"random"`` for five random folds by well, ``"lodo"`` to leave one dataset out or ``"lobo"`` to leave one basin out, for datasets and basins with at least 20 usable wells. ``model`` is ``"hgb"`` for gradient boosting or ``"ridge"`` for ridge regression. The grid of the model is chosen inside the training part of each fold. ``table`` is a CSV text with the columns of the bundled table, at least well_id, IDDB, BASIN, Li, Na, K, Ca, Mg, Cl and TDS, and optionally depth_mid_ft, PLAYTYPE and ERA. Empty, it stands for the bundled wells. ``seed`` sets the random folds and ``jobs`` the number of parallel processes.
++
++    The answers are rows of eight fields, and field 0 names their kind.
++
++    - ``("fold", folds done, held-out group, wells, RMSE, R2, ridge RMSE, mean RMSE)``
++    - ``("summary", folds, protocol, wells, RMSE, R2, ridge RMSE, mean RMSE)``
++    - ``("screen", folds, protocol, wells, AUC, precision, recall, ridge R2)`` for the floor
++    """
++    _check_table("table", table)
++    if protocol not in ls.PROTOCOLS:
++        raise ValueError(f"protocol must be one of {', '.join(ls.PROTOCOLS)}, not {protocol!r}.")
++    if model not in ls.MODELS:
++        raise ValueError(f"model must be one of {', '.join(ls.MODELS)}, not {model!r}.")
++    _check("seed", seed, 0, 2**31 - 1)
++    _check("floor", floor, 0.001, 100_000)
++    _check("jobs", jobs, 1, 16)
++
++    def rows() -> Iterator[tuple]:
++        df = ls.read_wells(table)
++        for item in ls.evaluate(df, protocol, model, int(seed), int(jobs), floor):
++            if isinstance(item, ls.FoldResult):
++                yield ("fold", item.index, item.label, item.n_test, item.rmse, item.r2, item.ridge_rmse, item.mean_rmse)
++            else:
++                yield ("summary", item["n_folds"], protocol, item["n_wells"], item["rmse"], item["r2"], item["ridge_rmse"], item["mean_rmse"])
++                yield ("screen", item["n_folds"], protocol, item["n_wells"], item["auc"], item["precision"], item["recall"], item["ridge_r2"])
++
++    async for row in _from_thread(rows()):
++        yield row
++
++
++@workflow.unary
++async def predict(
++    table: str = "",
++    train_table: str = "",
++    model: str = "hgb",
++    floor: float = 100.0,
++    error_sd: float = 0.512,
++    seed: int = 0,
++) -> str:
++    """Predict lithium for wells without a measurement, with the chance that it reaches the floor.
++
++    ``table`` is a CSV text with the columns Na, K, Ca, Mg, Cl and TDS in mg/L, and optionally well_id, BASIN, depth_mid_ft, PLAYTYPE (Sedimentary, Shale or Coal) and ERA (Paleozoic, Mesozoic, Cenozoic or Precambrian). Empty, it stands for 25 bundled wells whose measured Li is kept for comparison, and these wells then stay out of the bundled training wells. ``train_table`` holds the training wells, with the bundled wells as default. ``error_sd`` is the error in log10 Li assumed for the range and the probability, by default the held-out error for a new basin.
++
++    The result is CSV text with one row per usable well.
++    """
++    _check_table("table", table)
++    _check_table("train_table", train_table)
++    if model not in ls.MODELS:
++        raise ValueError(f"model must be one of {', '.join(ls.MODELS)}, not {model!r}.")
++    _check("floor", floor, 0.001, 100_000)
++    _check("error_sd", error_sd, 0.01, 5)
++    _check("seed", seed, 0, 2**31 - 1)
++
++    def work() -> str:
++        train = ls.read_wells(train_table)
++        if table.strip():
++            new = ls.read_wells(table)
++        else:
++            new = ls.example_new_wells()
++            if not train_table.strip():
++                # the example wells stay out of the training, so their measured Li is a fair check
++                train = train.loc[~train["well_id"].isin(new["well_id"])]
++        fitted, columns, _ = ls.fit(train, model, int(seed))
++        return ls.predict(fitted, columns, new, floor, error_sd).to_csv(index=False, float_format="%.5g")
++
++    return await asyncio.to_thread(work)
++
++
++@workflow.input_stream
++async def screen_stream(
++    wells: WorkflowStreamInput[str, str, float, float],
++    floor: float = 100.0,
++    ceiling: float = 10.0,
++) -> str:
++    """Screen wells sent one at a time and count them by basin.
++
++    The stream carries ``(well_id, basin, Li, Mg)`` with the concentrations in mg/L. A negative Mg stands for a missing value, and such a well cannot pass. The result is JSON text with the totals and, for each basin, the wells, the wells above the floor and the wells that pass.
++    """
++    _check("floor", floor, 0.001, 100_000)
++    _check("ceiling", ceiling, 0.001, 100_000)
++    basins: dict[str, list[int]] = {}
++    passed: list[str] = []
++    n = 0
++    async for well_id, basin, li, mg in wells:
++        if not (math.isfinite(li) and li >= 0):
++            raise ValueError(f"Well {well_id!r} has Li {li}. Send a concentration of zero or more in mg/L.")
++        n += 1
++        above = li >= floor
++        ok = above and math.isfinite(mg) and mg >= 0 and li > 0 and mg / li <= ceiling
++        counts = basins.setdefault(basin or "Unknown", [0, 0, 0])
++        counts[0] += 1
++        counts[1] += int(above)
++        counts[2] += int(ok)
++        if ok:
++            passed.append(well_id)
++    if n == 0:
++        raise ValueError("The stream held no wells. Send at least one (well_id, basin, Li, Mg) item.")
++    return ls.to_json({
++        "n_wells": n,
++        "n_above_floor": sum(c[1] for c in basins.values()),
++        "n_pass": len(passed),
++        "passed": passed[:1000],
++        "basins": {b: {"wells": c[0], "above_floor": c[1], "pass": c[2]} for b, c in sorted(basins.items())},
++    })
++
++
++@workflow.bi_di
++async def predict_stream(
++    wells: WorkflowStreamInput[str, float, float, float, float, float, float, float, str, str],
++    model: str = "hgb",
++    floor: float = 100.0,
++    error_sd: float = 0.512,
++) -> WorkflowStreamOutput[str, float, float, float, float]:
++    """Predict lithium for wells sent one at a time, with a model trained on the bundled wells.
++
++    The stream carries ``(well_id, Na, K, Ca, Mg, Cl, TDS, depth_ft, play type, era)`` with the concentrations in mg/L and a depth of zero or less for an unknown depth. The answers are ``(well_id, predicted Li in mg/L, low end, high end, probability of reaching the floor)``, where the range covers 95 percent for a normal error of ``error_sd`` in log10 Li. A well with a missing or non-positive concentration comes back with NaN values.
++    """
++    if model not in ls.MODELS:
++        raise ValueError(f"model must be one of {', '.join(ls.MODELS)}, not {model!r}.")
++    _check("floor", floor, 0.001, 100_000)
++    _check("error_sd", error_sd, 0.01, 5)
++    fitted, columns, _ = await asyncio.to_thread(ls.fit, ls.read_wells(""), model, 0)
++    import pandas as pd
++
++    nan = float("nan")
++    async for well_id, na, k, ca, mg, cl, tds, depth, play, era in wells:
++        row = {"well_id": well_id, "Na": na, "K": k, "Ca": ca, "Mg": mg, "Cl": cl, "TDS": tds,
++               "depth_mid_ft": depth if depth > 0 else None, "PLAYTYPE": play, "ERA": era}
++        values = [na, k, ca, mg, cl, tds]
++        if not all(math.isfinite(v) and v > 0 for v in values):
++            yield (well_id, nan, nan, nan, nan)
++            continue
++        out = await asyncio.to_thread(ls.predict, fitted, columns, pd.DataFrame([row]), floor, error_sd)
++        r = out.iloc[0]
++        yield (well_id, float(r["li_pred_mg_l"]), float(r["li_low_mg_l"]), float(r["li_high_mg_l"]), float(r["p_above_floor"]))
++
++
++@workflow.unary
++async def measurement_bias(seed: int = 0) -> str:
++    """Check whether lithium was measured at random across the rows of the database.
++
++    A logistic model predicts from TDS, depth, decade, play type and basin whether a row has a lithium value, scored on five folds grouped by well. An AUC near 0.5 would mean measurement at random. It reads the committed 113,135-row extract and takes about 20 seconds. The result is JSON text with the rows, the share measured and the AUC of each fold.
++    """
++    _check("seed", seed, 0, 2**31 - 1)
++    return ls.to_json(await asyncio.to_thread(ls.measurement_auc, int(seed)))
