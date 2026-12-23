@@ -1,0 +1,1750 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index c1666634712d13f538a9992376a74e757d61dfc8..4c38f51f51856f768910ce6572b54406ca342a06 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -1,50 +1,8 @@
+ # Changelog
+ 
+-## v1.0.0
++## 0.1.0
+ 
+-**Fracture design bridge and sensitivity analysis**
+-
+-- Added `dfit.fracdesign` module: derives Carter leakoff coefficient, fluid
+-  efficiency, PKN fracture geometry, treatment pressures, and fluid volumes
+-  directly from DFIT interpretation outputs. Closes the loop from test to
+-  treatment design.
+-- Added notebook `08_fracture_design_bridge.ipynb`: full walkthrough from DFIT
+-  interpretation to hydraulic fracture treatment design, including a
+-  quantitative comparison of DFIT-calibrated vs naive (no-DFIT) design.
+-- Added notebook `07_sensitivity_analysis.ipynb`: systematic study of how gauge
+-  noise, sampling rate, and pump time degrade closure pick accuracy,
+-  leakoff classification, and ISIP recovery. Includes a bootstrap confidence
+-  interval on closure pressure (200 realisations at realistic noise levels).
+-- Added notebook `06_field_data_example.ipynb`: end-to-end interpretation of a
+-  realistic field-analog DFIT built from published Well 1 parameters (Siddiqui
+-  & Qureshi, MPL v2.0), pump time 518 s.
+-- Added `data/well1_field_analog.csv`: field-analog dataset with realistic
+-  gauge noise and non-round pump time.
+-- Bumped version to 1.0.0.
+-
+-## v0.9.0
+-
+-**Core toolkit**
+-
+-- `dfit.gfunction`: Nolte g- and G-functions (both leakoff bounds), inverse
+-  G-to-time mapping, superposition time, sqrt-of-shut-in time.
+-- `dfit.derivatives`: Bourdet windowed log-derivative, semilog G*dP/dG
+-  derivative with industry sign convention, moving-average smoothing.
+-- `dfit.isip`: ISIP estimation by log-time extrapolation with wellbore-
+-  decompression correction; forward model of early pressure decay from
+-  tortuosity and wellbore stiffness.
+-- `dfit.leakoff`: automated classification into the four Barree leakoff
+-  regimes (normal, pressure-dependent, height-recession/transverse-storage,
+-  fracture-tip-extension) with confidence scores.
+-- `dfit.closure`: automated fracture-closure pick from G*dP/dG departure;
+-  net-pressure calculation.
+-- `dfit.afterclosure`: log-log after-closure flow-regime detection; refuses
+-  to report radial flow unless statistically supported (Barree 2015).
+-- `dfit.synthetic`: forward-model synthetic DFITs for all four leakoff
+-  regimes with exact ground truth.
+-- `dfit.workflow`: one-call end-to-end DFIT interpretation pipeline.
+-- 59 unit tests, 5 teaching notebooks (G-function through Barree validation),
+-  4 synthetic sample datasets, methodology documentation.
+-- Validation against SPE-169539-PA: wellbore-decompression model reproduces
+-  the paper's worked example to the psi; G-function bounds match Nolte (1979)
+-  exactly (4/3 and pi/2).
++- First version as a PERD workflow, built on version 2.0.0 of the dfit-pressure-diagnostics toolkit of Tarun Joshi. The changelog of the original is in [docs/UPSTREAM_CHANGELOG.md](docs/UPSTREAM_CHANGELOG.md).
++- Three operations make a synthetic DFIT, interpret one DFIT and evaluate the method on synthetic data with a known answer.
++- The evaluation scores the method without the true closure G by default. An option restores the scoring of the original, which repeats the published DFITBench accuracy.
++- A nearest-centroid classifier, the majority class and the peak of the semilog derivative stand beside the results of the method as benchmarks.
+diff --git a/README.md b/README.md
+index db24935948128c8a317646d7aa2b834be6da2e78..f290045ff51c58e35b0bc169af440de8cbd954e6 100644
+--- a/README.md
++++ b/README.md
+@@ -1,217 +1,85 @@
+-# dfit-pressure-diagnostics
++# DFIT pressure diagnostics
+ 
+-**An open-source Python toolkit for Diagnostic Fracture Injection Test (DFIT) interpretation.**
++This [PERD](https://perd.app) workflow interprets a diagnostic fracture injection test (DFIT) from its pressure falloff. It adapts the [dfit-pressure-diagnostics toolkit](https://github.com/tarunjoshi03/dfit-pressure-diagnostics) of Tarun Joshi, version 2.0.0, developed at the Harold Vance Department of Petroleum Engineering of Texas A&M University. The original README is in [docs/UPSTREAM_README.md](docs/UPSTREAM_README.md), and the `dfit` package, the notebooks and the data keep their folders.
+ 
+-G-function before-closure analysis, automated fracture-closure picking, leakoff-regime classification, after-closure flow-regime analysis, probabilistic uncertainty quantification, fracture design bridge, and a synthetic DFIT generator - in one documented, tested package.
++## Method
+ 
+-Developed as part of DFIT pressure-diagnostics research in the Harold Vance Department of Petroleum Engineering at Texas A&M University.
++A DFIT pumps a small volume of fluid into a formation, shuts the well in and records the pressure decline. The toolkit maps the shut-in time onto the G-function of Nolte and examines the semilog derivative $G\,dP/dG$. Its shape relative to a straight line through the origin indicates one of four leakoff regimes after Barree and co-authors, namely normal leakoff, pressure-dependent leakoff, fracture-height recession and fracture-tip extension. The closure picker fits that line to the early part of the curve and takes closure where the derivative falls persistently below it. The probabilistic classifier repeats the classification and the closure pick on 200 copies of the record with added gauge noise, and it reports regime probabilities and the P10 to P90 range of the closure pick.
+ 
+----
++## Operations
+ 
+-## Why this exists
++| Operation | Purpose | Answers |
++| --- | --- | --- |
++| `synthetic_dfit` | Makes a synthetic DFIT with the generator of the original | CSV text with a known answer |
++| `interpret` | Classifies the leakoff regime and picks closure for one DFIT | A stream of the G-function curve, the regime probabilities, the closure picks, ISIP and net pressure |
++| `evaluate` | Scores the method and simple benchmarks on synthetic DFITs | A stream of per-record results, then the accuracy and the closure error of each method |
+ 
+-DFITs are small pump-in/falloff tests that yield closure stress, net pressure, leakoff mechanism, pore pressure, and permeability - the inputs that calibrate every hydraulic-fracture design. Yet, as Barree, Miskimins and Gilbert document in SPE-169539-PA, a large fraction of tests are misanalysed: ISIP is read off the wrong point, closure is picked inside a pressure-dependent-leakoff hump, and a pseudo-radial flow regime is forced out of data that never developed one.
++The page runs `interpret` and `evaluate`, plots the G-function curves and places the derivative-peak benchmark beside the closure pick of the method.
+ 
+-The open-source tooling for DFITs is thin. A couple of G-function plotters exist, but there is no clean, well-documented Python package that brings together:
++## Input data
+ 
+-- **before-closure** G-function diagnostics with proper noise-tolerant derivatives,
+-- **leakoff-regime classification** into the four canonical Barree signatures,
+-- **after-closure** flow-regime analysis that refuses to over-call radial flow,
+-- a **probabilistic classifier** that outputs regime probabilities and closure stress confidence intervals, and
+-- a **synthetic data generator** so the whole workflow can be exercised without proprietary well data.
++The page opens with a synthetic DFIT from the generator, with its ground truth beside the results. Five bundled synthetic records are also available. Other tests need a CSV file with the columns below, in time order.
+ 
+-This toolkit fills that gap.
++| Column | Content |
++| --- | --- |
++| `time_min` | Time from the start of injection, in minutes |
++| `pressure_psi` | Bottomhole pressure, in psi |
++| `rate_bpm` | Injection rate, in barrels per minute, above zero during injection and zero during the shut-in |
+ 
+----
++The pumping time is the time of the last row with a rate above zero. The gauge noise for the bootstrap is estimated from the data unless it is given.
+ 
+-## Install
++## Accuracy
+ 
+-```bash
+-git clone https://github.com/tarunjoshi03/dfit-pressure-diagnostics.git
+-cd dfit-pressure-diagnostics
+-pip install -e .
+-```
+-
+-Requires Python 3.9+, NumPy, SciPy, Matplotlib, and pandas.
+-
+----
+-
+-## Quick start
+-
+-```python
+-import dfit
+-
+-# 1. Generate a synthetic DFIT with known ground truth
+-d = dfit.generate_dfit(
+-    regime="pressure_dependent",
+-    isip_psi=8000, closure_pressure_psi=6800, closure_G=6.0, seed=7,
+-)
+-
+-# 2. Run the full interpretation pipeline
+-result = dfit.analyze_dfit(d.time_min, d.pressure_psi, d.rate_bpm)
+-print(result.summary())
+-```
+-
+-```
+-DFIT INTERPRETATION SUMMARY
+-========================================
+-ISIP                 : 8,000 psi
+-Leakoff regime       : pressure_dependent (confidence 0.80)
+-Closure G            : 6.94
+-Closure pressure     : 6,083 psi
+-Closure time         : 62.2 min
+-Net pressure         : 1,917 psi
+-After-closure regime : undeveloped
+-Radial flow supported: False
+-Pore pressure        : not estimated
+-```
+-
+-```python
+-# 3. Probabilistic classification with closure stress uncertainty
+-from dfit.probabilistic import probabilistic_classify
+-import numpy as np
+-
+-fall = np.isfinite(d.G)
+-G = d.G[fall]; p = d.pressure_psi[fall]
+-o = np.argsort(G); G, p = G[o], p[o]
+-
+-prob = probabilistic_classify(G, p, noise_psi=3.5, n_bootstrap=200)
+-print(prob.summary())
+-```
+-```
+-PROBABILISTIC DFIT INTERPRETATION
+-[ Regime probabilities ]
+-pressure_dependent     72.1%
+-normal                 18.4%
+-tip_extension           7.2%
+-height_recession        2.3%
+-Entropy: 0.821 nats (max = 1.386, certain = 0.000)
+-[ Closure pick distribution ]
+-Closure G  : 6.94 +/- 0.12  [P10=6.79, P90=7.08]
+-Closure P  : 6,083 +/- 21 psi  [P10=6,048, P90=6,118]
+-Bootstrap  : 198 realisations
+-
+-```
+----
+-
+-## What's inside
++All data are synthetic, because the original publishes no field data with a known answer. The tables count records with the correct leakoff regime and give the mean absolute error of the closure pressure.
+ 
+-| Module | Purpose |
+-|---|---|
+-| `dfit.gfunction` | Nolte g- and G-functions (both leakoff bounds), superposition and sqrt-time functions, inverse G-to-time map |
+-| `dfit.derivatives` | Bourdet windowed log-derivative and the semilog G·dP/dG derivative, with noise smoothing |
+-| `dfit.isip` | ISIP estimation by log-time extrapolation and a wellbore-storage / tortuosity decompression model |
+-| `dfit.leakoff` | Leakoff-regime classification into the four Barree signatures |
+-| `dfit.closure` | Automated fracture-closure picking and net-pressure calculation |
+-| `dfit.afterclosure` | After-closure flow-regime detection and pore-pressure extrapolation |
+-| `dfit.synthetic` | Forward-model synthetic DFITs for any regime, with exact ground truth |
+-| `dfit.fracdesign` | PKN fracture treatment design parameters from DFIT outputs: C_L, fluid efficiency, treating pressure, volume |
+-| `dfit.probabilistic` | Probabilistic leakoff-regime classifier with closure stress P10-P90 confidence intervals via bootstrap |
+-| `dfit.benchmark` | DFITBench: generate, save, and load the 1,008-record standardized benchmark dataset |
+-| `dfit.workflow` | One-call end-to-end interpretation pipeline |
++| Setting | Method accuracy | Nearest centroid | Majority class | Method closure error | Derivative-peak closure error |
++| --- | --- | --- | --- | --- | --- |
++| Published DFITBench result | 96 % (100, 98 and 89 % by noise level) | | | | |
++| DFITBench, original scoring, 1,008 records | 96.1 % (100.0, 98.5 and 89.9 %) | 95.4 % | 25 % | 783 psi | 210 psi |
++| DFITBench, held-out scoring, 1,008 records | 25.0 % | 64.5 % | 25 % | 783 psi | 210 psi |
++| Held-out data, original scoring, 200 records | 98.0 % | 97.0 % | 25 % | 587 psi | 193 psi |
++| Held-out data, held-out scoring, 200 records, three seeds (default) | 48.5 to 49.0 % | 32.0 % | 25 % | 586 to 587 psi | 193 psi |
+ 
+----
++**Original scoring** follows the evaluation code of the original. It hands the classifier the true closure G of the record to bound its window, and the true gauge noise. Under this procedure the workflow repeats the published DFITBench predictions record by record. **Held-out scoring** gives the method neither value, as in a real test, so the classifier uses its own closure pick and an estimate of the noise.
+ 
+-## The four leakoff signatures
++**Held-out data** are new synthetic records with the closure G, the pressures, the pumping time, the record length and the noise drawn at random. DFITBench repeats three formation presets, and the shape metrics of the classifier were calibrated on the same generator.
+ 
+-Classification keys on the shape of G·dP/dG relative to a straight reference line through the origin:
++The results lead to three conclusions.
+ 
+-- **Normal** - straight line through the origin; closure is the departure below it.
+-- **Pressure-dependent leakoff (PDL)** - a hump *above* the line, from secondary fractures opening at high net pressure.
+-- **Fracture-height recession / transverse storage** - a belly *below* the line, from variable fracture compliance.
+-- **Fracture-tip extension** - the straight section has a positive intercept (does not pass through the origin).
++- The classifier separates the four regimes well when the true closure G is known, also on the held-out data.
++- The automatic closure pick is the weak link. On DFITBench it lands at 35 % of the largest G of the record in nearly all cases, and it misses the true closure pressure by 590 to 780 psi on average. The simple peak of $G\,dP/dG$ comes about three times closer to the truth.
++- Without a known closure, the classifier is right for about half of the held-out records and for a quarter of the DFITBench records, the level of the majority class. On DFITBench it then calls nearly all records height recession.
+ 
+-Notebook `03_leakoff_regime_classification.ipynb` plots all four and walks through the discriminants.
++A user with a closure pick from another analysis, such as a square-root-of-time plot, can enter it as the known closure G. The regime probabilities then follow the original scoring.
+ 
+----
++The nearest-centroid benchmark classifies the two shape metrics of the original, the normalized area and the intercept ratio, by their distance to the class means of 108 training records from the DFITBench presets with unused seeds. The majority class is the share of the most common regime. Ranges span bootstrap seeds 0, 1 and 2. The classifier has no trained weights, so the seeds change only the bootstrap noise.
+ 
+-## Notebooks
++## Differences from the original
+ 
+-1. `01_before_closure_gfunction.ipynb` - the G-function from first principles to a closure pick.
+-2. `02_after_closure_analysis.ipynb` - log-log flow-regime diagnostics and the case against forcing radial flow.
+-3. `03_leakoff_regime_classification.ipynb` - the four signatures and the classifier.
+-4. `04_synthetic_data_generation.ipynb` - how the forward model works and how to control it.
+-5. `05_validation_barree_2015.ipynb` - quantitative checks against SPE-169539-PA; reproduces the paper's 3,640 to 3,562 psi first-second decline exactly.
+-6. `06_field_data_example.ipynb` - end-to-end interpretation of a realistic field-analog DFIT (Well 1, 518 s pump time).
+-7. `07_sensitivity_analysis.ipynb` - how gauge noise and sampling rate degrade closure pick accuracy; bootstrap confidence interval on closure pressure.
+-8. `08_fracture_design_bridge.ipynb` - from DFIT outputs to PKN fracture treatment design; DFIT-calibrated vs naive design comparison.
+-9. `09_probabilistic_classifier.ipynb` - probabilistic regime classification and closure stress P10-P90 uncertainty quantification.
+-10. `10_dfitbench_results.ipynb` - DFITBench evaluation: confusion matrices, accuracy by noise level, closure pressure bias analysis.
++- **Held-out scoring.** The evaluation hands the method neither the true closure G nor the true noise by default. The option `scoring="original"` restores the procedure of the original.
++- **Held-out data.** A second synthetic dataset with random formation parameters stands beside DFITBench.
++- **Benchmarks.** The nearest-centroid classifier, the majority class and the derivative-peak closure pick are new.
++- **Benchmark file.** The 75 MB file `data/benchmark/records.jsonl` stays in the repository but unread. The workflow regenerates the records with the code of the original, and a test confirms that they match the published metadata.
++- **Pumping time.** The pumping time is the time of the last row with a rate above zero, as in `dfit.analyze_dfit`.
+ 
+----
++The `dfit` package itself is unchanged.
+ 
+-## DFITBench
++## Limits
+ 
+-DFITBench is a standardized synthetic benchmark for DFIT interpretation methods, introduced alongside this toolkit. It addresses the central limitation noted by Mohamed et al. (URTeC 2020): real DFIT data is proprietary and there is no public dataset with known ground truth for comparing methods.
++The workflow is a research and teaching tool, as the original states. The generator is phenomenological and reproduces the diagnostic signatures, not the mechanics of a fracture. The accuracy figures above hold for synthetic records from this generator, and no field test with a known answer has been scored. Closure picks from this workflow need a check against other diagnostic plots before use in a design.
+ 
+-The benchmark contains **1,008 synthetic DFITs** across:
+-- 4 leakoff regimes (normal, pressure-dependent, height-recession, tip-extension)
+-- 3 formation types (tight gas, shale, conventional)
+-- 3 noise levels (1.0, 3.5, 8.0 psi gauge noise)
+-- 28 seeds per cell
+-
+-**Probabilistic classifier results on DFITBench:**
+-
+-| Noise level | Gauge (psi) | Overall accuracy | PDL accuracy | Normal accuracy |
+-|---|---|---|---|---|
+-| Low | 1.0 | 100% | 100% | 100% |
+-| Medium | 3.5 | 98% | 98% | 100% |
+-| High | 8.0 | 89% | 86% | 94% |
+-
+-Generate the benchmark locally:
+-
+-```python
+-from dfit.benchmark import generate_benchmark, save_benchmark
+-records = generate_benchmark(n_per_cell=28)
+-save_benchmark(records, "data/benchmark")
+-```
+-
+----
+-
+-## Validation
+-
+-The synthetic generator and the interpreter form a closed loop: every test is built from known parameters, then fed back through the pipeline. Across the four leakoff regimes and many noise realisations, the classifier recovers the regime it was built from, ISIP is recovered to within ~1%, and the closure pick is stable with a small, documented late bias consistent with the real-world ambiguity the literature describes. The wellbore-decompression model reproduces the worked example in SPE-169539-PA to the psi.
+-
+-Run the test suite with `pytest`:
++## Local tests
+ 
+ ```bash
+-pytest tests/ -q
++python -m venv .venv && source .venv/bin/activate
++pip install "perd-worker[page]" pytest -r requirements.txt
++pytest
+ ```
+ 
+----
+-
+-## Scope and limitations
++The suite takes a few seconds. It includes the tests of the original and a test that repeats the published predictions on 36 DFITBench records.
+ 
+-This is a research and teaching toolkit, not a commercial interpretation suite. In particular:
++## Licence and credits
+ 
+-- The closure pick is deliberately conservative and carries a small systematic late bias; treat it as a starting point to refine against the sqrt(t) and log-log views, exactly as you would in practice.
+-- After-closure permeability is intentionally **not** reported when a flow regime is not cleanly developed, following the central argument of Barree et al. (2015) that forcing a radial solution overstates flow capacity.
+-- The synthetic generator is phenomenological - it reproduces the diagnostic *signatures* faithfully, but it is not a full fracture-mechanics simulator.
+-- The probabilistic classifier requires an estimate of gauge noise (psi). If unknown, 3.5 psi is a reasonable default for a typical field memory gauge.
+-
+----
+-
+-## References
+-
+-- Barree, R.D., Miskimins, J.L., Gilbert, J.V. (2015) "Diagnostic Fracture Injection Tests: Common Mistakes, Misfires, and Misdiagnoses." *SPE Production & Operations* 30 (2): 84-98. SPE-169539-PA.
+-- Barree, R.D., Barree, V.L., Craig, D.P. (2009) "Holistic Fracture Diagnostics: Consistent Interpretation of Prefrac Injection Tests Using Multiple Analysis Methods." SPE-107877-PA.
+-- Mohamed et al. (2020) "Advanced Machine Learning Methods for Prediction of Fracture Closure Pressure, Closure Time, Permeability and Time to Late Flow Regimes From DFIT." URTeC-2020-2762.
+-- Nolte, K.G. (1979) "Determination of Fracture Parameters from Fracturing Pressure Decline." SPE-8341-MS.
+-- Talley, G.R. et al. (1999) "Field Application of After-Closure Analysis of Fracture Calibration Tests." SPE-52220-MS.
+-- Bourdet, D., Ayoub, J.A., Pirard, Y.M. (1989) "Use of Pressure Derivative in Well Test Interpretation." SPE-12777-PA.
+-
+----
+-
+-## License
+-
+-MIT - see [LICENSE](LICENSE).
+-
+-## Citation
+-
+-If this toolkit supports your work, please cite it:
+-```
+-Joshi, T. (2026). dfit-pressure-diagnostics: An open-source Python toolkit for
+-Diagnostic Fracture Injection Test interpretation. GitHub repository.
+-https://github.com/tarunjoshi03/dfit-pressure-diagnostics
++The code is under the MIT licence of the original repository, copyright 2026 Tarun Joshi, in [LICENSE](LICENSE). All data in the repository are synthetic, made by the code of the repository. Please cite the original toolkit as Joshi, T. (2026), dfit-pressure-diagnostics, an open-source Python toolkit for Diagnostic Fracture Injection Test interpretation, https://github.com/tarunjoshi03/dfit-pressure-diagnostics.
+ 
+-```
+\ No newline at end of file
++The method follows Barree, Miskimins and Gilbert (2015), SPE-169539-PA, Barree, Barree and Craig (2009), SPE-107877-PA, and Nolte (1979), SPE-8341-MS.
+diff --git a/dfit_diagnostics.py b/dfit_diagnostics.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..fb1eb96e06f69bed689898692b4033a36ba46b57
+--- /dev/null
++++ b/dfit_diagnostics.py
+@@ -0,0 +1,408 @@
++"""DFIT interpretation and its evaluation, importable without PERD.
++
++This module wraps the ``dfit`` package of Tarun Joshi for the PERD workflow. It reads a DFIT record from CSV text, runs the probabilistic leakoff classifier and the closure picker of the original, and adds the pieces needed for an honest evaluation.
++
++- A held-out test set from the synthetic generator, with formation parameters drawn at random instead of the three presets of DFITBench.
++- Held-out scoring, in which the classifier bounds its window with its own closure pick instead of the true closure G of the benchmark record.
++- Two simple benchmarks, the majority class and a nearest-centroid rule on the two shape metrics of the original.
++- A simple closure benchmark, the peak of the semilog derivative :math:`G\\,dP/dG`.
++
++The method itself is unchanged. All functions take and return plain Python values or NumPy arrays.
++"""
++
++from __future__ import annotations
++
++import csv
++import io
++import math
++import warnings
++from dataclasses import dataclass
++from pathlib import Path
++from typing import Iterator
++
++import numpy as np
++
++ROOT = Path(__file__).resolve().parent
++REGIMES = ("normal", "pressure_dependent", "height_recession", "tip_extension")
++EXAMPLES = {
++    "normal": "data/synthetic_normal.csv",
++    "pressure_dependent": "data/synthetic_pressure_dependent.csv",
++    "height_recession": "data/synthetic_height_recession.csv",
++    "tip_extension": "data/synthetic_tip_extension.csv",
++    "well1_field_analog": "data/well1_field_analog.csv",
++}
++MAX_ROWS = 200_000
++SCORINGS = ("held_out", "original")
++DATASETS = ("held_out", "dfitbench")
++
++
++# ------------------------------------------------------------------- records
++@dataclass
++class Record:
++    """One DFIT as arrays of time in minutes, pressure in psi and rate in bbl/min."""
++
++    time_min: np.ndarray
++    pressure_psi: np.ndarray
++    rate_bpm: np.ndarray
++
++
++@dataclass
++class Falloff:
++    """The shut-in part of a DFIT, sorted by the G-function."""
++
++    G: np.ndarray
++    pressure_psi: np.ndarray
++    time_min: np.ndarray
++    t_pump_min: float
++
++
++def read_record(table: str) -> Record:
++    """Read CSV text with the columns ``time_min``, ``pressure_psi`` and ``rate_bpm``.
++
++    A ``G`` column is ignored, because the G-function is computed again from the time. Rows need increasing time and finite numbers.
++    """
++    if not isinstance(table, str) or not table.strip():
++        raise ValueError("The table is empty. Give CSV text with the columns time_min, pressure_psi and rate_bpm.")
++    reader = csv.DictReader(io.StringIO(table.strip()))
++    names = [name.strip() for name in (reader.fieldnames or [])]
++    reader.fieldnames = names
++    needed = ("time_min", "pressure_psi", "rate_bpm")
++    missing = [name for name in needed if name not in names]
++    if missing:
++        raise ValueError(f"The table has no column {', '.join(missing)}. Name the columns time_min, pressure_psi and rate_bpm.")
++    columns: dict[str, list[float]] = {name: [] for name in needed}
++    for number, row in enumerate(reader, start=2):
++        if number > MAX_ROWS + 1:
++            raise ValueError(f"The table has more than {MAX_ROWS:,} rows. Resample it to fewer rows.")
++        for name in needed:
++            try:
++                value = float(row[name])
++            except (TypeError, ValueError):
++                raise ValueError(f"Row {number} has no number in the column {name}. Fix or remove that row.") from None
++            if not math.isfinite(value):
++                raise ValueError(f"Row {number} has a value that is not finite in the column {name}. Fix or remove that row.")
++            columns[name].append(value)
++    record = Record(*(np.asarray(columns[name]) for name in needed))
++    if len(record.time_min) < 50:
++        raise ValueError("The table has fewer than 50 rows. A DFIT needs a longer pressure record.")
++    if np.any(np.diff(record.time_min) <= 0):
++        raise ValueError("The time in time_min must increase from row to row. Sort the rows and remove repeated times.")
++    if not np.any(record.rate_bpm > 0) or record.rate_bpm[-1] > 0:
++        raise ValueError("The rate_bpm column needs an injection with a rate above zero, followed by a shut-in with a rate of zero.")
++    return record
++
++
++def record_csv(record: Record) -> str:
++    """The record as CSV text with the columns of ``read_record``."""
++    out = io.StringIO()
++    out.write("time_min,pressure_psi,rate_bpm\n")
++    for t, p, q in zip(record.time_min, record.pressure_psi, record.rate_bpm):
++        out.write(f"{t:.5f},{p:.4f},{q:.4f}\n")
++    return out.getvalue()
++
++
++def example_csv(name: str) -> str:
++    """The CSV text of one bundled example, by its name in ``EXAMPLES``."""
++    if name not in EXAMPLES:
++        raise ValueError(f"The example {name!r} does not exist. Choose one of {', '.join(EXAMPLES)}.")
++    return (ROOT / EXAMPLES[name]).read_text()
++
++
++def synthetic_record(
++    regime: str = "pressure_dependent",
++    noise_psi: float = 3.5,
++    seed: int = 7,
++    closure_G: float = 6.0,
++) -> tuple[Record, dict]:
++    """A synthetic DFIT from the generator of the original, with its ground truth."""
++    from dfit.synthetic import generate_dfit
++
++    if regime not in REGIMES:
++        raise ValueError(f"The regime {regime!r} does not exist. Choose one of {', '.join(REGIMES)}.")
++    d = generate_dfit(
++        regime=regime, isip_psi=8000, closure_pressure_psi=6800, closure_G=closure_G, noise_psi=noise_psi, seed=seed
++    )
++    return Record(d.time_min, d.pressure_psi, d.rate_bpm), d.truth
++
++
++def falloff_of(record: Record) -> Falloff:
++    """The shut-in data with the G-function of Nolte for high leakoff, as in ``dfit.analyze_dfit``."""
++    from dfit.gfunction import ALPHA_HIGH_LEAKOFF, G_from_time
++
++    pumping = np.where(record.rate_bpm > 0)[0]
++    t_pump = float(record.time_min[pumping[-1]])
++    G = G_from_time(record.time_min, t_pump, ALPHA_HIGH_LEAKOFF)
++    keep = np.isfinite(G) & (record.rate_bpm <= 0)
++    order = np.argsort(G[keep])
++    falloff = Falloff(G[keep][order], record.pressure_psi[keep][order], record.time_min[keep][order], t_pump)
++    if len(falloff.G) < 30:
++        raise ValueError("The shut-in has fewer than 30 rows. The falloff needs a longer record.")
++    return falloff
++
++
++def estimate_noise(pressure_psi: np.ndarray) -> float:
++    """The gauge noise in psi, from the median absolute second difference of the pressure.
++
++    For white noise of standard deviation :math:`\\sigma` on a smooth curve, the second difference has the standard deviation :math:`\\sigma\\sqrt{6}`, and the median absolute value of a normal variable is :math:`0.6745` times its standard deviation.
++    """
++    second = np.diff(np.asarray(pressure_psi, dtype=float), 2)
++    if len(second) == 0:
++        return 0.0
++    return float(np.median(np.abs(second - np.median(second))) / 0.6745 / math.sqrt(6))
++
++
++# ----------------------------------------------------------------- the method
++def derivative_peak_closure(falloff: Falloff, smooth: int = 5) -> tuple[float, float]:
++    """The benchmark closure pick, at the maximum of the semilog derivative, as closure G and pressure."""
++    from dfit.derivatives import semilog_derivative
++
++    sgd = semilog_derivative(falloff.G, falloff.pressure_psi, smooth=smooth)
++    valid = (falloff.G > 0) & np.isfinite(sgd)
++    index = int(np.argmax(np.where(valid, sgd, -np.inf)))
++    return float(falloff.G[index]), float(falloff.pressure_psi[index])
++
++
++def classify(
++    falloff: Falloff,
++    noise_psi: float,
++    n_bootstrap: int,
++    seed: int,
++    closure_G_bound: float | None = None,
++):
++    """The probabilistic classifier of the original, ``dfit.probabilistic.probabilistic_classify``."""
++    from dfit.probabilistic import probabilistic_classify
++
++    with warnings.catch_warnings():
++        warnings.simplefilter("ignore", RuntimeWarning)
++        return probabilistic_classify(
++            falloff.G,
++            falloff.pressure_psi,
++            noise_psi=noise_psi,
++            n_bootstrap=n_bootstrap,
++            closure_G_bound=closure_G_bound,
++            seed=seed,
++        )
++
++
++def shape_metrics(falloff: Falloff, closure_G_bound: float | None) -> tuple[float, float]:
++    """The normalized area and the intercept ratio of ``dfit.classify_leakoff``, the two features of the classifier."""
++    from dfit.closure import pick_closure
++    from dfit.leakoff import classify_leakoff
++
++    with warnings.catch_warnings():
++        warnings.simplefilter("ignore", RuntimeWarning)
++        if closure_G_bound is None:
++            closure_G_bound = pick_closure(falloff.G, falloff.pressure_psi).closure_G
++        result = classify_leakoff(falloff.G, falloff.pressure_psi, closure_G=closure_G_bound)
++    return result.normalized_area, result.intercept_ratio
++
++
++def interpret(
++    record: Record,
++    noise_psi: float = 0.0,
++    n_bootstrap: int = 200,
++    seed: int = 42,
++    known_closure_G: float = 0.0,
++) -> dict:
++    """A full interpretation of one DFIT, as a dictionary of plain values.
++
++    ``noise_psi`` of zero estimates the gauge noise from the data. ``known_closure_G`` of zero lets the method pick closure itself, and a positive value bounds the classification window with a closure G that the analyst knows.
++    """
++    from dfit.closure import pick_closure
++    from dfit.derivatives import semilog_derivative
++    from dfit.workflow import analyze_dfit
++
++    falloff = falloff_of(record)
++    noise = noise_psi if noise_psi > 0 else max(estimate_noise(falloff.pressure_psi), 0.1)
++    bound = known_closure_G if known_closure_G > 0 else None
++    with warnings.catch_warnings():
++        warnings.simplefilter("ignore", RuntimeWarning)
++        full = analyze_dfit(record.time_min, record.pressure_psi, record.rate_bpm)
++        single = pick_closure(falloff.G, falloff.pressure_psi, t=falloff.time_min)
++    prob = classify(falloff, noise, n_bootstrap, seed, bound)
++    peak_G, peak_p = derivative_peak_closure(falloff)
++    sgd = semilog_derivative(falloff.G, falloff.pressure_psi)
++    return {
++        "noise_psi": noise,
++        "noise_estimated": noise_psi <= 0,
++        "t_pump_min": falloff.t_pump_min,
++        "isip_psi": full.isip_psi,
++        "regime": prob.most_likely_regime,
++        "regime_probs": {name: prob.regime_probs[name] for name in REGIMES},
++        "entropy": prob.regime_entropy,
++        "closure_G": prob.closure_G_mean,
++        "closure_G_p10": prob.closure_G_p10,
++        "closure_G_p90": prob.closure_G_p90,
++        "closure_pressure_psi": prob.closure_pressure_mean,
++        "closure_pressure_p10": prob.closure_pressure_p10,
++        "closure_pressure_p90": prob.closure_pressure_p90,
++        "single_closure_G": single.closure_G,
++        "single_closure_pressure_psi": single.closure_pressure,
++        "closure_note": single.note,
++        "peak_closure_G": peak_G,
++        "peak_closure_pressure_psi": peak_p,
++        "net_pressure_psi": full.isip_psi - prob.closure_pressure_mean,
++        "after_closure_regime": full.after_closure_regime,
++        "pore_pressure_psi": full.pore_pressure_psi,
++        "n_bootstrap": prob.n_bootstrap,
++        "curve": [(float(g), float(p), float(s)) for g, p, s in zip(falloff.G, falloff.pressure_psi, sgd)],
++    }
++
++
++# ---------------------------------------------------------------- evaluation
++@dataclass
++class Case:
++    """One labelled synthetic DFIT for the evaluation."""
++
++    falloff: Falloff
++    regime: str
++    closure_G: float
++    closure_pressure_psi: float
++    noise_psi: float
++    seed: int
++
++
++def _case(d, noise_psi: float, seed: int) -> Case:
++    G = d.G[np.isfinite(d.G)]
++    p = d.pressure_psi[np.isfinite(d.G)]
++    t = d.time_min[np.isfinite(d.G)]
++    order = np.argsort(G)
++    falloff = Falloff(G[order], p[order], t[order], d.truth["t_pump_min"])
++    return Case(falloff, d.truth["regime"], d.truth["closure_G"], d.truth["closure_pressure_psi"], noise_psi, seed)
++
++
++def dfitbench_cases(n_records: int = 1008) -> list[Case]:
++    """Cases of DFITBench, regenerated with ``dfit.benchmark.generate_benchmark`` and spread evenly over its 1,008 records.
++
++    The records match the published file ``data/benchmark/records.jsonl``, which therefore stays unread.
++    """
++    from dfit.benchmark import FORMATION_PRESETS, FORMATIONS, NOISE_LABELS, NOISE_LEVELS
++    from dfit.synthetic import generate_dfit
++
++    if not 1 <= n_records <= 1008:
++        raise ValueError("DFITBench has 1,008 records. Choose between 1 and 1008.")
++    chosen = set(np.linspace(0, 1007, n_records).round().astype(int).tolist())
++    cases, record_id = [], 0
++    for regime in REGIMES:
++        for formation in FORMATIONS:
++            for noise_label in NOISE_LABELS:
++                for _ in range(28):
++                    if record_id in chosen:
++                        noise = NOISE_LEVELS[noise_label]
++                        d = generate_dfit(regime=regime, noise_psi=noise, seed=record_id, **FORMATION_PRESETS[formation])
++                        cases.append(_case(d, noise, record_id))
++                    record_id += 1
++    return cases
++
++
++def held_out_cases(n_records: int = 200, seed: int = 12345) -> list[Case]:
++    """New synthetic DFITs with random formation parameters, cycling through the four regimes.
++
++    The classifier of the original was calibrated on the generator at fixed presets. These cases draw the closure G, the pressures, the pump time, the length of the record and the gauge noise from wide ranges and fresh seeds.
++    """
++    from dfit.synthetic import generate_dfit
++
++    if not 4 <= n_records <= 5000:
++        raise ValueError("The held-out set needs between 4 and 5000 records.")
++    rng = np.random.default_rng(seed)
++    cases = []
++    for i in range(n_records):
++        closure_G = rng.uniform(3, 12)
++        isip = rng.uniform(5000, 10000)
++        closure_p = isip - rng.uniform(500, 1600)
++        noise = rng.uniform(1, 8)
++        record_seed = int(rng.integers(1_000_000_000))
++        d = generate_dfit(
++            regime=REGIMES[i % 4],
++            t_pump_min=rng.uniform(2, 10),
++            isip_psi=isip,
++            closure_pressure_psi=closure_p,
++            closure_G=closure_G,
++            reservoir_pressure_psi=closure_p - rng.uniform(800, 1800),
++            n_points=int(rng.integers(800, 1500)),
++            G_max=closure_G * rng.uniform(2.5, 4.5),
++            noise_psi=noise,
++            seed=record_seed,
++        )
++        cases.append(_case(d, noise, record_seed))
++    return cases
++
++
++def training_cases() -> list[Case]:
++    """Training data for the nearest-centroid benchmark, from the DFITBench presets with seeds that DFITBench does not use."""
++    from dfit.benchmark import FORMATION_PRESETS, FORMATIONS, NOISE_LEVELS
++    from dfit.synthetic import generate_dfit
++
++    cases, seed = [], 900_000
++    for regime in REGIMES:
++        for formation in FORMATIONS:
++            for noise in NOISE_LEVELS.values():
++                for _ in range(3):
++                    d = generate_dfit(regime=regime, noise_psi=noise, seed=seed, **FORMATION_PRESETS[formation])
++                    cases.append(_case(d, noise, seed))
++                    seed += 1
++    return cases
++
++
++class NearestCentroid:
++    """A nearest-centroid rule on the two shape metrics, scaled by their standard deviations."""
++
++    def __init__(self, features: np.ndarray, labels: list[str]):
++        self.scale = features.std(axis=0) + 1e-9
++        self.centroids = {name: features[np.array(labels) == name].mean(axis=0) / self.scale for name in REGIMES}
++
++    def predict(self, feature: tuple[float, float]) -> str:
++        x = np.asarray(feature) / self.scale
++        return min(self.centroids, key=lambda name: float(np.sum((x - self.centroids[name]) ** 2)))
++
++
++def fit_centroids(scoring: str) -> NearestCentroid:
++    """The nearest-centroid benchmark, fitted with the same closure bound as the scoring."""
++    cases = training_cases()
++    features = np.array([shape_metrics(c.falloff, c.closure_G if scoring == "original" else None) for c in cases])
++    return NearestCentroid(features, [c.regime for c in cases])
++
++
++def evaluate(
++    dataset: str = "held_out",
++    scoring: str = "held_out",
++    n_records: int = 200,
++    n_bootstrap: int = 50,
++    seed: int = 0,
++) -> Iterator[tuple]:
++    """Score the classifier, the closure picker and the benchmarks, one case at a time.
++
++    ``scoring="original"`` follows ``dfit.probabilistic.evaluate_on_benchmark``, which bounds the window with the true closure G and passes the true gauge noise. ``scoring="held_out"`` gives the method neither and estimates the noise from the data. The bootstrap of a case starts from its record seed plus ``seed``, so ``seed=0`` repeats the bootstrap of the original.
++
++    The answers are ``("case", number, model correct, centroid correct, 0, true regime, predicted regime)`` per case, then ``("score", rank, accuracy, closure MAE in psi, closure bias in psi, method, "")`` per method.
++    """
++    if dataset not in DATASETS:
++        raise ValueError(f"The dataset {dataset!r} does not exist. Choose one of {', '.join(DATASETS)}.")
++    if scoring not in SCORINGS:
++        raise ValueError(f"The scoring {scoring!r} does not exist. Choose one of {', '.join(SCORINGS)}.")
++    cases = dfitbench_cases(n_records) if dataset == "dfitbench" else held_out_cases(n_records)
++    centroids = fit_centroids(scoring)
++    model_ok, centroid_ok, model_err, peak_err = [], [], [], []
++    for number, case in enumerate(cases, start=1):
++        original = scoring == "original"
++        noise = case.noise_psi if original else max(estimate_noise(case.falloff.pressure_psi), 0.1)
++        bound = case.closure_G if original else None
++        result = classify(case.falloff, noise, n_bootstrap, case.seed + seed, bound)
++        predicted = result.most_likely_regime
++        centroid = centroids.predict(shape_metrics(case.falloff, bound))
++        model_ok.append(predicted == case.regime)
++        centroid_ok.append(centroid == case.regime)
++        model_err.append(result.closure_pressure_mean - case.closure_pressure_psi)
++        peak_err.append(derivative_peak_closure(case.falloff)[1] - case.closure_pressure_psi)
++        yield "case", number, float(model_ok[-1]), float(centroid_ok[-1]), 0.0, case.regime, predicted
++    nan = float("nan")
++    regimes = [case.regime for case in cases]
++    model_err_a, peak_err_a = np.array(model_err), np.array(peak_err)
++    scores = [
++        ("Probabilistic classifier and closure picker", float(np.mean(model_ok)), float(np.mean(np.abs(model_err_a))), float(np.mean(model_err_a))),
++        ("Nearest centroid on the shape metrics", float(np.mean(centroid_ok)), nan, nan),
++        ("Majority class", max(regimes.count(name) for name in REGIMES) / len(regimes), nan, nan),
++        ("Peak of the semilog derivative", nan, float(np.mean(np.abs(peak_err_a))), float(np.mean(peak_err_a))),
++    ]
++    for rank, (name, accuracy, mae, bias) in enumerate(scores, start=1):
++        yield "score", rank, accuracy, mae, bias, name, ""
+diff --git a/docs/UPSTREAM_CHANGELOG.md b/docs/UPSTREAM_CHANGELOG.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..c1666634712d13f538a9992376a74e757d61dfc8
+--- /dev/null
++++ b/docs/UPSTREAM_CHANGELOG.md
+@@ -0,0 +1,50 @@
++# Changelog
++
++## v1.0.0
++
++**Fracture design bridge and sensitivity analysis**
++
++- Added `dfit.fracdesign` module: derives Carter leakoff coefficient, fluid
++  efficiency, PKN fracture geometry, treatment pressures, and fluid volumes
++  directly from DFIT interpretation outputs. Closes the loop from test to
++  treatment design.
++- Added notebook `08_fracture_design_bridge.ipynb`: full walkthrough from DFIT
++  interpretation to hydraulic fracture treatment design, including a
++  quantitative comparison of DFIT-calibrated vs naive (no-DFIT) design.
++- Added notebook `07_sensitivity_analysis.ipynb`: systematic study of how gauge
++  noise, sampling rate, and pump time degrade closure pick accuracy,
++  leakoff classification, and ISIP recovery. Includes a bootstrap confidence
++  interval on closure pressure (200 realisations at realistic noise levels).
++- Added notebook `06_field_data_example.ipynb`: end-to-end interpretation of a
++  realistic field-analog DFIT built from published Well 1 parameters (Siddiqui
++  & Qureshi, MPL v2.0), pump time 518 s.
++- Added `data/well1_field_analog.csv`: field-analog dataset with realistic
++  gauge noise and non-round pump time.
++- Bumped version to 1.0.0.
++
++## v0.9.0
++
++**Core toolkit**
++
++- `dfit.gfunction`: Nolte g- and G-functions (both leakoff bounds), inverse
++  G-to-time mapping, superposition time, sqrt-of-shut-in time.
++- `dfit.derivatives`: Bourdet windowed log-derivative, semilog G*dP/dG
++  derivative with industry sign convention, moving-average smoothing.
++- `dfit.isip`: ISIP estimation by log-time extrapolation with wellbore-
++  decompression correction; forward model of early pressure decay from
++  tortuosity and wellbore stiffness.
++- `dfit.leakoff`: automated classification into the four Barree leakoff
++  regimes (normal, pressure-dependent, height-recession/transverse-storage,
++  fracture-tip-extension) with confidence scores.
++- `dfit.closure`: automated fracture-closure pick from G*dP/dG departure;
++  net-pressure calculation.
++- `dfit.afterclosure`: log-log after-closure flow-regime detection; refuses
++  to report radial flow unless statistically supported (Barree 2015).
++- `dfit.synthetic`: forward-model synthetic DFITs for all four leakoff
++  regimes with exact ground truth.
++- `dfit.workflow`: one-call end-to-end DFIT interpretation pipeline.
++- 59 unit tests, 5 teaching notebooks (G-function through Barree validation),
++  4 synthetic sample datasets, methodology documentation.
++- Validation against SPE-169539-PA: wellbore-decompression model reproduces
++  the paper's worked example to the psi; G-function bounds match Nolte (1979)
++  exactly (4/3 and pi/2).
+diff --git a/docs/UPSTREAM_README.md b/docs/UPSTREAM_README.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..db24935948128c8a317646d7aa2b834be6da2e78
+--- /dev/null
++++ b/docs/UPSTREAM_README.md
+@@ -0,0 +1,217 @@
++# dfit-pressure-diagnostics
++
++**An open-source Python toolkit for Diagnostic Fracture Injection Test (DFIT) interpretation.**
++
++G-function before-closure analysis, automated fracture-closure picking, leakoff-regime classification, after-closure flow-regime analysis, probabilistic uncertainty quantification, fracture design bridge, and a synthetic DFIT generator - in one documented, tested package.
++
++Developed as part of DFIT pressure-diagnostics research in the Harold Vance Department of Petroleum Engineering at Texas A&M University.
++
++---
++
++## Why this exists
++
++DFITs are small pump-in/falloff tests that yield closure stress, net pressure, leakoff mechanism, pore pressure, and permeability - the inputs that calibrate every hydraulic-fracture design. Yet, as Barree, Miskimins and Gilbert document in SPE-169539-PA, a large fraction of tests are misanalysed: ISIP is read off the wrong point, closure is picked inside a pressure-dependent-leakoff hump, and a pseudo-radial flow regime is forced out of data that never developed one.
++
++The open-source tooling for DFITs is thin. A couple of G-function plotters exist, but there is no clean, well-documented Python package that brings together:
++
++- **before-closure** G-function diagnostics with proper noise-tolerant derivatives,
++- **leakoff-regime classification** into the four canonical Barree signatures,
++- **after-closure** flow-regime analysis that refuses to over-call radial flow,
++- a **probabilistic classifier** that outputs regime probabilities and closure stress confidence intervals, and
++- a **synthetic data generator** so the whole workflow can be exercised without proprietary well data.
++
++This toolkit fills that gap.
++
++---
++
++## Install
++
++```bash
++git clone https://github.com/tarunjoshi03/dfit-pressure-diagnostics.git
++cd dfit-pressure-diagnostics
++pip install -e .
++```
++
++Requires Python 3.9+, NumPy, SciPy, Matplotlib, and pandas.
++
++---
++
++## Quick start
++
++```python
++import dfit
++
++# 1. Generate a synthetic DFIT with known ground truth
++d = dfit.generate_dfit(
++    regime="pressure_dependent",
++    isip_psi=8000, closure_pressure_psi=6800, closure_G=6.0, seed=7,
++)
++
++# 2. Run the full interpretation pipeline
++result = dfit.analyze_dfit(d.time_min, d.pressure_psi, d.rate_bpm)
++print(result.summary())
++```
++
++```
++DFIT INTERPRETATION SUMMARY
++========================================
++ISIP                 : 8,000 psi
++Leakoff regime       : pressure_dependent (confidence 0.80)
++Closure G            : 6.94
++Closure pressure     : 6,083 psi
++Closure time         : 62.2 min
++Net pressure         : 1,917 psi
++After-closure regime : undeveloped
++Radial flow supported: False
++Pore pressure        : not estimated
++```
++
++```python
++# 3. Probabilistic classification with closure stress uncertainty
++from dfit.probabilistic import probabilistic_classify
++import numpy as np
++
++fall = np.isfinite(d.G)
++G = d.G[fall]; p = d.pressure_psi[fall]
++o = np.argsort(G); G, p = G[o], p[o]
++
++prob = probabilistic_classify(G, p, noise_psi=3.5, n_bootstrap=200)
++print(prob.summary())
++```
++```
++PROBABILISTIC DFIT INTERPRETATION
++[ Regime probabilities ]
++pressure_dependent     72.1%
++normal                 18.4%
++tip_extension           7.2%
++height_recession        2.3%
++Entropy: 0.821 nats (max = 1.386, certain = 0.000)
++[ Closure pick distribution ]
++Closure G  : 6.94 +/- 0.12  [P10=6.79, P90=7.08]
++Closure P  : 6,083 +/- 21 psi  [P10=6,048, P90=6,118]
++Bootstrap  : 198 realisations
++
++```
++---
++
++## What's inside
++
++| Module | Purpose |
++|---|---|
++| `dfit.gfunction` | Nolte g- and G-functions (both leakoff bounds), superposition and sqrt-time functions, inverse G-to-time map |
++| `dfit.derivatives` | Bourdet windowed log-derivative and the semilog G·dP/dG derivative, with noise smoothing |
++| `dfit.isip` | ISIP estimation by log-time extrapolation and a wellbore-storage / tortuosity decompression model |
++| `dfit.leakoff` | Leakoff-regime classification into the four Barree signatures |
++| `dfit.closure` | Automated fracture-closure picking and net-pressure calculation |
++| `dfit.afterclosure` | After-closure flow-regime detection and pore-pressure extrapolation |
++| `dfit.synthetic` | Forward-model synthetic DFITs for any regime, with exact ground truth |
++| `dfit.fracdesign` | PKN fracture treatment design parameters from DFIT outputs: C_L, fluid efficiency, treating pressure, volume |
++| `dfit.probabilistic` | Probabilistic leakoff-regime classifier with closure stress P10-P90 confidence intervals via bootstrap |
++| `dfit.benchmark` | DFITBench: generate, save, and load the 1,008-record standardized benchmark dataset |
++| `dfit.workflow` | One-call end-to-end interpretation pipeline |
++
++---
++
++## The four leakoff signatures
++
++Classification keys on the shape of G·dP/dG relative to a straight reference line through the origin:
++
++- **Normal** - straight line through the origin; closure is the departure below it.
++- **Pressure-dependent leakoff (PDL)** - a hump *above* the line, from secondary fractures opening at high net pressure.
++- **Fracture-height recession / transverse storage** - a belly *below* the line, from variable fracture compliance.
++- **Fracture-tip extension** - the straight section has a positive intercept (does not pass through the origin).
++
++Notebook `03_leakoff_regime_classification.ipynb` plots all four and walks through the discriminants.
++
++---
++
++## Notebooks
++
++1. `01_before_closure_gfunction.ipynb` - the G-function from first principles to a closure pick.
++2. `02_after_closure_analysis.ipynb` - log-log flow-regime diagnostics and the case against forcing radial flow.
++3. `03_leakoff_regime_classification.ipynb` - the four signatures and the classifier.
++4. `04_synthetic_data_generation.ipynb` - how the forward model works and how to control it.
++5. `05_validation_barree_2015.ipynb` - quantitative checks against SPE-169539-PA; reproduces the paper's 3,640 to 3,562 psi first-second decline exactly.
++6. `06_field_data_example.ipynb` - end-to-end interpretation of a realistic field-analog DFIT (Well 1, 518 s pump time).
++7. `07_sensitivity_analysis.ipynb` - how gauge noise and sampling rate degrade closure pick accuracy; bootstrap confidence interval on closure pressure.
++8. `08_fracture_design_bridge.ipynb` - from DFIT outputs to PKN fracture treatment design; DFIT-calibrated vs naive design comparison.
++9. `09_probabilistic_classifier.ipynb` - probabilistic regime classification and closure stress P10-P90 uncertainty quantification.
++10. `10_dfitbench_results.ipynb` - DFITBench evaluation: confusion matrices, accuracy by noise level, closure pressure bias analysis.
++
++---
++
++## DFITBench
++
++DFITBench is a standardized synthetic benchmark for DFIT interpretation methods, introduced alongside this toolkit. It addresses the central limitation noted by Mohamed et al. (URTeC 2020): real DFIT data is proprietary and there is no public dataset with known ground truth for comparing methods.
++
++The benchmark contains **1,008 synthetic DFITs** across:
++- 4 leakoff regimes (normal, pressure-dependent, height-recession, tip-extension)
++- 3 formation types (tight gas, shale, conventional)
++- 3 noise levels (1.0, 3.5, 8.0 psi gauge noise)
++- 28 seeds per cell
++
++**Probabilistic classifier results on DFITBench:**
++
++| Noise level | Gauge (psi) | Overall accuracy | PDL accuracy | Normal accuracy |
++|---|---|---|---|---|
++| Low | 1.0 | 100% | 100% | 100% |
++| Medium | 3.5 | 98% | 98% | 100% |
++| High | 8.0 | 89% | 86% | 94% |
++
++Generate the benchmark locally:
++
++```python
++from dfit.benchmark import generate_benchmark, save_benchmark
++records = generate_benchmark(n_per_cell=28)
++save_benchmark(records, "data/benchmark")
++```
++
++---
++
++## Validation
++
++The synthetic generator and the interpreter form a closed loop: every test is built from known parameters, then fed back through the pipeline. Across the four leakoff regimes and many noise realisations, the classifier recovers the regime it was built from, ISIP is recovered to within ~1%, and the closure pick is stable with a small, documented late bias consistent with the real-world ambiguity the literature describes. The wellbore-decompression model reproduces the worked example in SPE-169539-PA to the psi.
++
++Run the test suite with `pytest`:
++
++```bash
++pytest tests/ -q
++```
++
++---
++
++## Scope and limitations
++
++This is a research and teaching toolkit, not a commercial interpretation suite. In particular:
++
++- The closure pick is deliberately conservative and carries a small systematic late bias; treat it as a starting point to refine against the sqrt(t) and log-log views, exactly as you would in practice.
++- After-closure permeability is intentionally **not** reported when a flow regime is not cleanly developed, following the central argument of Barree et al. (2015) that forcing a radial solution overstates flow capacity.
++- The synthetic generator is phenomenological - it reproduces the diagnostic *signatures* faithfully, but it is not a full fracture-mechanics simulator.
++- The probabilistic classifier requires an estimate of gauge noise (psi). If unknown, 3.5 psi is a reasonable default for a typical field memory gauge.
++
++---
++
++## References
++
++- Barree, R.D., Miskimins, J.L., Gilbert, J.V. (2015) "Diagnostic Fracture Injection Tests: Common Mistakes, Misfires, and Misdiagnoses." *SPE Production & Operations* 30 (2): 84-98. SPE-169539-PA.
++- Barree, R.D., Barree, V.L., Craig, D.P. (2009) "Holistic Fracture Diagnostics: Consistent Interpretation of Prefrac Injection Tests Using Multiple Analysis Methods." SPE-107877-PA.
++- Mohamed et al. (2020) "Advanced Machine Learning Methods for Prediction of Fracture Closure Pressure, Closure Time, Permeability and Time to Late Flow Regimes From DFIT." URTeC-2020-2762.
++- Nolte, K.G. (1979) "Determination of Fracture Parameters from Fracturing Pressure Decline." SPE-8341-MS.
++- Talley, G.R. et al. (1999) "Field Application of After-Closure Analysis of Fracture Calibration Tests." SPE-52220-MS.
++- Bourdet, D., Ayoub, J.A., Pirard, Y.M. (1989) "Use of Pressure Derivative in Well Test Interpretation." SPE-12777-PA.
++
++---
++
++## License
++
++MIT - see [LICENSE](LICENSE).
++
++## Citation
++
++If this toolkit supports your work, please cite it:
++```
++Joshi, T. (2026). dfit-pressure-diagnostics: An open-source Python toolkit for
++Diagnostic Fracture Injection Test interpretation. GitHub repository.
++https://github.com/tarunjoshi03/dfit-pressure-diagnostics
++
++```
+\ No newline at end of file
+diff --git a/docs/UPSTREAM_requirements.txt b/docs/UPSTREAM_requirements.txt
+new file mode 100644
+index 0000000000000000000000000000000000000000..d359c7f4573a1c0cf7d74b093f528da682756608
+--- /dev/null
++++ b/docs/UPSTREAM_requirements.txt
+@@ -0,0 +1,4 @@
++numpy>=1.22
++scipy>=1.8
++matplotlib>=3.5
++pandas>=1.4
+diff --git a/page.py b/page.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..2f52a7c4b4ec06265599b7cf1254bdc2086426df
+--- /dev/null
++++ b/page.py
+@@ -0,0 +1,227 @@
++"""The page of the DFIT pressure diagnostics workflow, with the data and settings on the left.
++
++The Interpretation tab runs ``interpret`` on one DFIT and shows the derivative-peak benchmark beside the closure pick of the method. The Evaluation tab runs ``evaluate`` and compares the classifier with simple benchmarks on synthetic records with a known answer.
++"""
++
++import perdlit as pl
++
++import dfit_diagnostics as dd
++from workflow import evaluate, interpret
++
++SOURCES = ["Synthetic DFIT", "Bundled example", "Upload CSV"]
++EXAMPLE_NAMES = {
++    "pressure_dependent": "Pressure-dependent leakoff (synthetic)",
++    "normal": "Normal leakoff (synthetic)",
++    "height_recession": "Height recession (synthetic)",
++    "tip_extension": "Tip extension (synthetic)",
++    "well1_field_analog": "Well 1 field analog (synthetic)",
++}
++
++
++def run_line(run: pl.Run, idle: str) -> None:
++    """The state of a run in words."""
++    if run.state == "running":
++        pl.caption("Running. The results fill in as the answers arrive.")
++    elif run.state == "error":
++        pl.markdown(f"**The run failed.** `{run.error}`")
++    elif run.state == "done" and run.started_at and run.finished_at:
++        pl.caption(f"Finished in {run.finished_at - run.started_at:.0f} s.")
++    elif run.state == "detached":
++        pl.caption("The page restarted during this run. Run it again for its results.")
++    else:
++        pl.caption(idle)
++
++
++# --------------------------------------------------------------------- sidebar
++table, example, truth, problem = "", "pressure_dependent", None, None
++with pl.sidebar:
++    pl.header("DFIT record")
++    source = pl.radio("Source", SOURCES, key="source")
++    if source == "Bundled example":
++        label = pl.selectbox("Example", list(EXAMPLE_NAMES.values()), key="example")
++        example = next(name for name, text in EXAMPLE_NAMES.items() if text == label)
++        pl.caption("The bundled files come from the generator of the original. Their names give the regime they were built with, and their other true values are not recorded.")
++    elif source == "Synthetic DFIT":
++        regime = pl.selectbox("True leakoff regime", list(dd.REGIMES), index=1, key="syn_regime")
++        syn_noise = pl.number_input("Gauge noise (psi)", 0.0, 50.0, 3.5, 0.5, key="syn_noise")
++        syn_closure = pl.number_input("True closure G", 2.0, 15.0, 6.0, 0.5, key="syn_closure")
++        syn_seed = pl.number_input("Record seed", 0, 2**31 - 1, 7, 1, key="syn_seed")
++        record, truth = dd.synthetic_record(regime, float(syn_noise), int(syn_seed), float(syn_closure))
++        table = dd.record_csv(record)
++    else:
++        uploaded = pl.file_uploader(
++            "DFIT record",
++            type=["csv"],
++            key="upload",
++            help="Columns time_min, pressure_psi and rate_bpm, with a rate above zero during injection and zero during the shut-in.",
++        )
++        if uploaded is not None:
++            table = uploaded.read().decode("utf-8", errors="replace")
++            try:
++                dd.read_record(table)
++            except ValueError as error:
++                problem = str(error)
++
++    pl.header("Interpretation")
++    noise = pl.number_input(
++        "Gauge noise (psi)", 0.0, 100.0, 0.0, 0.5, key="noise", help="Zero estimates the noise from the data."
++    )
++    n_bootstrap = pl.number_input("Bootstrap draws", 10, 2000, 200, 10, key="n_bootstrap")
++    known_closure = pl.number_input(
++        "Known closure G",
++        0.0,
++        1000.0,
++        0.0,
++        0.5,
++        key="known_closure",
++        help="Zero lets the method pick closure. A positive value bounds the classification window with a closure from another analysis.",
++    )
++    seed = pl.number_input("Bootstrap seed", 0, 2**31 - 1, 42, 1, key="seed")
++
++# ------------------------------------------------------------------------ page
++pl.title("DFIT pressure diagnostics")
++pl.markdown(
++    "Interpretation of a **diagnostic fracture injection test** from its pressure falloff. The method classifies the "
++    "leakoff regime from the shape of the semilog derivative $G\\,dP/dG$, picks fracture closure and estimates the "
++    "uncertainty of both by a noise bootstrap."
++)
++pl.markdown(
++    "**Read the results with care.** On held-out synthetic data the automatic closure pick misses the true closure "
++    "pressure by about 590 psi on average, and the simple derivative-peak benchmark misses it by about 190 psi. "
++    "Without a known closure G the regime is right for about half of the records. The Evaluation tab shows the numbers."
++)
++if problem:
++    pl.markdown(f"**The file cannot be used.** {problem}")
++
++interpret_tab, evaluate_tab = pl.tabs(["Interpretation", "Evaluation"], key="tabs")
++
++with interpret_tab:
++    run = pl.button(
++        "Interpret",
++        callable=interpret,
++        kwargs={
++            "table": table,
++            "example": example,
++            "noise_psi": noise,
++            "n_bootstrap": n_bootstrap,
++            "known_closure_G": known_closure,
++            "seed": seed,
++        },
++        key="interpret",
++        disabled=bool(problem) or (source == "Upload CSV" and not table),
++    )
++    run_line(run, "An interpretation with 200 bootstrap draws takes under a second.")
++
++    columns = pl.columns(4)
++    columns[0].metric("Leakoff regime", run, field=4, where=(0, "regime"))
++    columns[1].metric("Closure pressure, method (psi)", run, field=2, fmt=",.0f", where=[(0, "closure"), (4, "bootstrap mean")])
++    columns[2].metric(
++        "Closure pressure, derivative peak (psi)", run, field=2, fmt=",.0f", where=[(0, "closure"), (4, "derivative peak benchmark")]
++    )
++    columns[3].metric("ISIP (psi)", run, field=1, fmt=",.0f", where=[(0, "value"), (4, "isip_psi")])
++    if truth:
++        pl.caption(
++            f"Ground truth of the synthetic record: {truth['regime']} leakoff, closure G {truth['closure_G']:.1f}, "
++            f"closure pressure {truth['closure_pressure_psi']:,.0f} psi, ISIP {truth['isip_psi']:,.0f} psi."
++        )
++    pl.caption(
++        "The derivative-peak benchmark takes closure at the maximum of $G\\,dP/dG$. A useful closure pick has to come closer to the truth than this benchmark."
++    )
++
++    pl.subheader("G-function plot")
++    left, right = pl.columns(2)
++    with left:
++        pl.line_chart(
++            run, x=1, y=[3], where=(0, "curve"), labels=["G", "G dP/dG (psi)"], legend=["G dP/dG"], height=300, key="sgd"
++        )
++    with right:
++        pl.line_chart(
++            run, x=1, y=[2], where=(0, "curve"), labels=["G", "Pressure (psi)"], legend=["Pressure"], height=300, key="pressure"
++        )
++
++    pl.subheader("Regime probabilities and closure picks")
++    left, right = pl.columns(2)
++    with left:
++        pl.feed(
++            run,
++            fields=[4, 2],
++            labels=["Regime", "Probability"],
++            where=(0, "probability"),
++            height=180,
++            key="probabilities",
++            empty="The probabilities appear after the run.",
++        )
++    with right:
++        pl.feed(
++            run,
++            fields=[4, 1, 2],
++            labels=["Pick", "G", "Pressure (psi)"],
++            where=(0, "closure"),
++            height=180,
++            key="closures",
++            empty="The closure picks appear after the run.",
++        )
++    pl.feed(
++        run,
++        fields=[4, 1],
++        labels=["Quantity", "Value"],
++        where=(0, "value"),
++        height=220,
++        key="values",
++        empty="ISIP, net pressure and the noise estimate appear after the run.",
++    )
++    pl.feed(run, fields=[4], labels=["Note"], where=(0, "note"), height=100, key="notes", empty="")
++
++with evaluate_tab:
++    pl.markdown(
++        "The evaluation runs the method on synthetic records with a known answer. **Held-out scoring** lets the method "
++        "pick closure and estimate the gauge noise. **Original scoring** hands it the true closure G and the true noise, "
++        "as in the published DFITBench table. The held-out dataset draws the formation parameters at random, while "
++        "DFITBench repeats three presets."
++    )
++    a, b, c, d, e = pl.columns(5)
++    dataset = a.selectbox("Dataset", list(dd.DATASETS), key="dataset")
++    scoring = b.selectbox("Scoring", list(dd.SCORINGS), key="scoring")
++    n_records = c.number_input("Records", 4, 1008, 100, 4, key="n_records")
++    eval_bootstrap = d.number_input("Bootstrap draws", 10, 1000, 50, 10, key="eval_bootstrap")
++    eval_seed = e.number_input("Seed", 0, 2**31 - 1, 0, 1, key="eval_seed")
++    scored = pl.button(
++        "Evaluate",
++        callable=evaluate,
++        kwargs={
++            "dataset": dataset,
++            "scoring": scoring,
++            "n_records": n_records,
++            "n_bootstrap": eval_bootstrap,
++            "seed": eval_seed,
++        },
++        key="evaluate",
++    )
++    run_line(scored, "100 records with 50 bootstrap draws take about 5 s. The full DFITBench with 100 draws takes about a minute.")
++    pl.progress(scored, total=n_records, field=1, where=(0, "case"))
++    columns = pl.columns(4)
++    columns[0].metric("Accuracy, method", scored, field=2, fmt=".1%", where=[(0, "score"), (1, 1)])
++    columns[1].metric("Accuracy, nearest centroid", scored, field=2, fmt=".1%", where=[(0, "score"), (1, 2)])
++    columns[2].metric("Closure MAE, method (psi)", scored, field=3, fmt=",.0f", where=[(0, "score"), (1, 1)])
++    columns[3].metric("Closure MAE, derivative peak (psi)", scored, field=3, fmt=",.0f", where=[(0, "score"), (1, 4)])
++    pl.feed(
++        scored,
++        fields=[5, 2, 3, 4],
++        labels=["Method", "Accuracy", "Closure MAE (psi)", "Closure bias (psi)"],
++        where=(0, "score"),
++        height=200,
++        key="scores",
++        empty="The scores appear after the last record.",
++    )
++    pl.subheader("Measured results")
++    pl.markdown(
++        "| Setting | Method accuracy | Nearest centroid | Majority class | Method closure MAE | Derivative peak MAE |\n"
++        "| --- | --- | --- | --- | --- | --- |\n"
++        "| DFITBench, original scoring, 1,008 records | 96.1 % | 95.4 % | 25 % | 783 psi | 210 psi |\n"
++        "| DFITBench, held-out scoring, 1,008 records | 25.0 % | 64.5 % | 25 % | 783 psi | 210 psi |\n"
++        "| Held-out data, original scoring, 200 records | 98.0 % | 97.0 % | 25 % | 587 psi | 193 psi |\n"
++        "| Held-out data, held-out scoring, 200 records, three seeds | 48.5 to 49.0 % | 32.0 % | 25 % | 586 to 587 psi | 193 psi |\n"
++    )
++    pl.caption(
++        "The published DFITBench accuracy is 100 %, 98 % and 89 % at 1.0, 3.5 and 8.0 psi of noise. The workflow repeats it as 100.0 %, 98.5 % and 89.9 %, a mean of 96.1 %."
++    )
+diff --git a/perd.toml b/perd.toml
+new file mode 100644
+index 0000000000000000000000000000000000000000..83a918c3de3cf34bd259d632fd36cf2a83f77715
+--- /dev/null
++++ b/perd.toml
+@@ -0,0 +1,16 @@
++# PERD's build and Store settings for this workflow.
++# Guide: https://perd.app/docs/workflows/publishing/#compute-class-perdtoml
++
++[compute]
++# small is 2 vCPU and 8 GiB. The method is NumPy code on one core. Measured on
++# the build machine, interpret takes 0.2 to 0.3 s with 200 bootstrap draws,
++# evaluate takes 2 s for 100 held-out records with 50 draws and about 50 s for
++# the full DFITBench with 100 draws, and the worker peaks near 85 MB.
++class = "small"
++
++[workflow]
++summary = "Diagnostic fracture injection test interpretation with G-function leakoff-regime classification, automated closure picking and bootstrap uncertainty, scored against simple benchmarks on held-out synthetic tests."
++tags = ["dfit", "hydraulic-fracturing", "g-function", "closure-stress", "leakoff", "well-testing", "geomechanics"]
++category = "Completions"
++license = "MIT"
++homepage = "https://github.com/tarunjoshi03/dfit-pressure-diagnostics"
+diff --git a/requirements.txt b/requirements.txt
+index d359c7f4573a1c0cf7d74b093f528da682756608..be6e045a42362b1d227899844a714598a111aef4 100644
+--- a/requirements.txt
++++ b/requirements.txt
+@@ -1,4 +1,5 @@
+-numpy>=1.22
+-scipy>=1.8
+-matplotlib>=3.5
+-pandas>=1.4
++# The workflow's own Python dependencies. The build installs perd-worker
++# itself, so it is not listed here. The dfit package needs NumPy, and its
++# benchmark module imports pandas.
++numpy==2.4.1
++pandas==3.1.2
+diff --git a/tests/conftest.py b/tests/conftest.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..8982b6e723c8f9c8eb6cfa4a95bdec6838e8abcf
+--- /dev/null
++++ b/tests/conftest.py
+@@ -0,0 +1,5 @@
++import sys
++from pathlib import Path
++
++# The workflow and the page import as top-level modules, as on PERD.
++sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+diff --git a/tests/test_dfit_diagnostics.py b/tests/test_dfit_diagnostics.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..d32078e60bb920da54625be89454523738c09824
+--- /dev/null
++++ b/tests/test_dfit_diagnostics.py
+@@ -0,0 +1,104 @@
++"""Tests of the method wrapper in dfit_diagnostics.py, without PERD."""
++
++import csv
++import math
++from pathlib import Path
++
++import numpy as np
++import pytest
++
++import dfit_diagnostics as dd
++
++ROOT = Path(__file__).resolve().parents[1]
++
++
++def test_the_bundled_examples_read_and_interpret():
++    for name in dd.EXAMPLES:
++        record = dd.read_record(dd.example_csv(name))
++        result = dd.interpret(record, n_bootstrap=20)
++        assert result["regime"] in dd.REGIMES
++        assert sum(result["regime_probs"].values()) == pytest.approx(1)
++        assert result["closure_pressure_p10"] <= result["closure_pressure_psi"] <= result["closure_pressure_p90"]
++        assert len(result["curve"]) > 100
++
++
++def test_a_synthetic_record_round_trips_through_csv():
++    record, truth = dd.synthetic_record("normal", 2.0, 3)
++    again = dd.read_record(dd.record_csv(record))
++    assert np.allclose(again.pressure_psi, record.pressure_psi, atol=1e-3)
++    assert truth["closure_pressure_psi"] == 6800
++
++
++@pytest.mark.parametrize("regime", dd.REGIMES)
++def test_the_default_synthetic_records_are_classified_correctly(regime):
++    record, truth = dd.synthetic_record(regime, 3.5, 7)
++    result = dd.interpret(record, n_bootstrap=50)
++    assert result["regime"] == regime
++    assert abs(result["isip_psi"] - truth["isip_psi"]) < 50
++
++
++def test_the_noise_estimate_recovers_the_gauge_noise():
++    for noise in (1.0, 3.5, 8.0):
++        record, _ = dd.synthetic_record("normal", noise, 11)
++        falloff = dd.falloff_of(record)
++        assert dd.estimate_noise(falloff.pressure_psi) == pytest.approx(noise, rel=0.15)
++
++
++def test_the_regenerated_dfitbench_matches_the_published_metadata():
++    cases = dd.dfitbench_cases(36)
++    with open(ROOT / "data/benchmark/metadata.csv") as f:
++        meta = {int(row["record_id"]): row for row in csv.DictReader(f)}
++    for case in cases:
++        row = meta[case.seed]
++        assert row["regime"] == case.regime
++        assert float(row["closure_G"]) == case.closure_G
++        assert float(row["noise_psi"]) == case.noise_psi
++
++
++def test_original_scoring_reproduces_the_published_predictions():
++    """The published evaluation_results.csv, record by record, on 36 records spread over DFITBench."""
++    with open(ROOT / "data/benchmark/evaluation_results.csv") as f:
++        published = {int(row["record_id"]): row for row in csv.DictReader(f)}
++    cases = dd.dfitbench_cases(36)
++    for case in cases:
++        result = dd.classify(case.falloff, case.noise_psi, 100, case.seed, case.closure_G)
++        row = published[case.seed]
++        assert result.most_likely_regime == row["predicted_regime"]
++        assert result.closure_pressure_mean == pytest.approx(float(row["closure_pressure_mean"]), abs=1e-6)
++
++
++def test_held_out_scoring_is_weaker_than_the_original_scoring():
++    def scores(scoring):
++        rows = list(dd.evaluate("held_out", scoring, 40, 20, 0))
++        return {row[5]: row for row in rows if row[0] == "score"}
++
++    original, held_out = scores("original"), scores("held_out")
++    model = "Probabilistic classifier and closure picker"
++    assert original[model][2] > 0.9
++    assert held_out[model][2] < original[model][2]
++    peak = "Peak of the semilog derivative"
++    assert held_out[peak][3] < held_out[model][3]
++    assert held_out["Majority class"][2] == 0.25
++    assert math.isnan(held_out["Majority class"][3])
++
++
++def test_the_held_out_cases_differ_from_the_presets():
++    cases = dd.held_out_cases(8)
++    assert [c.regime for c in cases[:4]] == list(dd.REGIMES)
++    assert len({round(c.closure_G, 3) for c in cases}) == 8
++
++
++@pytest.mark.parametrize(
++    "table, message",
++    [
++        ("", "empty"),
++        ("a,b\n1,2", "no column"),
++        ("time_min,pressure_psi,rate_bpm\n1,2,0", "fewer than 50"),
++        ("time_min,pressure_psi,rate_bpm\n" + "1,x,0\n" * 60, "no number"),
++        ("time_min,pressure_psi,rate_bpm\n" + "".join(f"{i},5000,0\n" for i in range(60)), "injection"),
++        ("time_min,pressure_psi,rate_bpm\n" + "".join(f"{60 - i},5000,{int(i < 5)}\n" for i in range(60)), "increase"),
++    ],
++)
++def test_bad_tables_are_refused(table, message):
++    with pytest.raises(ValueError, match=message):
++        dd.read_record(table)
+diff --git a/tests/test_operations.py b/tests/test_operations.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..9696089f93a8c8674f5ec2526867ef8afd2f4fbd
+--- /dev/null
++++ b/tests/test_operations.py
+@@ -0,0 +1,98 @@
++"""Tests of the operations in workflow.py."""
++
++import asyncio
++
++import pytest
++
++import dfit_diagnostics as dd
++import workflow
++
++
++def collect(stream):
++    async def run():
++        return [item async for item in stream]
++
++    return asyncio.run(run())
++
++
++def test_the_operations_are_registered():
++    assert sorted(workflow.workflow.ops) == ["evaluate", "interpret", "synthetic_dfit"]
++
++
++def test_synthetic_dfit_gives_a_table_for_interpret():
++    table = asyncio.run(workflow.synthetic_dfit(regime="height_recession", noise_psi=2.0, seed=5))
++    assert table.startswith("time_min,pressure_psi,rate_bpm")
++    rows = collect(workflow.interpret(table=table, n_bootstrap=30))
++    assert next(row for row in rows if row[0] == "regime")[4] == "height_recession"
++
++
++def test_interpret_streams_rows_of_the_declared_types():
++    rows = collect(workflow.interpret(n_bootstrap=20))
++    types = workflow.workflow.ops["interpret"].output_item_types
++    assert all(tuple(type(v) for v in row) == types for row in rows)
++    kinds = [row[0] for row in rows]
++    assert kinds.count("probability") == 4 and kinds.count("regime") == 1 and kinds.count("closure") == 4
++    assert kinds.count("curve") > 100 and kinds[-1] == "note"
++    values = {row[4]: row[1] for row in rows if row[0] == "value"}
++    assert values["n_bootstrap"] == 20 and values["isip_psi"] > values["net_pressure_psi"] > 0
++
++
++def test_a_known_closure_changes_the_classification_window():
++    table = dd.record_csv(dd.synthetic_record("pressure_dependent", 3.5, 7)[0])
++    free = collect(workflow.interpret(table=table, n_bootstrap=20))
++    fixed = collect(workflow.interpret(table=table, n_bootstrap=20, known_closure_G=6.0))
++    probability = lambda rows: [row[2] for row in rows if row[0] == "probability"]
++    assert probability(free) != probability(fixed)
++
++
++def test_evaluate_streams_cases_then_scores():
++    rows = collect(workflow.evaluate(n_records=8, n_bootstrap=10))
++    types = workflow.workflow.ops["evaluate"].output_item_types
++    assert all(tuple(type(v) for v in row) == types for row in rows)
++    assert [row[1] for row in rows if row[0] == "case"] == list(range(1, 9))
++    assert [row[1] for row in rows if row[0] == "score"] == [1, 2, 3, 4]
++
++
++def test_interpret_repeats_itself_for_one_seed():
++    first, second = (collect(workflow.interpret(n_bootstrap=20, seed=3)) for _ in range(2))
++    assert repr(first) == repr(second)
++
++
++@pytest.mark.parametrize(
++    "call, message",
++    [
++        (lambda: workflow.interpret(example="well9"), "example"),
++        (lambda: workflow.interpret(n_bootstrap=1), "n_bootstrap"),
++        (lambda: workflow.interpret(noise_psi=float("nan")), "noise_psi"),
++        (lambda: workflow.interpret(table="a,b\n1,2"), "no column"),
++        (lambda: workflow.evaluate(dataset="field"), "dataset"),
++        (lambda: workflow.evaluate(scoring="test"), "scoring"),
++        (lambda: workflow.evaluate(n_records=2), "n_records"),
++    ],
++)
++def test_bad_arguments_are_refused(call, message):
++    with pytest.raises(ValueError, match=message):
++        collect(call())
++
++
++def test_synthetic_dfit_refuses_an_unknown_regime():
++    with pytest.raises(ValueError, match="regime"):
++        asyncio.run(workflow.synthetic_dfit(regime="fissure"))
++
++
++def test_an_error_in_the_thread_reaches_the_caller():
++    def failing():
++        yield 1
++        raise ValueError("broken")
++
++    with pytest.raises(ValueError, match="broken"):
++        collect(workflow._from_thread(failing()))
++
++
++def test_importing_the_workflow_loads_neither_the_method_nor_data():
++    import subprocess
++    import sys
++    from pathlib import Path
++
++    code = "import sys, workflow; assert 'dfit' not in sys.modules and 'pandas' not in sys.modules"
++    subprocess.run([sys.executable, "-c", code], cwd=Path(__file__).resolve().parents[1], check=True)
+diff --git a/tests/test_perd_checks.py b/tests/test_perd_checks.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..7d76b5e4b00b1a2a0d9e74994c8056f10ee14892
+--- /dev/null
++++ b/tests/test_perd_checks.py
+@@ -0,0 +1,44 @@
++"""PERD's pre-publish checks, run locally. Copy this file unchanged."""
++
++import tomllib
++from pathlib import Path
++
++from perd_worker.compiler import compile_contract
++
++import workflow
++
++ROOT = Path(__file__).resolve().parents[1]
++
++
++def test_the_operations_compile_as_on_perd():
++    assert workflow.workflow.ops
++    assert compile_contract("rework", workflow.workflow) is not None
++
++
++def test_perd_toml_passes_the_build_schema():
++    data = tomllib.loads((ROOT / "perd.toml").read_text())
++    assert set(data) <= {"compute", "workflow"}
++    assert set(data["compute"]) <= {"class", "disk"}
++    assert data["compute"]["class"] in {"small", "medium", "large", "gpu_t4"}
++    meta = data["workflow"]
++    assert set(meta) <= {"summary", "tags", "category", "license", "homepage"}
++    assert 0 < len(meta["summary"]) <= 500
++    assert len(meta["tags"]) <= 12 and all(len(tag) <= 32 for tag in meta["tags"])
++    assert all(len(meta.get(key, "")) <= 200 for key in ("category", "license", "homepage"))
++
++
++def test_the_requirements_leave_perd_worker_to_the_build():
++    lines = (ROOT / "requirements.txt").read_text().splitlines()
++    assert not any(line.strip().lower().startswith(("perd-worker", "perd_worker")) for line in lines)
++
++
++def test_the_icon_is_within_the_limit():
++    icon = ROOT / "favicon.ico"
++    assert not icon.exists() or icon.stat().st_size <= 256 * 1024
++
++
++def test_the_page_renders_and_runs_an_operation():
++    from perdlit._script import check_page
++
++    summary = check_page("page", "workflow")
++    assert summary["buttons"]
+diff --git a/workflow.py b/workflow.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..8784a4b9e5e63e79d2384aa9249ffdafcc047af0
+--- /dev/null
++++ b/workflow.py
+@@ -0,0 +1,160 @@
++"""DFIT pressure diagnostics as a PERD workflow.
++
++Three operations serve the toolkit of Tarun Joshi. ``synthetic_dfit`` makes a test record with a known answer. ``interpret`` classifies the leakoff regime of one DFIT, picks fracture closure with its uncertainty and reports ISIP and net pressure. ``evaluate`` scores the classifier and the closure picker against simple benchmarks on synthetic data with a known answer. The method lives in the ``dfit`` package and in ``dfit_diagnostics.py``.
++"""
++
++from __future__ import annotations
++
++import asyncio
++import math
++import threading
++from typing import Any, AsyncIterator, Iterator
++
++from perd_worker import WorkflowStreamOutput, workflow
++
++import dfit_diagnostics as dd
++
++
++def _check(name: str, value: float, low: float, high: float) -> None:
++    if not (isinstance(value, (int, float)) and math.isfinite(value) and low <= value <= high):
++        raise ValueError(f"{name} must lie between {low} and {high}, not {value}.")
++
++
++async def _from_thread(items: Iterator[Any]) -> AsyncIterator[Any]:
++    """Run a blocking iterator in a thread, so the worker stays responsive.
++
++    The thread stops at its next item after the caller cancels the job.
++    """
++    loop = asyncio.get_running_loop()
++    queue: asyncio.Queue[Any] = asyncio.Queue()
++    cancelled = threading.Event()
++    finished = object()
++
++    def work() -> None:
++        try:
++            for item in items:
++                if cancelled.is_set():
++                    return
++                loop.call_soon_threadsafe(queue.put_nowait, item)
++        finally:
++            if not cancelled.is_set():
++                loop.call_soon_threadsafe(queue.put_nowait, finished)
++
++    task = asyncio.ensure_future(asyncio.to_thread(work))
++    try:
++        while (item := await queue.get()) is not finished:
++            yield item
++        await task  # raises the error of the thread, if any
++    finally:
++        cancelled.set()
++
++
++@workflow.unary
++async def synthetic_dfit(
++    regime: str = "pressure_dependent",
++    noise_psi: float = 3.5,
++    closure_G: float = 6.0,
++    seed: int = 7,
++) -> str:
++    """Make a synthetic DFIT with the generator of the original, as CSV text.
++
++    ``regime`` is ``normal``, ``pressure_dependent``, ``height_recession`` or ``tip_extension``. The true ISIP is 8,000 psi, the true closure pressure 6,800 psi and the true closure G the value of ``closure_G``. The CSV text has the columns time_min, pressure_psi and rate_bpm, and it is a valid ``table`` for ``interpret``.
++    """
++    if regime not in dd.REGIMES:
++        raise ValueError(f"regime must be one of {', '.join(dd.REGIMES)}, not {regime!r}.")
++    _check("noise_psi", noise_psi, 0, 50)
++    _check("closure_G", closure_G, 2, 15)
++    _check("seed", seed, 0, 2**31 - 1)
++
++    def make() -> str:
++        record, _ = dd.synthetic_record(regime, noise_psi, seed, closure_G)
++        return dd.record_csv(record)
++
++    return await asyncio.to_thread(make)
++
++
++def _interpret_rows(result: dict) -> Iterator[tuple]:
++    for G, p, s in result["curve"]:
++        yield "curve", G, p, s, ""
++    for name in dd.REGIMES:
++        yield "probability", float(dd.REGIMES.index(name)), result["regime_probs"][name], 0.0, name
++    yield "regime", result["entropy"], 0.0, 0.0, result["regime"]
++    yield "closure", result["closure_G"], result["closure_pressure_psi"], result["closure_pressure_p10"], "bootstrap mean"
++    yield "closure", result["closure_G_p90"], result["closure_pressure_p90"], result["closure_G_p10"], "bootstrap P90"
++    yield "closure", result["single_closure_G"], result["single_closure_pressure_psi"], 0.0, "single pick"
++    yield "closure", result["peak_closure_G"], result["peak_closure_pressure_psi"], 0.0, "derivative peak benchmark"
++    pore = result["pore_pressure_psi"]
++    for name, value in (
++        ("isip_psi", result["isip_psi"]),
++        ("net_pressure_psi", result["net_pressure_psi"]),
++        ("noise_psi", result["noise_psi"]),
++        ("t_pump_min", result["t_pump_min"]),
++        ("pore_pressure_psi", float("nan") if pore is None else float(pore)),
++        ("n_bootstrap", float(result["n_bootstrap"])),
++    ):
++        yield "value", float(value), 0.0, 0.0, name
++    yield "note", 0.0, 0.0, 0.0, f"After-closure regime: {result['after_closure_regime']}. {result['closure_note']}"
++
++
++@workflow.output_stream
++async def interpret(
++    table: str = "",
++    example: str = "pressure_dependent",
++    noise_psi: float = 0.0,
++    n_bootstrap: int = 200,
++    known_closure_G: float = 0.0,
++    seed: int = 42,
++) -> WorkflowStreamOutput[str, float, float, float, str]:
++    """Interpret one DFIT with the probabilistic classifier and the closure picker of the original.
++
++    ``table`` is CSV text with the columns time_min (minutes from the start of injection), pressure_psi and rate_bpm, with a rate above zero during the injection and zero during the shut-in. Empty, it stands for the bundled example named by ``example``, one of ``normal``, ``pressure_dependent``, ``height_recession``, ``tip_extension`` and ``well1_field_analog``. A ``noise_psi`` of zero estimates the gauge noise from the data. A ``known_closure_G`` of zero lets the method pick closure, and a positive value bounds the classification window with a closure that the analyst knows.
++
++    The answers are rows of five fields, and field 0 names their kind.
++
++    - ``("curve", G, pressure, G dP/dG, "")`` for the shut-in data
++    - ``("probability", index, probability, 0, regime)`` for the four regimes
++    - ``("regime", entropy, 0, 0, most likely regime)``
++    - ``("closure", G, pressure, extra, method)``, where extra is the P10 pressure for the bootstrap mean and the P10 G for the bootstrap P90
++    - ``("value", number, 0, 0, name)`` for ISIP, net pressure, noise, pump time, pore pressure and the bootstrap count
++    - ``("note", 0, 0, 0, text)``
++    """
++    if example not in dd.EXAMPLES:
++        raise ValueError(f"example must be one of {', '.join(dd.EXAMPLES)}, not {example!r}.")
++    _check("noise_psi", noise_psi, 0, 100)
++    _check("n_bootstrap", n_bootstrap, 10, 2000)
++    _check("known_closure_G", known_closure_G, 0, 1000)
++    _check("seed", seed, 0, 2**31 - 1)
++
++    def work() -> Iterator[tuple]:
++        text = table if table.strip() else dd.example_csv(example)
++        record = dd.read_record(text)
++        result = dd.interpret(record, noise_psi, n_bootstrap, seed, known_closure_G)
++        yield from _interpret_rows(result)
++
++    async for row in _from_thread(work()):
++        yield row
++
++
++@workflow.output_stream
++async def evaluate(
++    dataset: str = "held_out",
++    scoring: str = "held_out",
++    n_records: int = 100,
++    n_bootstrap: int = 50,
++    seed: int = 0,
++) -> WorkflowStreamOutput[str, int, float, float, float, str, str]:
++    """Score the classifier and the closure picker on synthetic DFITs with a known answer.
++
++    ``dataset`` is ``held_out``, new records with random formation parameters, or ``dfitbench``, the 1,008 records of the original benchmark, spread evenly when ``n_records`` is smaller. ``scoring`` is ``held_out``, in which the method picks closure itself and estimates the gauge noise, or ``original``, in which it receives the true closure G and the true noise, as in the published evaluation. With ``dfitbench``, ``original``, 1,008 records, 100 bootstrap draws and seed 0, the result repeats the published table.
++
++    The answers are ``("case", number, model correct, centroid correct, 0, true regime, predicted regime)`` per record, then ``("score", rank, accuracy, closure MAE in psi, closure bias in psi, method, "")`` for the model and the benchmarks.
++    """
++    if dataset not in dd.DATASETS:
++        raise ValueError(f"dataset must be one of {', '.join(dd.DATASETS)}, not {dataset!r}.")
++    if scoring not in dd.SCORINGS:
++        raise ValueError(f"scoring must be one of {', '.join(dd.SCORINGS)}, not {scoring!r}.")
++    _check("n_records", n_records, 4, 1008)
++    _check("n_bootstrap", n_bootstrap, 10, 1000)
++    _check("seed", seed, 0, 2**31 - 1)
++    async for row in _from_thread(dd.evaluate(dataset, scoring, n_records, n_bootstrap, seed)):
++        yield row
