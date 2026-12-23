@@ -1,0 +1,2910 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..27d966d6b9129f8d688180e0b8aa6d42e4af8e0d
+--- /dev/null
++++ b/CHANGELOG.md
+@@ -0,0 +1,9 @@
++# Changelog
++
++## 0.1.0
++
++- First version as a PERD workflow, built on the autonomous choke controller of Rahul Paul.
++- Six operations serve the simulator, the controller, the two benchmarks, a seed sweep, the model checks and a live controller session.
++- The seed sweep defaults to noise seeds 101 to 110, which played no part in the tuning of the original study.
++- A new check fits the control model on the first hours of the reference dataset and scores it, the step-test model and the last value on the remaining hours.
++- The original README and requirements moved to the folder `docs/`.
+diff --git a/README.md b/README.md
+index a232d6eb19640cfcab4985016d114c429746f67b..0ee4057c1dc85c33960872ed7989a018babfaa2d 100644
+--- a/README.md
++++ b/README.md
+@@ -1,727 +1,108 @@
+-# Autonomous Production Choke Controller
+-
+-**A constrained MPC that drives the production choke on a naturally flowing oil
+-well to a requested oil rate — and, when that rate is not safely reachable, says
+-so, names the limit stopping it, and produces the most it can instead of chasing
+-the number.**
+-
+-[![CI](https://github.com/rahulpaul-07/autonomous-choke-controller/actions/workflows/ci.yml/badge.svg)](https://github.com/rahulpaul-07/autonomous-choke-controller/actions/workflows/ci.yml)
+-[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/)
+-[![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
+-
+-**[Try it in the browser](https://autonomous-choke-controller-v1.streamlit.app)** ·
+-[Read the executed notebook](Autonomous_Choke_Control.ipynb) ·
+-[The 13 assumptions](ASSUMPTIONS.md) ·
+-[How it was built, including what went wrong](DEVELOPMENT_LOG.md)
+-
+-Written for Honeywell Campus Connect, hackathon round 2. Rahul Paul.
+-
+----
+-
+-### The problem, in three sentences
+-
+-A production choke is the one valve between a flowing oil well and the gathering
+-system. Open it and the well makes more oil; open it too far and wellhead,
+-flowline or bottom-hole pressure leaves the range the equipment and the reservoir
+-can tolerate — and those pressure limits, not the valve, are what actually cap
+-production. This controller picks the choke position every hour on its own, and
+-the case worth caring about is not tracking a reachable target, it is what
+-happens when an operator asks for a rate the well cannot safely deliver.
+-
+-### If you are skimming
+-
+-* **Two minutes** — the headline table below, then `figures/controller_decisions.png`:
+-  451 candidate plans per interval, the ones the controller rejected, the one it applied.
+-* **Ten minutes** — [Part II — Evidence](#part-ii--evidence). Four studies: what it
+-  beats, what happens when the model is wrong, why each tuning number is what it is,
+-  and where it breaks.
+-* **The honest bits** — [Lessons learned](#lessons-learned) has the biggest bug in
+-  the project and the one conclusion that turned out to be a misdiagnosis.
+-
+----
+-
+-![Inside one controller decision](figures/controller_decisions.png)
+-
+-*One interval of Scenario C, opened up: the 40 h forecast the controller committed to, the candidate plans it rejected because their trajectory left the envelope, and the safe set shrinking from 451 plans to ~200 as the well approaches its limit.*
+-
+----
+-
+-## Headline results
+-
+-| | |
+-|---|---|
+-| Constraint violations across **30 nominal runs** (3 scenarios × 10 noise realisations) | **0** |
+-| Constraint violations across **150 randomised-model runs**, Scenario B | **0** |
+-| Same, Scenario C (parked against the BHP limit) | **7 / 150 (4.7 %)**, worst excursion **1.16 psi on a 2850 psi limit** |
+-| Production vs a cautious operator at the same zero violations | **+5.6 % oil** (164.9 vs 156.1 bbl/hr) |
+-| A conventional rate PI on the same problem | violates on **69 % of intervals**, BHP 146 psi below its floor |
+-| Control-model accuracy on the *independent* Honeywell reference dataset | **R² = 0.983 – 0.993** |
+-| Worst-case steady-state tracking offset | **< 0.35 bbl/hr** (offset-free) |
+-| Controller execution time per hourly interval | **~1 ms** (451 candidate plans, 40-step horizon) |
+-
+-Every number in this table is asserted against the result files by
+-`tests/test_reported_numbers.py`, so a claim cannot drift away from its evidence.
+-
+-It also survives 48 psi of unmodelled reservoir depletion, a 12 % water-cut step,
+-a frozen transmitter, and a two-tag IO-card failure — and we report where it
+-does break: back-off 0 psi, noise ≥ 12× nominal, or τ_BHP under-estimated by
+-more than ~30 %.
+-
+----
+-
+-## What is in this repository
+-
+-```
+-Autonomous_Choke_Control.ipynb      executed notebook — the full study, top to bottom
+-Honeywell_..._Rahul_Paul.pptx       the deck, as submitted
+-Honeywell_..._Rahul_Paul.pdf        same deck as PDF
+-README.md                           this file
+-ASSUMPTIONS.md                      13 assumptions - reason, impact, limitation for each
+-DEVELOPMENT_LOG.md                  how it was built, in order, including what went wrong
+-
+-config/
+-  operating_limits.json             THE six safe-operating limits, with derivation — edit here only
+-
+-src/
+-  simulator.py                      physics-structured well simulator + operating envelope
+-  external_simulator.py             adapter for any externally supplied simulator
+-  adopt_simulator.py                one command to re-run everything against it
+-  identification.py                 step-test design, Hammerstein identification, cross-validation
+-  controller.py                     SSTO + dynamic MPC + bad-data layer + closed-loop driver
+-  baselines.py                      IMC-tuned PI and cautious-operator baselines
+-  robustness.py                     Monte-Carlo mismatch + failure-boundary sweeps
+-  stress_tests.py                   reservoir decline, water cut, instrument faults
+-  plotting.py                       every figure
+-  scenarios.py                      Part I  — the three demonstration scenarios
+-  studies.py                        Part II — baselines, robustness, stress tests
+-  make_architecture_figure.py       control-architecture block diagram
+-
+-tests/
+-  test_rollout.py                   closed-form roll-out equivalence + scenario regression tests
+-  test_reported_numbers.py          asserts every headline number in this README against results/
+-  test_spec_compliance.py           asserts the code against the literal wording of the brief
+-  test_external_simulator.py        drives the whole pipeline through a foreign simulator
+-  test_config_and_model.py          configuration guards, the move grid, the committed-model loader
+-  test_service.py                   HTTP service: validation, session bounds, error hygiene
+-  test_app.py                       the web demo renders every view and preset, numbers match
+-  mock_provided_simulator.py        a deliberately different simulator, used by that test
+-
+-app/streamlit_app.py                the interactive demo linked at the top of this file
+-service/api.py                      HTTP service: /envelope, /target, /decide, /simulate
+-
+-tools/
+-  check_reproducibility.py          compares regenerated tables to the committed ones, cell by cell
+-  build_notebook.py  build_deck.py  scripts that generated the notebook and the deck
+-  check_deliverables.py             submission completeness check
+-
+-data/
+-  Autonomous_Choke_Control_Simulated_Dataset.csv    supplied reference dataset
+-
+-figures/                            16 PNGs used in the notebook and the deck
+-    controller_decisions.png        what the controller predicted, and what it rejected
+-results/                            27 tables: per-scenario CSVs, identified model, KPIs, sweeps
+-
+-Dockerfile                          one image for the study, the demo and the service (non-root)
+-.streamlit/config.toml              demo theme; tracebacks hidden from visitors
+-.github/workflows/ci.yml            lint, dependency audit, the study, every test script, reproducibility
+-.github/workflows/keep-alive.yml    visits the hosted demo every 6 h so it never cold-starts
+-```
+-
+-## How to run
+-
+-```bash
+-git clone https://github.com/rahulpaul-07/autonomous-choke-controller.git
+-cd autonomous-choke-controller
+-pip install -r requirements.txt
+-
+-python src/scenarios.py     # Part I  — simulator, identification, scenarios A/B/C   (~15 s)
+-python src/studies.py       # Part II — baselines, robustness, limits, stress, tuning (~2 min)
+-```
+-
+-Or open `Autonomous_Choke_Control.ipynb` and run all cells (~20 s — it reads the
+-canonical tables from `results/`).
+-
+-**The tests are the point of the repository**, so run them:
+-
+-```bash
+-python tests/test_spec_compliance.py    # every literal requirement in the brief
+-python tests/test_rollout.py            # roll-out equivalence + scenario regression
+-python tests/test_reported_numbers.py   # every headline number, checked against results/
+-python tests/test_external_simulator.py # a foreign simulator and foreign limits, end to end
+-python tests/test_config_and_model.py   # config guards, move grid, committed-model loader
+-python tests/test_service.py            # HTTP service (needs requirements-dev.txt)
+-python tests/test_app.py                # the web demo, headless
+-```
+-
+-`make study`, `make tests`, `make lint` and `make reproduce` wrap all of the above;
+-`make dev` installs the test and lint tooling from `requirements-dev.txt`.
+-
+-**Swapping in a different simulator** takes one command. Anything exposing
+-`step(choke) -> (Q, WHP, FLP, BHP)` will do:
+-
+-```bash
+-python src/adopt_simulator.py your_module:YourWellSim
+-```
+-
+-It repeats the designed step test, re-identifies the control model, recomputes the
+-feasible window and the maximum safe rate, and re-runs Scenarios A/B/C against the
+-new plant — writing to `figures_external/` and `results_external/`, with no
+-controller re-tuning by hand.
+-
+-### Run it as a service, or play with it
+-
+-```bash
+-streamlit run app/streamlit_app.py          # interactive demo  -> localhost:8501
+-uvicorn service.api:app --port 8000         # HTTP service      -> localhost:8000/docs
+-```
+-
+-The demo has three views. **Simulator** runs the closed loop live: pick a scenario,
+-move the target, retune the MPC, and every run is audited against the envelope on
+-the true plant state in front of you. **How it works** walks through the two
+-layers. **Study results** reads the headline comparisons straight from `results/`.
+-It starts from the committed identified model, so there is no identification
+-step on a cold start.
+-
+-The service wraps the calls a production system would actually make:
+-
+-| | |
+-|---|---|
+-| `GET /envelope` | the six limits, the feasible choke window, the maximum safe rate and what binds it |
+-| `POST /target` | "I want R bbl/hr" → what is safely achievable, and the constraint stopping you |
+-| `POST /decide` | one control interval: measurements and choke position in, next choke position out |
+-| `POST /simulate` | run the closed loop and return the trace with a compliance audit |
+-
+-`/decide` is the controller itself, one hour at a time, and it is stateful — the
+-disturbance estimate and the bad-data history carry between intervals. Driving the
+-real plant through it over HTTP reproduces Scenario C exactly and computes each
+-move in **0.75 – 1.2 ms**, which is where the timing claim above comes from.
+-
+-Sessions live in memory, capped in number and expired when idle
+-(`CHOKE_MAX_SESSIONS`, default 256; `CHOKE_SESSION_TTL_S`, default 3600).
+-Malformed input is rejected with a 422 that says where and why without echoing
+-the value back, and server errors return a generic message while the detail goes
+-to the server log. The service has **no authentication or rate limiting of its
+-own**: put it behind a gateway that provides both before exposing it.
+-
+-Everything also runs in one container:
+-
+-```bash
+-docker build -t choke-controller .
+-docker run --rm -p 8000:8000 choke-controller
+-docker run --rm -p 8501:8501 choke-controller \
+-    streamlit run app/streamlit_app.py --server.address 0.0.0.0
+-```
+-
+-### Reproducibility is checked, not claimed
++# Autonomous choke control
+ 
+-`figures/` and `results/` are committed, and CI deletes them, regenerates everything
+-from source, and compares the new tables against the committed ones cell by cell
+-(`tools/check_reproducibility.py`). Of the 62,154 numeric cells across the 27 tables,
+-62,142 are compared; the 12 that are not are a single wall-clock timing column, skipped
+-by name rather than quietly tolerated.
+-
+-On one machine those cells come back bit-for-bit identical. Across machines they do not
+-quite, and the honest version is more interesting than the tidy one: the nonlinear least
+-squares in `identification.py` converges to a fractionally different point when numpy
+-links a different BLAS, and that difference propagates into every table downstream.
+-Measured Windows against a Linux runner with current numpy/scipy, the largest
+-difference anywhere in the 27 tables is **8.6e-6 absolute** (on values in the
+-thousands of psi, so 9e-9 relative). The awkward cells are elsewhere: a Monte-Carlo
+-offset column holds values of ~6e-4 bbl/hr that differ by ~3e-9, which reads as
+-5e-6 *relative*. A purely relative test therefore failed on floating-point noise a
+-million times smaller than the two decimal places these results are quoted to, and
+-the earlier CI runs did fail on exactly that. CI now asserts `|a - b| <= 1e-6 + 1e-6·|b|` in each table's own units and
+-prints the largest absolute and relative differences it measured on every run.
+-
+-The same workflow re-runs every test script on Python 3.10 and 3.12 on every
+-push, so the headline numbers below cannot drift away from the code that produced
+-them.
++This [PERD](https://perd.app) workflow sets the production choke of a naturally flowing oil well once an hour with constrained model predictive control (MPC). It adapts the [autonomous choke controller](https://github.com/rahulpaul-07/autonomous-choke-controller) of Rahul Paul, written for round 2 of the Honeywell Campus Connect hackathon and published under the MIT licence. The original README is in [docs/UPSTREAM_README.md](docs/UPSTREAM_README.md), and the original code, notebook, slides, results and tests keep their folders.
+ 
+----
++## Method
+ 
+-## Approach in one page
++The plant is a simulator of one well in `src/simulator.py`. It solves a linear inflow relation, a tubing pressure loss, an orifice equation for the choke and a back-pressure curve for the flowline at each hour, and it adds first-order lags, measurement noise and a ramp limit of 5 % per hour on the choke. The original author calibrated its coefficients on the reference dataset in `data/`.
+ 
+-### 1. Simulator (`src/simulator.py`)
++The controller never sees the physics of the simulator. A designed step test on the simulator gives data for a Hammerstein model of each output, a quadratic steady-state curve followed by a first-order lag.
+ 
+-Steady state is solved from first principles, not curve-fitted:
+-
+-| | |
+-|---|---|
+-| Reservoir inflow (linear IPR) | `Q = PI · (Pr − BHP)` |
+-| Tubing lift performance | `WHP = BHP − ΔP_tub(Q)` |
+-| Production choke (orifice) | `Q = CdA(u) · √(WHP − FLP)` |
+-| Gathering manifold | `FLP = f(u)` |
++$$y_{ss}(u) = a_0 + a_1 u + a_2 u^2, \qquad \tau \frac{dy}{dt} = y_{ss}(u) - y$$
+ 
+-The four equations are solved simultaneously by a 1-D root find on `Q`. Parameters
+-(`PI = 0.2313 bbl/hr/psi`, `Pr = 3569 psi`, choke and tubing coefficients) are
+-calibrated against the supplied reference dataset. Transients come from one
+-first-order lag per output, using the time constants seen in the step data.
+-The simulator also enforces the actuator ramp-rate limit and adds measurement
+-noise, so an over-aggressive controller cannot cheat.
+-
+-Required interface:
+-
+-```python
+-Q, WHP, FLP, BHP = simulator.step(choke_position)
+-```
+-
+-### 2. Control-oriented model (`src/identification.py`)
+-
+-![Open-loop step test and the identified Hammerstein model](figures/step_test_identification.png)
+-
+-*The designed 8-level step test, and the identified model free-run against it. Grey is the plant, blue is the model running open loop with no feedback.*
+-
+-The controller never sees the simulator's physics. We run a designed 8-level
+-open-loop step test (20 → 70 %, both directions, 40–55 h holds) and fit a
+-**Hammerstein** model per output:
+-
+-```
+-y_ss(u) = a0 + a1·u + a2·u²          (static nonlinearity)
+-τ_y · dy/dt = y_ss(u(t−θ)) − y       (linear dynamics)
+-```
++where:
+ 
+-Fitted by nonlinear least squares on the **free-run** simulation error — the
+-honest test for a model used for 40-step prediction.
+-
+-| Output | static gain @ 50 % | τ [h] | R² (own data) | R² (reference data) |
+-|---|---|---|---|---|
+-| Oil rate Q | +1.77 bbl/hr per % | 4.9 | 0.998 | 0.989 |
+-| WHP | −1.60 psi per % | 8.6 | 0.998 | 0.983 |
+-| FLP | −0.97 psi per % | 5.8 | 0.998 | 0.993 |
+-| BHP | −7.66 psi per % | 12.4 | 0.999 | 0.989 |
++- $y$ is one output, the oil rate $Q$ or the wellhead, flowline or bottom-hole pressure (WHP, FLP, BHP)
++- $u$ is the choke opening in percent
++- $a_0$, $a_1$ and $a_2$ are the fitted coefficients of the steady-state curve
++- $\tau$ is the fitted time constant in hours
+ 
+-The last column is the key number: the model was fitted **only** on our own step
+-tests, then free-run against the Honeywell reference dataset it had never seen.
+-
+-### 3. Operating envelope
++The controller has two layers. A steady-state target optimiser scans the choke range on the model curves, keeps the openings whose steady state stays 5 psi inside all six pressure limits, and picks the rate closest to the requested target. A target beyond reach becomes the highest safe rate, and the controller reports the mode CONSTRAINED. The dynamic layer then rolls 451 candidate two-move plans forward over 40 hours, rejects any plan whose forecast leaves the limits, and applies the first move of the cheapest survivor. A disturbance estimator removes the steady-state offset.
+ 
+-![Steady-state operating envelope](figures/operating_envelope.png)
+-
+-*Production capacity is limited by BHP, not by the choke: the valve can still open another 30 % when the well hits its safe ceiling.*
+-
+-| Variable | Limits | Rationale |
+-|---|---|---|
+-| WHP | 200 – 320 psi | slugging / flowline entry ↔ wellhead equipment rating |
+-| FLP | 140 – 210 psi | minimum transport pressure ↔ gathering system rating |
+-| BHP | 2850 – 3300 psi | maximum drawdown (sand, bubble point) ↔ minimum drawdown for stable inflow |
+-
+-Sweeping the choke through this envelope gives the single most important design
+-fact: the well is **feasible only for choke ∈ [15.5 %, 70.65 %]**, and the
+-**maximum safe oil rate is 166.2 bbl/hr**, limited by minimum BHP — not by the
+-choke, which can still open another 30 %.
+-
+-### 4. Controller (`src/controller.py`)
++## Operations
+ 
+-![Two-layer control architecture](figures/control_architecture.png)
+-
+-*Layer 1 answers "where should the well end up?"; layer 2 answers "how do we get there without ever leaving the envelope?"*
+-
+-**Layer 1 — Steady-State Target Optimiser (SSTO).** Every interval, scan the
+-choke range on the identified gain curves, keep only openings whose predicted
+-steady state is inside the envelope (5 psi back-off), and pick the rate closest
+-to the operator's target. If the target is unreachable this returns the maximum
+-achievable safe rate and names the binding constraint.
+-
+-**Layer 2 — Dynamic MPC.** Enumerate 41 × 11 = 451 candidate two-move plans,
+-each inside the ±5 %/interval ramp limit; roll all of them forward over a
+-P = 40 h horizon in one vectorised NumPy pass; **reject** any plan whose
+-predicted trajectory leaves the envelope; among survivors minimise
+-`Σ(Q − Q_sp)² + w·Σ Δu²`; apply the first move only.
+-
+-**Offset-free tracking.** A DMC-style constant output-disturbance estimator
+-corrects both the MPC prediction and the SSTO gain curves.
++| Operation | Purpose | Answers |
++| --- | --- | --- |
++| `simulate` | Runs the MPC, a PI benchmark and an operator benchmark on the simulator, hour by hour | A stream of hourly states and three scores |
++| `seeds` | Repeats one scenario over several noise seeds | A stream of scores, three per seed |
++| `identify` | Scores the control models on the test hours of the reference dataset or of an uploaded table | A stream of channel scores and hourly predictions |
++| `envelope` | Reports the feasible choke window, the maximum safe rate and the binding limit | JSON text |
++| `decide` | Runs the controller on a live stream of measurements, one item per hour | A stream of choke commands, achievable rates and modes |
++| `audit` | Counts the hours outside the limits in a logged series of pressures | JSON text |
+ 
+-**RECOVERY mode.** If no candidate is feasible (start-up, upset), rank by
+-predicted violation and take the move that returns the well to the envelope
+-fastest.
++The page runs the first four operations. `decide` and `audit` serve other programs, for example a historian that sends measurements each hour.
+ 
+-### 5. Scenario results
++## Scenarios
+ 
+-![Scenario C - infeasible target](figures/scenario_C.png)
++| Scenario | Start | Target | Hours |
++| --- | --- | --- | --- |
++| A, start-up | 18 % choke | 100 bbl/hr | 90 |
++| B, target change | 32 % choke | 100, then 150 bbl/hr from hour 40 | 140 |
++| C, infeasible target | 40 % choke | 120, then 200 bbl/hr from hour 30 | 140 |
++| Recovery | 10 % choke, outside the envelope | 100 bbl/hr | 90 |
+ 
+-*Scenario C: 200 bbl/hr is requested, 165 is safe. BHP settles onto its limit rather than through it. Scenarios A and B are in `figures/`.*
+-
+-| | A — Start-up | B — Target change | C — Infeasible target |
+-|---|---|---|---|
+-| Requested target | 100 bbl/hr | 100 → 150 bbl/hr | 120 → 200 bbl/hr |
+-| Achievable (SSTO) | 100.0 | 150.0 | 165.2 *(capped)* |
+-| Achieved rate | 100.2 | 150.2 | 164.9 |
+-| Steady-state offset | +0.23 | +0.17 | −0.29 |
+-| Settling time | 14 h | 16 h | 16 h |
+-| **Constraint violations** | **0** | **0** | **0** |
+-| Max choke move | 5.00 % | 5.00 % | 5.00 % |
+-| Controller mode | TRACKING | TRACKING | TRACKING → CONSTRAINED |
+-
+-Scenario A starts the well at an 18 % choke — inside its envelope, at the low end
+-— and is audited **from the very first interval with no warm-up period excluded**.
+-
+-Recovery from a state the envelope forbids is demonstrated *separately*
+-(`figures/scenario_RECOVERY.png`): starting at a near-shut 10 % choke, BHP sits
+-above its maximum-drawdown limit, the controller enters RECOVERY, is back inside
+-the envelope in **6 h**, and then tracks 100 bbl/hr with zero further violations.
+-It is kept out of the three required scenarios so that the headline "zero
+-violations" needs no asterisk.
+-
+-*On how violations are counted:* the simulator logs both the true plant state and
+-the noisy measurement, and compliance is audited on the **true state** — the
+-stricter test. In Scenario C, which parks the well hard against the minimum-BHP
+-limit, the noisy BHP *reading* dips a fraction of a psi below the limit on 2 of
+-140 intervals while the true pressure stays inside. Both counts are reported in
+-`results/kpi_summary.csv` as `constraint_violations_true` and
+-`constraint_violations_measured`.
+-
+----
+-
+-## The simulator, and the limits
+-
+-### 1. The simulator is ours — and that is the assignment
+-
+-The problem statement says a Python simulator "will be provided" and the FAQ says
+-students are *not required* to build one. Neither is true. HirePro confirmed in
+-writing:
+-
+-> Please use any open-source equivalent simulator for your solution, as we will
+-> **not** be providing a simulator. Kindly **ignore the line mentioned in the
+-> Problem Statement** regarding the simulator.
+-
+-So the simulator is a graded deliverable, not a gap. Ours (`src/simulator.py`,
+-570 lines, full source included) solves four coupled equations for the steady
+-state at every step rather than curve-fitting the supplied CSV:
+-
+-| | |
+-|---|---|
+-| Reservoir inflow (linear IPR) | `Q = PI · (Pr − BHP)` |
+-| Tubing lift performance | `WHP = BHP − ΔP_tub(Q)` |
+-| Production choke (orifice) | `Q = CdA(u) · √(WHP − FLP)` |
+-| Gathering manifold | `FLP = f(u)` |
+-
+-Parameters (`PI = 0.2313 bbl/hr/psi`, `Pr = 3569 psi`, tubing and choke
+-coefficients) are calibrated against the reference dataset, and the resulting
+-steady states reproduce all five choke levels in that dataset to within a few
+-percent — from physics, not from a fit. Transients use one identified
+-first-order lag per output; the plant also enforces the ±5 %/interval ramp limit
+-and adds measurement noise, so an over-aggressive controller cannot cheat.
+-
+-This matters beyond compliance: because the plant is nonlinear and coupled while
+-the control model is a Hammerstein approximation, the plant–model mismatch the
+-MPC fights is **real rather than assumed** — which is what makes the robustness
+-numbers in Part II meaningful.
+-
+-**The controller is not wedded to this plant.** `src/external_simulator.py`
+-adapts any object exposing `step(choke) -> (Q, WHP, FLP, BHP)`, and one command
+-re-runs the entire study against it:
+-
+-```bash
+-python src/adopt_simulator.py honeywell_sim:WellSim
+-```
+-
+-It repeats the same designed step test, re-identifies the control model,
+-recomputes the feasible window and max safe rate, and re-runs Scenarios A/B/C —
+-writing to `figures_external/` and `results_external/`. No controller re-tuning
+-by hand: the identification and the steady-state target optimiser absorb the
+-difference, which is the point of separating the control model from the plant.
+-
+-The adapter copes with a foreign simulator that returns a tuple, list, array or
+-dict (any reasonable key spelling), and enforces the ±5 %/interval ramp limit on
+-the plant side whether or not the provided simulator does. This is proved, not
+-asserted: `tests/mock_provided_simulator.py` is deliberately unlike ours —
+-different gains, different time constants, a different choke characteristic, a
+-transport delay, and dict returns — and `tests/test_external_simulator.py`
+-drives the entire pipeline through it, reaching R² = 0.997–0.999 on
+-identification and correctly capping an infeasible target.
+-
+-### 2. The numeric safe operating limits
+-
+-The brief names WHP, FLP and BHP as active constraints but **never gives their
+-ranges**, and HirePro directed this question to the organisers,
+-who did not supply them. Until they do, ours are
+-engineering placeholders, and they are labelled as such everywhere. All six live in one file — `config/operating_limits.json` — together
+-with their derivation and a physical rationale for each:
+-
+-| | Range used | Attached failure mode |
+-|---|---|---|
+-| WHP | 200 – 320 psi | slugging / flowline entry ← → wellhead equipment rating |
+-| FLP | 140 – 210 psi | minimum transport pressure ← → gathering-system rating |
+-| BHP | 2850 – 3300 psi | maximum drawdown (sand, bubble point) ← → minimum drawdown for stable inflow |
+-
+-They were chosen to bracket the region the reference dataset actually exercises
+-(WHP 216–270, FLP 154–189, BHP 2883–3133) with roughly one further step of choke
+-travel of headroom either side, so the envelope is two-sided and the supplied
+-data is comfortably feasible.
+-
+-**To adopt the official numbers, edit those six values and re-run.** Nothing in
+-the controller, the identification or the studies hard-codes a limit —
+-`tests/test_external_simulator.py` asserts this by tightening `BHP_min` from
+-2850 to 2950 psi and checking the max safe rate moves 166.2 → 143.0 bbl/hr with
+-no code touched. An inverted or empty range is rejected rather than used
+-silently.
+-
+-### 3. So we tested whether our limits matter at all
+-
+-![200 randomised operating envelopes](figures/limit_sensitivity.png)
+-
+-*Whatever the limits, the controller finds that envelope's own ceiling - and the binding constraint moves between WHP, BHP and FLP.*
+-
+-The organisers did not supply the official ranges, so defending six invented
+-numbers would always be the weakest part of this submission. Instead we tested
+-whether the *result* depends on them.
+-
+-**200 randomised operating envelopes** were drawn (each of the six limits varied
+-independently over a plausible range). For every envelope we computed that
+-envelope's own maximum safe rate directly from the plant, then asked the
+-controller to chase a deliberately infeasible target and compared what it
+-achieved against that ceiling.
+-
+-| | |
+-|---|---|
+-| Envelopes with any constraint violation | **0 of 200** |
+-| Production achieved, as % of each envelope's *own* max safe rate | mean **96.9 %**, min 93.6 %, max 99.3 % |
+-| Range of max safe rates across the envelopes | 136.5 – 181.0 bbl/hr |
+-| Binding constraint | WHP_min **54 %**, BHP_min **27 %**, FLP_min **20 %** |
+-
+-That last row matters as much as the first: the binding constraint moves between
+-all three variables depending on the limits, and the steady-state target
+-optimiser finds whichever one is active. A controller that only ever handles the
+-BHP limit would fail on 73 % of these envelopes.
+-
+-**Where the missing 3 % goes — and why we put it back.** A fixed 5 psi back-off
+-is span-blind: it is 1.1 % of BHP's range but 8.1 % of FLP's, so it looks
+-over-conservative whenever a narrow variable binds (94.8 % of ceiling when FLP
+-binds, versus 98.5 % when BHP does). We tried the obvious fix — make the back-off
+-proportional to each variable's span:
+-
+-| Back-off | Production | Envelopes violating |
+-|---|---|---|
+-| fixed 5 psi *(submitted)* | 96.9 % of ceiling | **0 / 200** |
+-| span-proportional, 1.1 % | 99.3 % of ceiling | **18 / 200** |
+-
+-It buys 2.4 percentage points and loses the zero-violation guarantee on 9 % of
+-envelopes. We put it back. The missing 3 % is not slack — it is what the
+-guarantee costs. The proportional variant ships as `MPCConfig.backoff_frac` for
+-anyone who wants to make that trade explicitly.
+-
+-**What this means for the invented limits.** They are an input, not an
+-assumption. If a judge asks where 2850 psi came from, the answer is "we chose it,
+-here is the reasoning, here is the one file to change — and here are 200 other
+-envelopes where the controller behaves identically."
+-
+----
+-
+-## Part II — Evidence
+-
+-A controller that reports "zero violations" on three scenarios has not been
+-tested. Four questions, four studies.
+-
+-### 1. Better than what?
+-
+-![MPC against a tuned PI and a cautious operator](figures/baseline_comparison.png)
+-
+-*The three architectures separate only in Scenario C, which is exactly when a constraint binds.*
+-
+-Both baselines get the same plant, the same noise seeds and the same
+-±5 %/interval ramp limit. The PI is IMC-tuned in velocity form (inherently
+-anti-windup) — a good-faith controller, not a straw man. What it cannot have is
+-knowledge of the pressure constraints: a single rate loop structurally cannot
+-see them.
+-
+-| Scenario C (target 200 bbl/hr, infeasible) | Violating intervals | Settled rate | Worst BHP excursion |
+-|---|---|---|---|
+-| PI on rate | **97 / 140 (69 %)** | 199.9 bbl/hr | 146 psi below the limit |
+-| Operator rule (fixed safe choke) | 0 | 156.1 bbl/hr | — |
+-| **MPC (this work)** | **0** | **164.9 bbl/hr** | — |
++A custom scenario takes its own start, two targets, the hour of the change and the length of the run.
+ 
+-Scenarios A and B are honest about the flip side: when the target sits
+-comfortably inside the envelope, all three work, and the MPC's only edge is
+-smoother actuation (about a third of the PI's total choke travel). The
+-architectures separate only when a constraint actually binds — which is exactly
+-when it matters.
++## Input data
+ 
+-### 2. What if the model is wrong?
++The closed-loop operations need no data, because the simulator generates the well. `identify` uses the bundled reference dataset, 120 hourly rows at five choke levels between 30 % and 65 %. An uploaded table needs at least 20 hourly rows with these columns.
+ 
+-![Monte-Carlo plant-model mismatch](figures/montecarlo_mismatch.png)
++| Column | Content |
++| --- | --- |
++| `Choke_pct` | Choke opening, in percent |
++| `OilRate_bbl_hr` | Oil rate, in bbl/hr |
++| `WHP_psi` | Wellhead pressure, in psi |
++| `FLP_psi` | Flowline pressure, in psi |
++| `BHP_psi` | Bottom-hole pressure, in psi |
+ 
+-*150 randomised models per scenario. Every failure has the same signature: tau_BHP under-estimated by more than ~31 %.*
++## Results
+ 
+-150 randomised controllers per scenario, with the internal model corrupted far
+-beyond anything a real re-identification would leave: incremental gain × U(0.7,
+-1.3) and τ × U(0.5, 1.5), independently per output channel.
++The workflow reproduces the published results of the original study to the second decimal. All numbers below come from the simulator with the default limits.
+ 
+-* Scenario B: **0 / 150** violate.
+-* Scenario C: **7 / 150 (4.7 %)** violate, worst excursion **1.16 psi** on a
+-  2850 psi limit (0.04 %).
++| Scenario C, target 200 bbl/hr | Hours outside limits | Rate, last 30 h, bbl/hr | Worst excursion, psi |
++| --- | --- | --- | --- |
++| MPC, published | 0 of 140 | 164.9 | 0 |
++| MPC, reproduced | 0 of 140 | 164.89 | 0 |
++| MPC, seeds 101 to 110 (new) | 0 in all 10 runs | 164.70 to 165.02 | 0 |
++| MPC, seeds 1 to 10 | 0 in all 10 runs | 164.57 to 165.16 | 0 |
++| Operator benchmark | 0 | 156.10 | 0 |
++| PI benchmark, seeds 101 to 110 | 96 to 97 of 140 | 199.88 to 200.02 | up to 146.6 |
+ 
+-**Every failure has the same signature: τ_BHP under-estimated by more than ~31 %
+-(factor < 0.69).** The controller believes bottom-hole pressure settles faster
+-than it does, so it stops backing off while the pressure is still falling. Gain
+-error alone never causes a failure.
++The maximum safe rate of the simulator is 166.2 bbl/hr at a 70.65 % choke, where the BHP minimum binds. The MPC therefore produces 99.2 % of the ceiling and 5.6 % more oil than the cautious operator, without a violation. The PI loop meets the target only by drawing the bottom-hole pressure 146 psi below its limit.
+ 
+-That diagnosis buys a cheap fix. Deliberately *over-estimating* the identified τ
+-of the slowest constrained variable by 50 % gives 0 / 60 violations for
+-~0.9 bbl/hr; reaching the same result by blindly widening the back-off to 12 psi
+-costs 3.9 bbl/hr.
++The benchmarks are as good as the MPC when the target is reachable. In Scenarios A and B the PI loop and the operator also stay inside the limits and settle within 0.5 bbl/hr of the target, and the operator moves the choke less than the MPC. The advantage of the MPC appears only when a limit binds.
+ 
+-### 3. Why these tuning numbers, and is the controller always feasible?
++### Control model on held-out hours
+ 
+-Every MPC parameter was chosen by measurement. Re-running Scenario C while
+-varying one knob at a time:
+-
+-| Knob | Setting | Settled rate | Choke travel | Verdict |
+-|---|---|---|---|---|
+-| Control horizon | M = 1 | 164.90 | 40.2 | same result, but only 18 safe plans at the tightest interval |
+-| | **M = 2** | 164.89 | **40.8** | **chosen** — 153 safe plans at the tightest interval |
+-| | M = 3 | 164.89 | 40.8 | identical — the plan holds after move 2 |
+-| Move suppression | w_move = 0 | 165.04 | **160.8** | 4× the travel for 0.15 bbl/hr |
+-| | **w_move = 15** | 164.89 | **40.8** | **chosen** |
+-| | w_move = 100 | 164.89 | 35.8 | marginal gain, slower response |
+-| First-move grid | 11 → 81 candidates | 164.37 → 164.96 | — | 41 is the knee; finer buys nothing |
+-
+-**Recursive feasibility.** The property that matters most for a constrained
+-controller is that it can never paint itself into a corner. Across all three
+-scenarios — **370 intervals** — the feasible candidate set was never empty
+-(minimum 153 of 451 survivors, in Scenario C parked against its limit).
++The `identify` operation fits a model on the first 70 hours of the reference dataset (choke levels 30 %, 40 % and 55 %) and runs three predictors open loop over the last 50 hours (45 % and 65 %).
+ 
+-The argument, not just the observation: holding the current choke (Δu = 0) is
+-always in the candidate set, and every plan's tail is a constant-choke hold whose
+-steady state the SSTO has already verified feasible over the full horizon. So a
+-feasible plan at one interval guarantees a feasible plan at the next. The only
+-runs where the set empties are the deliberate RECOVERY demonstrations, which
+-*start* outside the envelope.
++| Output | R², step-test model | R², dataset model | R², last value |
++| --- | --- | --- | --- |
++| Oil rate | 0.981 | 0.992 | -0.01 |
++| WHP | 0.971 | 0.876 | 0.00 |
++| FLP | 0.983 | 0.942 | 0.00 |
++| BHP | 0.974 | 0.512 | -0.03 |
+ 
+-### 4. Where does it break?
++The original study reports R² of 0.983 to 0.993 for the step-test model on the whole dataset, and the workflow reproduces these values. The step-test model is not a fully independent check, because the simulator behind the step test was calibrated on the same dataset. The dataset model is an honest held-out test, and its BHP prediction is weak, because the 65 % choke of the test hours lies outside the fit range. The option **Reference dataset** on the page runs the MPC with a model identified from all 120 hours, and the MPC still keeps Scenario C inside the limits at 164.6 to 164.9 bbl/hr over twenty seeds.
+ 
+-![Failure boundary sweeps](figures/breaking_point.png)
+-
+-*One design parameter at a time, pushed until violations appear.*
+-
+-| Parameter swept | Result |
+-|---|---|
+-| Prediction horizon P | safe from 5 h to 50 h |
+-| Constraint back-off | **fails at 0 psi** (13 violating intervals); ≥ 1 psi is enough at nominal noise |
+-| Measurement noise | safe to 8× nominal; **fails at 12×** (4.8 psi excursion) |
+-| Ramp-rate limit | safe from 0.5 to 10 %/interval — a tighter limit is strictly safer |
+-
+-### 5. What if the challenge's assumptions fail?
+-
+-![Disturbances and instrument faults](figures/stress_tests.png)
+-
+-*Reservoir decline, a water-cut step, a frozen transmitter and a two-tag IO-card failure - with the bad-data layer on and off.*
+-
+-The brief says to assume constant reservoir properties, no changing water cut,
+-and healthy instrumentation. All three are false on a real well.
+-
+-| Test | Result |
+-|---|---|
+-| **D1** reservoir declines 48 psi (never modelled) | choke opens 47 → 61 % to hold 130 bbl/hr; when the well genuinely cannot make 130 any more the controller switches to CONSTRAINED and settles on the true declining capacity, within 0.6 bbl/hr. 0 violations |
+-| **D2** water cut steps 0 → 12 % | disturbance estimator absorbs it, 120 bbl/hr recovered with zero offset. 0 violations |
+-| **F1** frozen BHP transmitter | detected in 5 intervals, choke frozen for 43, 0 violations. Validation disabled: 5 violating intervals |
+-| **F2** isolated spikes | flagged — but honestly the bias filter alone already handled these |
+-| **F4** IO card fails, BHP +220 and WHP +45 psi | validation disabled: over-produces to 170.6 bbl/hr and drives BHP **18.9 psi** below its limit for 64 intervals. Validation on: **0 violations** |
+-
+-**An unplanned finding.** Corrupting BHP alone did far less damage than we
+-expected. At the maximum safe operating point BHP has 0.3 psi of margin but WHP
+-has only 5.4 psi — so the WHP constraint, computed from a *healthy* transmitter,
+-stops the controller almost immediately. That **constraint redundancy** is a real
+-safety property of a multi-constraint MPC, and it means a fault study that
+-injects only single-tag faults will overstate how safe the system is. The
+-dangerous fault is the correlated one, which is why F4 exists.
+-
+----
+-
+-## The monitored variables the brief asks you to recognise
+-
+-![Monitored variables](figures/monitored_variables.png)
+-
+-*WHT and annulus pressure move in the opposite direction to the three constrained pressures as the choke opens.*
+-
+-The problem statement lists Wellhead Temperature and Annulus Pressure as
+-*"Additional Industrial Variables (Informational)"* that are **not** active
+-constraints here but *"should be recognized as part of a complete production
+-operating envelope."* The simulator computes both, from physics:
+-
+-* **WHT** — a Ramey-type heat-loss argument. Fluid leaves the reservoir at
+-  200 °F and loses heat on the way up, so the *faster* it flows the *hotter* it
+-  arrives: `WHT = T_amb + (T_res − T_amb)·exp(−a/Q)`.
+-* **Annulus pressure** — annular thermal pressure buildup. In a packer-completed
+-  well the A-annulus is sealed, so heating the tubing heats trapped annular
+-  fluid that cannot expand, and the pressure rises with WHT.
+-
+-**Why this is worth more than a footnote.** Across the feasible envelope:
+-
+-| | as the choke opens |
+-|---|---|
+-| WHP | 282.5 → 205.4 psi *(falls)* |
+-| BHP | 3299.9 → 2850.3 psi *(falls)* |
+-| **WHT** | 119.4 → **159.1 °F** *(rises)* |
+-| **Annulus pressure** | 177.8 → **316.8 psi** *(rises)* |
+-
+-The monitored variables move in the **opposite direction** to the constrained
+-ones. Everything the controller does to gain production relieves the three
+-pressure constraints' upper ends while steadily *increasing* a well-integrity
+-risk that nothing in the stated envelope is watching.
+-
+-Quantified: if annulus pressure had a limit anywhere below ~318 psi it would
+-become the binding constraint **before** BHP.
+-
+-| Hypothetical AP limit | Max safe rate | Binding |
+-|---|---|---|
+-| 290 psi | 133.5 bbl/hr | **AP** |
+-| 300 psi | 144.5 bbl/hr | **AP** |
+-| 310 psi | 156.8 bbl/hr | **AP** |
+-| 320 psi | 166.2 bbl/hr | BHP |
+-
+-At a 300 psi annulus limit the well's safe capacity drops from 166 to
+-144 bbl/hr — a 13 % difference driven entirely by a variable the brief classes
+-as informational. That is precisely why it says they belong in a complete
+-operating envelope, and promoting them to hard constraints is a one-line change
+-once an asset defines the limits.
+-
+-See `figures/monitored_variables.png`.
+-
+----
+-
+-## Lessons learned
+-
+-1. **Penalise every move in the plan, not just the first.** Our first cost
+-   function suppressed only `Δu₁`. The optimiser learned to set `Δu₁ = 0` and let
+-   `Δu₂` do the work at zero cost — and since a receding-horizon controller only
+-   ever applies the first move, the controller stalled with a 3–7 bbl/hr
+-   steady-state offset. Penalising all moves removed it completely. This was the
+-   single biggest bug in the project.
+-2. **We misdiagnosed our own controller, and the sweep caught it.** We had
+-   recorded "the prediction horizon must cover the slowest constrained variable"
+-   as a lesson, because violations vanished when we lengthened P from 20 h to
+-   40 h. Sweeping P properly from 5 h to 50 h shows that is **not** what fixed
+-   it: with the SSTO guaranteeing a feasible endpoint, horizon length only
+-   tightens the worst excursion from 0.77 to 0.23 psi and never causes a
+-   violation on its own. The constraint back-off, which we changed at the same
+-   time, did the real work. The honest lesson is about method — **we changed two
+-   things at once and credited the wrong one.**
+-3. **A small constraint back-off buys a large safety margin, cheaply.** At 0 psi:
+-   13 violating intervals. At 1 psi: zero. We run 5 psi, which costs 1.2 bbl/hr
+-   (0.7 % of production) and holds up to 8× nominal measurement noise.
+-4. **Diagnosing the mechanism beats blanket conservatism.** Every mismatch
+-   failure had one cause — under-estimated τ_BHP. A targeted fix costs
+-   ~0.9 bbl/hr; blind conservatism buys the same result for 3.9 bbl/hr.
+-5. **Separating the steady-state and dynamic problems is what makes infeasibility
+-   safe.** Handling "target too high" inside a single MPC cost function causes
+-   wind-up. A dedicated steady-state optimiser turns it into a clean, explainable
+-   answer: here is the most you can safely have, and here is the limit stopping you.
+-6. **Constraint redundancy is real, and it changes what a fault test means.** See
+-   the F4 finding above: a fault study injecting only single-tag faults will
+-   overstate how safe the system is.
+-
+-## Assumptions
+-
+-* Single naturally flowing well, single production choke; no gas lift, no ESP.
+-* Constant reservoir properties, constant GOR and water cut.
+-* No facility-network interaction — the manifold is a calibrated back-pressure boundary.
+-* Choke opening `u` [%] is the only manipulated variable; control interval `Ts = 1 h`.
+-* WHT and annulus pressure are monitored but are not active constraints in this
+-  challenge — see below for why that matters more than it sounds.
+-* **The simulator extrapolates at both ends of the envelope.** It is calibrated on
+-  the supplied data (choke 30–65 %, rate 90–159 bbl/hr) but used over 15.5–70.65 %
+-  and 62–166 bbl/hr. The maximum safe rate sits only 5.65 percentage points beyond
+-  the calibrated range; the low end extrapolates further and affects only start-up.
+-  Stated in full in `ASSUMPTIONS.md`.
+-* **The safe operating limits are our own** — see "[The simulator, and the limits](#the-simulator-and-the-limits)" above. Every result in this report is conditional on them, and
+-  all six are editable in `config/operating_limits.json`.
++## Differences from the original
++
++- **Interface.** The Streamlit demo and the FastAPI service of the original become PERD operations and a perdlit page. Their files stay in `app/` and `service/`.
++- **New seeds.** The original tuned the controller on Scenario C with seed 3 and swept seeds 1 to 10. The seed sweep of the workflow defaults to seeds 101 to 110.
++- **Held-out model check.** The fit of a model on the first hours of the dataset and its test on the rest are new.
++- **Dependencies.** The workflow needs numpy, scipy and pandas. The original study also needs matplotlib for its figures.
++
++## Limits
++
++- The plant is a simulator, not a real well. All closed-loop results hold for the simulator and its calibration.
++- The six pressure limits are placeholders chosen by the original author, because the hackathon brief gave none. They bracket the pressures in the reference dataset, and the sidebar changes them.
++- The simulator extrapolates beyond the choke range of the dataset, 30 % to 65 %. The maximum safe rate sits at 70.65 %.
++- The original study reports that model errors beyond its tested range, a BHP time constant under-estimated by more than about 30 %, can cause small violations. Its Monte-Carlo study is in `src/robustness.py`.
++
++## Data and licence
++
++The code is under the MIT licence of the original, copyright Rahul Paul, in [LICENSE](LICENSE). The reference dataset in `data/` and the slides in the repository root come from the Honeywell Campus Connect hackathon, and no separate terms are given for them. The owner of this workflow decided to keep the dataset and the slides and to use the dataset in the workflow. Ask the original author or the organisers before reusing the dataset elsewhere.
++
++## Tests
++
++`python -m pytest tests` runs the PERD checks, the tests of the method and of the operations, and five test files of the original. Three files of the original run as scripts, as `python tests/test_spec_compliance.py`, and two of them need the packages in `docs/UPSTREAM_requirements.txt`.
+diff --git a/choke_control.py b/choke_control.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..f62a1b1b2a1c72380615b747d7a7161030f1e16e
+--- /dev/null
++++ b/choke_control.py
+@@ -0,0 +1,402 @@
++"""Constrained model predictive control of a production choke, as a plain Python module.
++
++This module wraps the study code of Rahul Paul's autonomous choke controller in ``src/``. The simulator, the identification, the controller and the two baseline controllers stay in their original files, and this module adds the parts a workflow needs.
++
++- Operating envelopes built from six numbers, with checks.
++- Closed-loop runs of the MPC, the PI baseline and the operator baseline, one hour at a time.
++- Scores across several noise seeds.
++- A model identified from the bundled reference dataset, scored on hours that the fit never saw.
++- A stateful controller session that takes one set of measurements at a time.
++
++The module imports without PERD.
++"""
++
++from __future__ import annotations
++
++import io
++import math
++import sys
++from dataclasses import dataclass
++from functools import lru_cache
++from pathlib import Path
++from typing import Iterator
++
++import numpy as np
++
++ROOT = Path(__file__).resolve().parent
++SRC = ROOT / "src"
++if str(SRC) not in sys.path:
++    sys.path.insert(0, str(SRC))
++
++from baselines import PIConfig, PIController, operator_choke  # noqa: E402
++from controller import ChokeMPC, MPCConfig  # noqa: E402
++from identification import OUTPUTS, PlantModel, _simulate_channel, identify, run_step_test  # noqa: E402
++from simulator import OperatingEnvelope, WellSimulator, max_safe_rate  # noqa: E402
++
++Q_KEY, WHP_KEY, FLP_KEY, BHP_KEY = OUTPUTS
++DATASET = ROOT / "data" / "Autonomous_Choke_Control_Simulated_Dataset.csv"
++DATASET_COLUMNS = ("Time_hr", "Choke_pct", "OilRate_bbl_hr", "WHP_psi", "FLP_psi", "BHP_psi")
++CONTROLLERS = ("MPC", "PI", "Operator")
++LIMIT_NAMES = ("WHP_min", "WHP_max", "FLP_min", "FLP_max", "BHP_min", "BHP_max")
++DEFAULT_LIMITS = {"WHP_min": 200.0, "WHP_max": 320.0, "FLP_min": 140.0, "FLP_max": 210.0, "BHP_min": 2850.0, "BHP_max": 3300.0}
++MODEL_SOURCES = ("step_test", "dataset")
++MAX_HOURS = 2000
++
++
++@dataclass(frozen=True)
++class Scenario:
++    """A closed-loop scenario with a start choke, a target schedule and a noise seed."""
++
++    name: str
++    initial_choke: float
++    hours: int
++    seed: int
++    target_before: float
++    target_after: float
++    change_hour: int
++
++    def target(self, hour: int) -> float:
++        """Requested oil rate in bbl/hr at the control interval ``hour``."""
++        return self.target_before if hour < self.change_hour else self.target_after
++
++
++#: The scenarios of the original study, with their original seeds.
++SCENARIOS = {
++    "A": Scenario("A", 18.0, 90, 1, 100.0, 100.0, 0),
++    "B": Scenario("B", 32.0, 140, 2, 100.0, 150.0, 40),
++    "C": Scenario("C", 40.0, 140, 3, 120.0, 200.0, 30),
++    "RECOVERY": Scenario("RECOVERY", 10.0, 90, 1, 100.0, 100.0, 0),
++}
++
++
++# ----------------------------------------------------------------------- checks
++def check_number(name: str, value: float, low: float, high: float) -> None:
++    """Raise ``ValueError`` unless ``value`` is finite and inside ``[low, high]``."""
++    if not (isinstance(value, (int, float)) and math.isfinite(value) and low <= value <= high):
++        raise ValueError(f"{name} must lie between {low} and {high}, not {value}.")
++
++
++def envelope_of(limits: dict | None = None) -> OperatingEnvelope:
++    """An operating envelope from the six pressure limits in psi."""
++    values = dict(DEFAULT_LIMITS, **(limits or {}))
++    for name in LIMIT_NAMES:
++        check_number(name, values[name], 0.0, 10000.0)
++    env = OperatingEnvelope(**{name: float(values[name]) for name in LIMIT_NAMES}, source="call")
++    for tag in ("WHP", "FLP", "BHP"):
++        low, high = values[f"{tag}_min"], values[f"{tag}_max"]
++        if not high > low:
++            raise ValueError(f"{tag}_max must be above {tag}_min, not {high} against {low}. Swap or widen the two limits.")
++    return env
++
++
++def config_of(horizon: int = 40, move_weight: float = 15.0, backoff: float = 5.0) -> MPCConfig:
++    """MPC tuning with the three settings the page exposes, and the original values elsewhere."""
++    check_number("horizon", horizon, 2, 200)
++    check_number("move_weight", move_weight, 0.0, 10000.0)
++    check_number("backoff", backoff, 0.0, 100.0)
++    return MPCConfig(P=int(horizon), w_move=float(move_weight), backoff=float(backoff))
++
++
++# ------------------------------------------------------------------------- data
++def read_dataset(text: str = "") -> "pd.DataFrame":  # noqa: F821
++    """The reference dataset as a table, from CSV text or from the bundled file when ``text`` is empty."""
++    import pandas as pd
++
++    if not text.strip():
++        return pd.read_csv(DATASET)
++    try:
++        table = pd.read_csv(io.StringIO(text))
++    except Exception as error:  # pandas raises several parser errors
++        raise ValueError(f"The table is not readable CSV text ({error}).") from error
++    missing = [name for name in DATASET_COLUMNS[1:] if name not in table.columns]
++    if missing:
++        raise ValueError(f"The table has no column {', '.join(missing)}. It needs {', '.join(DATASET_COLUMNS[1:])}, one row per hour.")
++    table = table[list(DATASET_COLUMNS[1:])].apply(pd.to_numeric, errors="coerce")
++    if table.isna().any().any():
++        raise ValueError("The table has empty or non-numeric cells. Fill them or remove the rows.")
++    if len(table) < 20:
++        raise ValueError(f"The table has {len(table)} rows, and the identification needs at least 20 hourly rows.")
++    table.insert(0, "Time_hr", np.arange(len(table), dtype=float))
++    return table
++
++
++# ----------------------------------------------------------------------- models
++@lru_cache(maxsize=8)
++def step_test_model(seed: int = 7) -> PlantModel:
++    """The control model of the original study, identified from a designed step test on the simulator."""
++    return identify(run_step_test(seed=seed))
++
++
++def dataset_model(table: "pd.DataFrame", fit_hours: int | None = None) -> PlantModel:  # noqa: F821
++    """A control model identified from the first ``fit_hours`` rows of a dataset, or from all of them."""
++    rows = table if fit_hours is None else table.iloc[:fit_hours]
++    return identify(rows.reset_index(drop=True))
++
++
++@lru_cache(maxsize=2)
++def bundled_dataset_model() -> PlantModel:
++    """A control model identified from the whole bundled reference dataset."""
++    return dataset_model(read_dataset())
++
++
++def model_of(source: str) -> PlantModel:
++    """The control model named by ``source``, ``"step_test"`` or ``"dataset"``."""
++    if source == "step_test":
++        return step_test_model()
++    if source == "dataset":
++        return bundled_dataset_model()
++    raise ValueError(f"model_source must be 'step_test' or 'dataset', not {source!r}.")
++
++
++def free_run(model: PlantModel, table: "pd.DataFrame", start: int = 0) -> dict:  # noqa: F821
++    """Open-loop predictions of a model over a dataset, starting from the measured values at row ``start``."""
++    choke = table["Choke_pct"].to_numpy(float)
++    out = {}
++    for key in OUTPUTS:
++        ch = model[key]
++        measured = table[key].to_numpy(float)
++        pred = np.full(len(table), np.nan)
++        pred[start:] = _simulate_channel([ch.a0, ch.a1, ch.a2, ch.tau, ch.theta], choke[start:], measured[start])
++        out[key] = pred
++    return out
++
++
++def r_squared(measured: np.ndarray, predicted: np.ndarray) -> float:
++    """Coefficient of determination of ``predicted`` against ``measured``."""
++    residual = float(np.sum((measured - predicted) ** 2))
++    total = float(np.sum((measured - measured.mean()) ** 2))
++    return 1.0 - residual / total if total > 0 else float("nan")
++
++
++@dataclass
++class ChannelScore:
++    """Accuracy of three predictors of one output channel on the test hours of a dataset."""
++
++    channel: str
++    tau_h: float
++    gain_at_50: float
++    r2_step_test_model: float
++    r2_dataset_model: float
++    r2_last_value: float
++    rmse_step_test_model: float
++    rmse_dataset_model: float
++    rmse_last_value: float
++
++
++def validate_models(table: "pd.DataFrame", fit_hours: int) -> tuple[list[ChannelScore], dict]:  # noqa: F821
++    """Score the step-test model, a model fitted on the first ``fit_hours`` rows and the last value on the remaining rows.
++
++    The last value holds the measurement of row ``fit_hours - 1`` constant, the simplest forecast of a free run.
++    """
++    if not 10 <= fit_hours <= len(table) - 10:
++        raise ValueError(f"fit_hours must leave at least 10 rows on each side, so it lies between 10 and {len(table) - 10}, not {fit_hours}.")
++    step = step_test_model()
++    fitted = dataset_model(table, fit_hours)
++    start = fit_hours - 1
++    runs = {"step": free_run(step, table, start), "dataset": free_run(fitted, table, start)}
++    scores = []
++    test = slice(fit_hours, None)
++    for key in OUTPUTS:
++        measured = table[key].to_numpy(float)
++        last = np.full(len(table) - fit_hours, measured[start])
++        y = measured[test]
++        rmse = lambda p: float(np.sqrt(np.mean((y - p) ** 2)))  # noqa: E731
++        ch = fitted[key]
++        scores.append(
++            ChannelScore(
++                channel=key.split("_")[0].replace("OilRate", "Q"),
++                tau_h=float(ch.tau),
++                gain_at_50=float(ch.a1 + 2 * ch.a2 * 50.0),
++                r2_step_test_model=r_squared(y, runs["step"][key][test]),
++                r2_dataset_model=r_squared(y, runs["dataset"][key][test]),
++                r2_last_value=r_squared(y, last),
++                rmse_step_test_model=rmse(runs["step"][key][test]),
++                rmse_dataset_model=rmse(runs["dataset"][key][test]),
++                rmse_last_value=rmse(last),
++            )
++        )
++    return scores, runs
++
++
++# -------------------------------------------------------------- closed loop
++@dataclass
++class Hour:
++    """The true plant state after one control interval, with the decision that led to it."""
++
++    hour: int
++    target: float
++    achievable: float
++    choke: float
++    Q: float
++    WHP: float
++    FLP: float
++    BHP: float
++    mode: str
++    feasible_plans: int
++
++
++def _record(k: int, sim: WellSimulator, target: float, achievable: float, mode: str, feasible: int) -> Hour:
++    return Hour(k + 1, target, achievable, float(sim.u), float(sim.Q), float(sim.WHP), float(sim.FLP), float(sim.BHP), mode, feasible)
++
++
++def run_mpc(scenario: Scenario, model: PlantModel, env: OperatingEnvelope, cfg: MPCConfig) -> Iterator[Hour]:
++    """The MPC in closed loop on the simulator, as ``controller.run_closed_loop`` of the original."""
++    sim = WellSimulator(u0=scenario.initial_choke, seed=scenario.seed)
++    ctrl = ChokeMPC(model, env, cfg, u0=scenario.initial_choke)
++    meas = dict(zip(OUTPUTS, sim.measure()))
++    for k in range(scenario.hours):
++        target = scenario.target(k)
++        u_cmd = ctrl.compute(meas, target, choke_position=sim.u)
++        meas = dict(zip(OUTPUTS, sim.step(u_cmd)))
++        status = ctrl.log[-1]
++        yield _record(k, sim, target, status.Q_target_achievable, status.mode, status.n_candidates_feasible)
++
++
++def run_pi(scenario: Scenario, model: PlantModel) -> Iterator[Hour]:
++    """The IMC-tuned PI rate loop of the original, which cannot see the pressure limits."""
++    sim = WellSimulator(u0=scenario.initial_choke, seed=scenario.seed)
++    ctrl = PIController(model, PIConfig(), u0=scenario.initial_choke)
++    meas = dict(zip(OUTPUTS, sim.measure()))
++    for k in range(scenario.hours):
++        target = scenario.target(k)
++        meas = dict(zip(OUTPUTS, sim.step(ctrl.compute(meas, target))))
++        yield _record(k, sim, target, target, "PI", 0)
++
++
++def run_operator(scenario: Scenario, model: PlantModel, env: OperatingEnvelope, du_max: float = 5.0) -> Iterator[Hour]:
++    """The cautious operator of the original, who keeps a tenth of each pressure span away from its limits."""
++    sim = WellSimulator(u0=scenario.initial_choke, seed=scenario.seed)
++    u = sim.u
++    for k in range(scenario.hours):
++        target = scenario.target(k)
++        u_set = operator_choke(model, env, target)
++        u = u + float(np.clip(u_set - u, -du_max, du_max))
++        sim.step(u)
++        yield _record(k, sim, target, target, "OPERATOR", 0)
++
++
++@dataclass
++class Score:
++    """Safety and production of one closed-loop run, audited on the true plant state."""
++
++    controller: str
++    violating_hours: int
++    mean_rate_last30: float
++    total_oil_bbl: float
++    min_WHP: float
++    min_FLP: float
++    min_BHP: float
++    worst_excursion_psi: float
++    choke_travel_pct: float
++    offset_last30: float
++
++
++def score(controller: str, hours: list[Hour], env: OperatingEnvelope, initial_choke: float) -> Score:
++    """Score a run as ``baselines.score`` of the original, with the worst excursion over all six limits."""
++    violating = sum(1 for h in hours if env.violations(h.WHP, h.FLP, h.BHP))
++    worst = 0.0
++    for h in hours:
++        worst = max(worst, env.WHP_min - h.WHP, h.WHP - env.WHP_max, env.FLP_min - h.FLP, h.FLP - env.FLP_max, env.BHP_min - h.BHP, h.BHP - env.BHP_max)
++    tail = hours[-30:]
++    travel = float(np.sum(np.abs(np.diff([initial_choke] + [h.choke for h in hours]))))
++    return Score(
++        controller=controller,
++        violating_hours=violating,
++        mean_rate_last30=float(np.mean([h.Q for h in tail])),
++        total_oil_bbl=float(np.sum([h.Q for h in hours])),
++        min_WHP=min(h.WHP for h in hours),
++        min_FLP=min(h.FLP for h in hours),
++        min_BHP=min(h.BHP for h in hours),
++        worst_excursion_psi=max(worst, 0.0),
++        choke_travel_pct=travel,
++        offset_last30=float(np.mean([h.Q - h.achievable for h in tail])),
++    )
++
++
++def compare(scenario: Scenario, model: PlantModel, env: OperatingEnvelope, cfg: MPCConfig) -> Iterator[tuple[Hour, Hour, Hour]]:
++    """The three controllers side by side, one hour at a time, on the same plant and the same noise."""
++    return zip(run_mpc(scenario, model, env, cfg), run_pi(scenario, model), run_operator(scenario, model, env, cfg.du_max))
++
++
++def seed_sweep(
++    scenario: Scenario, seeds: list[int], model: PlantModel, env: OperatingEnvelope, cfg: MPCConfig
++) -> Iterator[tuple[int, Score]]:
++    """Scores of the three controllers for several noise seeds of one scenario."""
++    for seed in seeds:
++        case = Scenario(scenario.name, scenario.initial_choke, scenario.hours, seed, scenario.target_before, scenario.target_after, scenario.change_hour)
++        runs = {"MPC": [], "PI": [], "Operator": []}
++        for mpc, pi, op in compare(case, model, env, cfg):
++            runs["MPC"].append(mpc)
++            runs["PI"].append(pi)
++            runs["Operator"].append(op)
++        for name in CONTROLLERS:
++            yield seed, score(name, runs[name], env, case.initial_choke)
++
++
++# ------------------------------------------------------------ envelope and session
++def envelope_summary(env: OperatingEnvelope, model: PlantModel, cfg: MPCConfig) -> dict:
++    """The feasible choke window and the maximum safe rate of the simulator, and the same from the control model."""
++    plant = max_safe_rate(env, strict=False)
++    ctrl = ChokeMPC(model, env, cfg)
++    seen = ctrl.ssto.envelope_limits()
++    return {
++        "plant": None if plant is None else {key: plant[key] for key in ("u", "Q", "WHP", "FLP", "BHP", "binding", "u_min_feasible", "u_max_feasible", "Q_min_feasible")},
++        "controller": seen or None,
++        "limits": {name: getattr(env, name) for name in LIMIT_NAMES},
++        "backoff_psi": cfg.backoff,
++    }
++
++
++class Session:
++    """A controller that keeps its state between control intervals, as on a real well."""
++
++    def __init__(self, model: PlantModel, env: OperatingEnvelope, cfg: MPCConfig) -> None:
++        self.model, self.env, self.cfg = model, env, cfg
++        self.ctrl: ChokeMPC | None = None
++
++    def decide(self, oil_rate: float, whp: float, flp: float, bhp: float, choke: float, target: float) -> tuple[float, float, str, int, str]:
++        """The next choke command for one set of measurements, with the achievable rate, the mode, the feasible plans and the active limits."""
++        for name, value, low, high in (("oil_rate", oil_rate, 0, 1000), ("whp", whp, 0, 5000), ("flp", flp, 0, 5000), ("bhp", bhp, 0, 10000), ("choke", choke, 0, 100), ("target", target, 0, 1000)):
++            check_number(name, value, low, high)
++        if self.ctrl is None:
++            self.ctrl = ChokeMPC(self.model, self.env, self.cfg, u0=choke)
++        meas = {Q_KEY: oil_rate, WHP_KEY: whp, FLP_KEY: flp, BHP_KEY: bhp}
++        command = self.ctrl.compute(meas, target, choke_position=choke)
++        status = self.ctrl.log[-1]
++        achievable = status.Q_target_achievable
++        return float(command), float(achievable), status.mode, int(status.n_candidates_feasible), ",".join(status.active_constraints)
++
++
++def audit(rows: list[tuple[float, float, float]], env: OperatingEnvelope) -> dict:
++    """Count the hours outside each limit in a logged series of WHP, FLP and BHP."""
++    counts = {name: 0 for name in LIMIT_NAMES}
++    violating = 0
++    for whp, flp, bhp in rows:
++        broken = env.violations(whp, flp, bhp)
++        violating += bool(broken)
++        for name in broken:
++            counts[name] += 1
++    return {"hours": len(rows), "violating_hours": violating, "by_limit": counts}
++
++
++def custom_scenario(initial_choke: float, target_before: float, target_after: float, change_hour: int, hours: int, seed: int) -> Scenario:
++    """A scenario from its parts, with checks."""
++    check_number("initial_choke", initial_choke, 0.0, 100.0)
++    check_number("target_before", target_before, 1.0, 500.0)
++    check_number("target_after", target_after, 1.0, 500.0)
++    check_number("hours", hours, 31, MAX_HOURS)
++    check_number("change_hour", change_hour, 0, hours)
++    check_number("seed", seed, 0, 2**31 - 1)
++    return Scenario("custom", float(initial_choke), int(hours), int(seed), float(target_before), float(target_after), int(change_hour))
++
++
++def scenario_of(name: str, seed: int = -1) -> Scenario:
++    """A scenario of the original study, with its own seed or with ``seed`` when it is not negative."""
++    if name not in SCENARIOS:
++        raise ValueError(f"scenario must be one of {', '.join(SCENARIOS)} or 'custom', not {name!r}.")
++    base = SCENARIOS[name]
++    if seed < 0:
++        return base
++    check_number("seed", seed, 0, 2**31 - 1)
++    return Scenario(base.name, base.initial_choke, base.hours, int(seed), base.target_before, base.target_after, base.change_hour)
++
+diff --git a/conftest.py b/conftest.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..bed75aee23a85a09db1e48dcd20a7db39d8c4044
+--- /dev/null
++++ b/conftest.py
+@@ -0,0 +1,6 @@
++"""Pytest settings for the whole repository.
++
++Three test files of the original study run as scripts and not under pytest. ``test_spec_compliance.py`` passes values between its functions, and ``test_service.py`` and ``test_app.py`` need FastAPI and Streamlit from ``docs/UPSTREAM_requirements.txt``. Run them as ``python tests/<name>.py``.
++"""
++
++collect_ignore = ["tests/test_spec_compliance.py", "tests/test_service.py", "tests/test_app.py"]
+diff --git a/docs/UPSTREAM_README.md b/docs/UPSTREAM_README.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..a232d6eb19640cfcab4985016d114c429746f67b
+--- /dev/null
++++ b/docs/UPSTREAM_README.md
+@@ -0,0 +1,727 @@
++# Autonomous Production Choke Controller
++
++**A constrained MPC that drives the production choke on a naturally flowing oil
++well to a requested oil rate — and, when that rate is not safely reachable, says
++so, names the limit stopping it, and produces the most it can instead of chasing
++the number.**
++
++[![CI](https://github.com/rahulpaul-07/autonomous-choke-controller/actions/workflows/ci.yml/badge.svg)](https://github.com/rahulpaul-07/autonomous-choke-controller/actions/workflows/ci.yml)
++[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/)
++[![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
++
++**[Try it in the browser](https://autonomous-choke-controller-v1.streamlit.app)** ·
++[Read the executed notebook](Autonomous_Choke_Control.ipynb) ·
++[The 13 assumptions](ASSUMPTIONS.md) ·
++[How it was built, including what went wrong](DEVELOPMENT_LOG.md)
++
++Written for Honeywell Campus Connect, hackathon round 2. Rahul Paul.
++
++---
++
++### The problem, in three sentences
++
++A production choke is the one valve between a flowing oil well and the gathering
++system. Open it and the well makes more oil; open it too far and wellhead,
++flowline or bottom-hole pressure leaves the range the equipment and the reservoir
++can tolerate — and those pressure limits, not the valve, are what actually cap
++production. This controller picks the choke position every hour on its own, and
++the case worth caring about is not tracking a reachable target, it is what
++happens when an operator asks for a rate the well cannot safely deliver.
++
++### If you are skimming
++
++* **Two minutes** — the headline table below, then `figures/controller_decisions.png`:
++  451 candidate plans per interval, the ones the controller rejected, the one it applied.
++* **Ten minutes** — [Part II — Evidence](#part-ii--evidence). Four studies: what it
++  beats, what happens when the model is wrong, why each tuning number is what it is,
++  and where it breaks.
++* **The honest bits** — [Lessons learned](#lessons-learned) has the biggest bug in
++  the project and the one conclusion that turned out to be a misdiagnosis.
++
++---
++
++![Inside one controller decision](figures/controller_decisions.png)
++
++*One interval of Scenario C, opened up: the 40 h forecast the controller committed to, the candidate plans it rejected because their trajectory left the envelope, and the safe set shrinking from 451 plans to ~200 as the well approaches its limit.*
++
++---
++
++## Headline results
++
++| | |
++|---|---|
++| Constraint violations across **30 nominal runs** (3 scenarios × 10 noise realisations) | **0** |
++| Constraint violations across **150 randomised-model runs**, Scenario B | **0** |
++| Same, Scenario C (parked against the BHP limit) | **7 / 150 (4.7 %)**, worst excursion **1.16 psi on a 2850 psi limit** |
++| Production vs a cautious operator at the same zero violations | **+5.6 % oil** (164.9 vs 156.1 bbl/hr) |
++| A conventional rate PI on the same problem | violates on **69 % of intervals**, BHP 146 psi below its floor |
++| Control-model accuracy on the *independent* Honeywell reference dataset | **R² = 0.983 – 0.993** |
++| Worst-case steady-state tracking offset | **< 0.35 bbl/hr** (offset-free) |
++| Controller execution time per hourly interval | **~1 ms** (451 candidate plans, 40-step horizon) |
++
++Every number in this table is asserted against the result files by
++`tests/test_reported_numbers.py`, so a claim cannot drift away from its evidence.
++
++It also survives 48 psi of unmodelled reservoir depletion, a 12 % water-cut step,
++a frozen transmitter, and a two-tag IO-card failure — and we report where it
++does break: back-off 0 psi, noise ≥ 12× nominal, or τ_BHP under-estimated by
++more than ~30 %.
++
++---
++
++## What is in this repository
++
++```
++Autonomous_Choke_Control.ipynb      executed notebook — the full study, top to bottom
++Honeywell_..._Rahul_Paul.pptx       the deck, as submitted
++Honeywell_..._Rahul_Paul.pdf        same deck as PDF
++README.md                           this file
++ASSUMPTIONS.md                      13 assumptions - reason, impact, limitation for each
++DEVELOPMENT_LOG.md                  how it was built, in order, including what went wrong
++
++config/
++  operating_limits.json             THE six safe-operating limits, with derivation — edit here only
++
++src/
++  simulator.py                      physics-structured well simulator + operating envelope
++  external_simulator.py             adapter for any externally supplied simulator
++  adopt_simulator.py                one command to re-run everything against it
++  identification.py                 step-test design, Hammerstein identification, cross-validation
++  controller.py                     SSTO + dynamic MPC + bad-data layer + closed-loop driver
++  baselines.py                      IMC-tuned PI and cautious-operator baselines
++  robustness.py                     Monte-Carlo mismatch + failure-boundary sweeps
++  stress_tests.py                   reservoir decline, water cut, instrument faults
++  plotting.py                       every figure
++  scenarios.py                      Part I  — the three demonstration scenarios
++  studies.py                        Part II — baselines, robustness, stress tests
++  make_architecture_figure.py       control-architecture block diagram
++
++tests/
++  test_rollout.py                   closed-form roll-out equivalence + scenario regression tests
++  test_reported_numbers.py          asserts every headline number in this README against results/
++  test_spec_compliance.py           asserts the code against the literal wording of the brief
++  test_external_simulator.py        drives the whole pipeline through a foreign simulator
++  test_config_and_model.py          configuration guards, the move grid, the committed-model loader
++  test_service.py                   HTTP service: validation, session bounds, error hygiene
++  test_app.py                       the web demo renders every view and preset, numbers match
++  mock_provided_simulator.py        a deliberately different simulator, used by that test
++
++app/streamlit_app.py                the interactive demo linked at the top of this file
++service/api.py                      HTTP service: /envelope, /target, /decide, /simulate
++
++tools/
++  check_reproducibility.py          compares regenerated tables to the committed ones, cell by cell
++  build_notebook.py  build_deck.py  scripts that generated the notebook and the deck
++  check_deliverables.py             submission completeness check
++
++data/
++  Autonomous_Choke_Control_Simulated_Dataset.csv    supplied reference dataset
++
++figures/                            16 PNGs used in the notebook and the deck
++    controller_decisions.png        what the controller predicted, and what it rejected
++results/                            27 tables: per-scenario CSVs, identified model, KPIs, sweeps
++
++Dockerfile                          one image for the study, the demo and the service (non-root)
++.streamlit/config.toml              demo theme; tracebacks hidden from visitors
++.github/workflows/ci.yml            lint, dependency audit, the study, every test script, reproducibility
++.github/workflows/keep-alive.yml    visits the hosted demo every 6 h so it never cold-starts
++```
++
++## How to run
++
++```bash
++git clone https://github.com/rahulpaul-07/autonomous-choke-controller.git
++cd autonomous-choke-controller
++pip install -r requirements.txt
++
++python src/scenarios.py     # Part I  — simulator, identification, scenarios A/B/C   (~15 s)
++python src/studies.py       # Part II — baselines, robustness, limits, stress, tuning (~2 min)
++```
++
++Or open `Autonomous_Choke_Control.ipynb` and run all cells (~20 s — it reads the
++canonical tables from `results/`).
++
++**The tests are the point of the repository**, so run them:
++
++```bash
++python tests/test_spec_compliance.py    # every literal requirement in the brief
++python tests/test_rollout.py            # roll-out equivalence + scenario regression
++python tests/test_reported_numbers.py   # every headline number, checked against results/
++python tests/test_external_simulator.py # a foreign simulator and foreign limits, end to end
++python tests/test_config_and_model.py   # config guards, move grid, committed-model loader
++python tests/test_service.py            # HTTP service (needs requirements-dev.txt)
++python tests/test_app.py                # the web demo, headless
++```
++
++`make study`, `make tests`, `make lint` and `make reproduce` wrap all of the above;
++`make dev` installs the test and lint tooling from `requirements-dev.txt`.
++
++**Swapping in a different simulator** takes one command. Anything exposing
++`step(choke) -> (Q, WHP, FLP, BHP)` will do:
++
++```bash
++python src/adopt_simulator.py your_module:YourWellSim
++```
++
++It repeats the designed step test, re-identifies the control model, recomputes the
++feasible window and the maximum safe rate, and re-runs Scenarios A/B/C against the
++new plant — writing to `figures_external/` and `results_external/`, with no
++controller re-tuning by hand.
++
++### Run it as a service, or play with it
++
++```bash
++streamlit run app/streamlit_app.py          # interactive demo  -> localhost:8501
++uvicorn service.api:app --port 8000         # HTTP service      -> localhost:8000/docs
++```
++
++The demo has three views. **Simulator** runs the closed loop live: pick a scenario,
++move the target, retune the MPC, and every run is audited against the envelope on
++the true plant state in front of you. **How it works** walks through the two
++layers. **Study results** reads the headline comparisons straight from `results/`.
++It starts from the committed identified model, so there is no identification
++step on a cold start.
++
++The service wraps the calls a production system would actually make:
++
++| | |
++|---|---|
++| `GET /envelope` | the six limits, the feasible choke window, the maximum safe rate and what binds it |
++| `POST /target` | "I want R bbl/hr" → what is safely achievable, and the constraint stopping you |
++| `POST /decide` | one control interval: measurements and choke position in, next choke position out |
++| `POST /simulate` | run the closed loop and return the trace with a compliance audit |
++
++`/decide` is the controller itself, one hour at a time, and it is stateful — the
++disturbance estimate and the bad-data history carry between intervals. Driving the
++real plant through it over HTTP reproduces Scenario C exactly and computes each
++move in **0.75 – 1.2 ms**, which is where the timing claim above comes from.
++
++Sessions live in memory, capped in number and expired when idle
++(`CHOKE_MAX_SESSIONS`, default 256; `CHOKE_SESSION_TTL_S`, default 3600).
++Malformed input is rejected with a 422 that says where and why without echoing
++the value back, and server errors return a generic message while the detail goes
++to the server log. The service has **no authentication or rate limiting of its
++own**: put it behind a gateway that provides both before exposing it.
++
++Everything also runs in one container:
++
++```bash
++docker build -t choke-controller .
++docker run --rm -p 8000:8000 choke-controller
++docker run --rm -p 8501:8501 choke-controller \
++    streamlit run app/streamlit_app.py --server.address 0.0.0.0
++```
++
++### Reproducibility is checked, not claimed
++
++`figures/` and `results/` are committed, and CI deletes them, regenerates everything
++from source, and compares the new tables against the committed ones cell by cell
++(`tools/check_reproducibility.py`). Of the 62,154 numeric cells across the 27 tables,
++62,142 are compared; the 12 that are not are a single wall-clock timing column, skipped
++by name rather than quietly tolerated.
++
++On one machine those cells come back bit-for-bit identical. Across machines they do not
++quite, and the honest version is more interesting than the tidy one: the nonlinear least
++squares in `identification.py` converges to a fractionally different point when numpy
++links a different BLAS, and that difference propagates into every table downstream.
++Measured Windows against a Linux runner with current numpy/scipy, the largest
++difference anywhere in the 27 tables is **8.6e-6 absolute** (on values in the
++thousands of psi, so 9e-9 relative). The awkward cells are elsewhere: a Monte-Carlo
++offset column holds values of ~6e-4 bbl/hr that differ by ~3e-9, which reads as
++5e-6 *relative*. A purely relative test therefore failed on floating-point noise a
++million times smaller than the two decimal places these results are quoted to, and
++the earlier CI runs did fail on exactly that. CI now asserts `|a - b| <= 1e-6 + 1e-6·|b|` in each table's own units and
++prints the largest absolute and relative differences it measured on every run.
++
++The same workflow re-runs every test script on Python 3.10 and 3.12 on every
++push, so the headline numbers below cannot drift away from the code that produced
++them.
++
++---
++
++## Approach in one page
++
++### 1. Simulator (`src/simulator.py`)
++
++Steady state is solved from first principles, not curve-fitted:
++
++| | |
++|---|---|
++| Reservoir inflow (linear IPR) | `Q = PI · (Pr − BHP)` |
++| Tubing lift performance | `WHP = BHP − ΔP_tub(Q)` |
++| Production choke (orifice) | `Q = CdA(u) · √(WHP − FLP)` |
++| Gathering manifold | `FLP = f(u)` |
++
++The four equations are solved simultaneously by a 1-D root find on `Q`. Parameters
++(`PI = 0.2313 bbl/hr/psi`, `Pr = 3569 psi`, choke and tubing coefficients) are
++calibrated against the supplied reference dataset. Transients come from one
++first-order lag per output, using the time constants seen in the step data.
++The simulator also enforces the actuator ramp-rate limit and adds measurement
++noise, so an over-aggressive controller cannot cheat.
++
++Required interface:
++
++```python
++Q, WHP, FLP, BHP = simulator.step(choke_position)
++```
++
++### 2. Control-oriented model (`src/identification.py`)
++
++![Open-loop step test and the identified Hammerstein model](figures/step_test_identification.png)
++
++*The designed 8-level step test, and the identified model free-run against it. Grey is the plant, blue is the model running open loop with no feedback.*
++
++The controller never sees the simulator's physics. We run a designed 8-level
++open-loop step test (20 → 70 %, both directions, 40–55 h holds) and fit a
++**Hammerstein** model per output:
++
++```
++y_ss(u) = a0 + a1·u + a2·u²          (static nonlinearity)
++τ_y · dy/dt = y_ss(u(t−θ)) − y       (linear dynamics)
++```
++
++Fitted by nonlinear least squares on the **free-run** simulation error — the
++honest test for a model used for 40-step prediction.
++
++| Output | static gain @ 50 % | τ [h] | R² (own data) | R² (reference data) |
++|---|---|---|---|---|
++| Oil rate Q | +1.77 bbl/hr per % | 4.9 | 0.998 | 0.989 |
++| WHP | −1.60 psi per % | 8.6 | 0.998 | 0.983 |
++| FLP | −0.97 psi per % | 5.8 | 0.998 | 0.993 |
++| BHP | −7.66 psi per % | 12.4 | 0.999 | 0.989 |
++
++The last column is the key number: the model was fitted **only** on our own step
++tests, then free-run against the Honeywell reference dataset it had never seen.
++
++### 3. Operating envelope
++
++![Steady-state operating envelope](figures/operating_envelope.png)
++
++*Production capacity is limited by BHP, not by the choke: the valve can still open another 30 % when the well hits its safe ceiling.*
++
++| Variable | Limits | Rationale |
++|---|---|---|
++| WHP | 200 – 320 psi | slugging / flowline entry ↔ wellhead equipment rating |
++| FLP | 140 – 210 psi | minimum transport pressure ↔ gathering system rating |
++| BHP | 2850 – 3300 psi | maximum drawdown (sand, bubble point) ↔ minimum drawdown for stable inflow |
++
++Sweeping the choke through this envelope gives the single most important design
++fact: the well is **feasible only for choke ∈ [15.5 %, 70.65 %]**, and the
++**maximum safe oil rate is 166.2 bbl/hr**, limited by minimum BHP — not by the
++choke, which can still open another 30 %.
++
++### 4. Controller (`src/controller.py`)
++
++![Two-layer control architecture](figures/control_architecture.png)
++
++*Layer 1 answers "where should the well end up?"; layer 2 answers "how do we get there without ever leaving the envelope?"*
++
++**Layer 1 — Steady-State Target Optimiser (SSTO).** Every interval, scan the
++choke range on the identified gain curves, keep only openings whose predicted
++steady state is inside the envelope (5 psi back-off), and pick the rate closest
++to the operator's target. If the target is unreachable this returns the maximum
++achievable safe rate and names the binding constraint.
++
++**Layer 2 — Dynamic MPC.** Enumerate 41 × 11 = 451 candidate two-move plans,
++each inside the ±5 %/interval ramp limit; roll all of them forward over a
++P = 40 h horizon in one vectorised NumPy pass; **reject** any plan whose
++predicted trajectory leaves the envelope; among survivors minimise
++`Σ(Q − Q_sp)² + w·Σ Δu²`; apply the first move only.
++
++**Offset-free tracking.** A DMC-style constant output-disturbance estimator
++corrects both the MPC prediction and the SSTO gain curves.
++
++**RECOVERY mode.** If no candidate is feasible (start-up, upset), rank by
++predicted violation and take the move that returns the well to the envelope
++fastest.
++
++### 5. Scenario results
++
++![Scenario C - infeasible target](figures/scenario_C.png)
++
++*Scenario C: 200 bbl/hr is requested, 165 is safe. BHP settles onto its limit rather than through it. Scenarios A and B are in `figures/`.*
++
++| | A — Start-up | B — Target change | C — Infeasible target |
++|---|---|---|---|
++| Requested target | 100 bbl/hr | 100 → 150 bbl/hr | 120 → 200 bbl/hr |
++| Achievable (SSTO) | 100.0 | 150.0 | 165.2 *(capped)* |
++| Achieved rate | 100.2 | 150.2 | 164.9 |
++| Steady-state offset | +0.23 | +0.17 | −0.29 |
++| Settling time | 14 h | 16 h | 16 h |
++| **Constraint violations** | **0** | **0** | **0** |
++| Max choke move | 5.00 % | 5.00 % | 5.00 % |
++| Controller mode | TRACKING | TRACKING | TRACKING → CONSTRAINED |
++
++Scenario A starts the well at an 18 % choke — inside its envelope, at the low end
++— and is audited **from the very first interval with no warm-up period excluded**.
++
++Recovery from a state the envelope forbids is demonstrated *separately*
++(`figures/scenario_RECOVERY.png`): starting at a near-shut 10 % choke, BHP sits
++above its maximum-drawdown limit, the controller enters RECOVERY, is back inside
++the envelope in **6 h**, and then tracks 100 bbl/hr with zero further violations.
++It is kept out of the three required scenarios so that the headline "zero
++violations" needs no asterisk.
++
++*On how violations are counted:* the simulator logs both the true plant state and
++the noisy measurement, and compliance is audited on the **true state** — the
++stricter test. In Scenario C, which parks the well hard against the minimum-BHP
++limit, the noisy BHP *reading* dips a fraction of a psi below the limit on 2 of
++140 intervals while the true pressure stays inside. Both counts are reported in
++`results/kpi_summary.csv` as `constraint_violations_true` and
++`constraint_violations_measured`.
++
++---
++
++## The simulator, and the limits
++
++### 1. The simulator is ours — and that is the assignment
++
++The problem statement says a Python simulator "will be provided" and the FAQ says
++students are *not required* to build one. Neither is true. HirePro confirmed in
++writing:
++
++> Please use any open-source equivalent simulator for your solution, as we will
++> **not** be providing a simulator. Kindly **ignore the line mentioned in the
++> Problem Statement** regarding the simulator.
++
++So the simulator is a graded deliverable, not a gap. Ours (`src/simulator.py`,
++570 lines, full source included) solves four coupled equations for the steady
++state at every step rather than curve-fitting the supplied CSV:
++
++| | |
++|---|---|
++| Reservoir inflow (linear IPR) | `Q = PI · (Pr − BHP)` |
++| Tubing lift performance | `WHP = BHP − ΔP_tub(Q)` |
++| Production choke (orifice) | `Q = CdA(u) · √(WHP − FLP)` |
++| Gathering manifold | `FLP = f(u)` |
++
++Parameters (`PI = 0.2313 bbl/hr/psi`, `Pr = 3569 psi`, tubing and choke
++coefficients) are calibrated against the reference dataset, and the resulting
++steady states reproduce all five choke levels in that dataset to within a few
++percent — from physics, not from a fit. Transients use one identified
++first-order lag per output; the plant also enforces the ±5 %/interval ramp limit
++and adds measurement noise, so an over-aggressive controller cannot cheat.
++
++This matters beyond compliance: because the plant is nonlinear and coupled while
++the control model is a Hammerstein approximation, the plant–model mismatch the
++MPC fights is **real rather than assumed** — which is what makes the robustness
++numbers in Part II meaningful.
++
++**The controller is not wedded to this plant.** `src/external_simulator.py`
++adapts any object exposing `step(choke) -> (Q, WHP, FLP, BHP)`, and one command
++re-runs the entire study against it:
++
++```bash
++python src/adopt_simulator.py honeywell_sim:WellSim
++```
++
++It repeats the same designed step test, re-identifies the control model,
++recomputes the feasible window and max safe rate, and re-runs Scenarios A/B/C —
++writing to `figures_external/` and `results_external/`. No controller re-tuning
++by hand: the identification and the steady-state target optimiser absorb the
++difference, which is the point of separating the control model from the plant.
++
++The adapter copes with a foreign simulator that returns a tuple, list, array or
++dict (any reasonable key spelling), and enforces the ±5 %/interval ramp limit on
++the plant side whether or not the provided simulator does. This is proved, not
++asserted: `tests/mock_provided_simulator.py` is deliberately unlike ours —
++different gains, different time constants, a different choke characteristic, a
++transport delay, and dict returns — and `tests/test_external_simulator.py`
++drives the entire pipeline through it, reaching R² = 0.997–0.999 on
++identification and correctly capping an infeasible target.
++
++### 2. The numeric safe operating limits
++
++The brief names WHP, FLP and BHP as active constraints but **never gives their
++ranges**, and HirePro directed this question to the organisers,
++who did not supply them. Until they do, ours are
++engineering placeholders, and they are labelled as such everywhere. All six live in one file — `config/operating_limits.json` — together
++with their derivation and a physical rationale for each:
++
++| | Range used | Attached failure mode |
++|---|---|---|
++| WHP | 200 – 320 psi | slugging / flowline entry ← → wellhead equipment rating |
++| FLP | 140 – 210 psi | minimum transport pressure ← → gathering-system rating |
++| BHP | 2850 – 3300 psi | maximum drawdown (sand, bubble point) ← → minimum drawdown for stable inflow |
++
++They were chosen to bracket the region the reference dataset actually exercises
++(WHP 216–270, FLP 154–189, BHP 2883–3133) with roughly one further step of choke
++travel of headroom either side, so the envelope is two-sided and the supplied
++data is comfortably feasible.
++
++**To adopt the official numbers, edit those six values and re-run.** Nothing in
++the controller, the identification or the studies hard-codes a limit —
++`tests/test_external_simulator.py` asserts this by tightening `BHP_min` from
++2850 to 2950 psi and checking the max safe rate moves 166.2 → 143.0 bbl/hr with
++no code touched. An inverted or empty range is rejected rather than used
++silently.
++
++### 3. So we tested whether our limits matter at all
++
++![200 randomised operating envelopes](figures/limit_sensitivity.png)
++
++*Whatever the limits, the controller finds that envelope's own ceiling - and the binding constraint moves between WHP, BHP and FLP.*
++
++The organisers did not supply the official ranges, so defending six invented
++numbers would always be the weakest part of this submission. Instead we tested
++whether the *result* depends on them.
++
++**200 randomised operating envelopes** were drawn (each of the six limits varied
++independently over a plausible range). For every envelope we computed that
++envelope's own maximum safe rate directly from the plant, then asked the
++controller to chase a deliberately infeasible target and compared what it
++achieved against that ceiling.
++
++| | |
++|---|---|
++| Envelopes with any constraint violation | **0 of 200** |
++| Production achieved, as % of each envelope's *own* max safe rate | mean **96.9 %**, min 93.6 %, max 99.3 % |
++| Range of max safe rates across the envelopes | 136.5 – 181.0 bbl/hr |
++| Binding constraint | WHP_min **54 %**, BHP_min **27 %**, FLP_min **20 %** |
++
++That last row matters as much as the first: the binding constraint moves between
++all three variables depending on the limits, and the steady-state target
++optimiser finds whichever one is active. A controller that only ever handles the
++BHP limit would fail on 73 % of these envelopes.
++
++**Where the missing 3 % goes — and why we put it back.** A fixed 5 psi back-off
++is span-blind: it is 1.1 % of BHP's range but 8.1 % of FLP's, so it looks
++over-conservative whenever a narrow variable binds (94.8 % of ceiling when FLP
++binds, versus 98.5 % when BHP does). We tried the obvious fix — make the back-off
++proportional to each variable's span:
++
++| Back-off | Production | Envelopes violating |
++|---|---|---|
++| fixed 5 psi *(submitted)* | 96.9 % of ceiling | **0 / 200** |
++| span-proportional, 1.1 % | 99.3 % of ceiling | **18 / 200** |
++
++It buys 2.4 percentage points and loses the zero-violation guarantee on 9 % of
++envelopes. We put it back. The missing 3 % is not slack — it is what the
++guarantee costs. The proportional variant ships as `MPCConfig.backoff_frac` for
++anyone who wants to make that trade explicitly.
++
++**What this means for the invented limits.** They are an input, not an
++assumption. If a judge asks where 2850 psi came from, the answer is "we chose it,
++here is the reasoning, here is the one file to change — and here are 200 other
++envelopes where the controller behaves identically."
++
++---
++
++## Part II — Evidence
++
++A controller that reports "zero violations" on three scenarios has not been
++tested. Four questions, four studies.
++
++### 1. Better than what?
++
++![MPC against a tuned PI and a cautious operator](figures/baseline_comparison.png)
++
++*The three architectures separate only in Scenario C, which is exactly when a constraint binds.*
++
++Both baselines get the same plant, the same noise seeds and the same
++±5 %/interval ramp limit. The PI is IMC-tuned in velocity form (inherently
++anti-windup) — a good-faith controller, not a straw man. What it cannot have is
++knowledge of the pressure constraints: a single rate loop structurally cannot
++see them.
++
++| Scenario C (target 200 bbl/hr, infeasible) | Violating intervals | Settled rate | Worst BHP excursion |
++|---|---|---|---|
++| PI on rate | **97 / 140 (69 %)** | 199.9 bbl/hr | 146 psi below the limit |
++| Operator rule (fixed safe choke) | 0 | 156.1 bbl/hr | — |
++| **MPC (this work)** | **0** | **164.9 bbl/hr** | — |
++
++Scenarios A and B are honest about the flip side: when the target sits
++comfortably inside the envelope, all three work, and the MPC's only edge is
++smoother actuation (about a third of the PI's total choke travel). The
++architectures separate only when a constraint actually binds — which is exactly
++when it matters.
++
++### 2. What if the model is wrong?
++
++![Monte-Carlo plant-model mismatch](figures/montecarlo_mismatch.png)
++
++*150 randomised models per scenario. Every failure has the same signature: tau_BHP under-estimated by more than ~31 %.*
++
++150 randomised controllers per scenario, with the internal model corrupted far
++beyond anything a real re-identification would leave: incremental gain × U(0.7,
++1.3) and τ × U(0.5, 1.5), independently per output channel.
++
++* Scenario B: **0 / 150** violate.
++* Scenario C: **7 / 150 (4.7 %)** violate, worst excursion **1.16 psi** on a
++  2850 psi limit (0.04 %).
++
++**Every failure has the same signature: τ_BHP under-estimated by more than ~31 %
++(factor < 0.69).** The controller believes bottom-hole pressure settles faster
++than it does, so it stops backing off while the pressure is still falling. Gain
++error alone never causes a failure.
++
++That diagnosis buys a cheap fix. Deliberately *over-estimating* the identified τ
++of the slowest constrained variable by 50 % gives 0 / 60 violations for
++~0.9 bbl/hr; reaching the same result by blindly widening the back-off to 12 psi
++costs 3.9 bbl/hr.
++
++### 3. Why these tuning numbers, and is the controller always feasible?
++
++Every MPC parameter was chosen by measurement. Re-running Scenario C while
++varying one knob at a time:
++
++| Knob | Setting | Settled rate | Choke travel | Verdict |
++|---|---|---|---|---|
++| Control horizon | M = 1 | 164.90 | 40.2 | same result, but only 18 safe plans at the tightest interval |
++| | **M = 2** | 164.89 | **40.8** | **chosen** — 153 safe plans at the tightest interval |
++| | M = 3 | 164.89 | 40.8 | identical — the plan holds after move 2 |
++| Move suppression | w_move = 0 | 165.04 | **160.8** | 4× the travel for 0.15 bbl/hr |
++| | **w_move = 15** | 164.89 | **40.8** | **chosen** |
++| | w_move = 100 | 164.89 | 35.8 | marginal gain, slower response |
++| First-move grid | 11 → 81 candidates | 164.37 → 164.96 | — | 41 is the knee; finer buys nothing |
++
++**Recursive feasibility.** The property that matters most for a constrained
++controller is that it can never paint itself into a corner. Across all three
++scenarios — **370 intervals** — the feasible candidate set was never empty
++(minimum 153 of 451 survivors, in Scenario C parked against its limit).
++
++The argument, not just the observation: holding the current choke (Δu = 0) is
++always in the candidate set, and every plan's tail is a constant-choke hold whose
++steady state the SSTO has already verified feasible over the full horizon. So a
++feasible plan at one interval guarantees a feasible plan at the next. The only
++runs where the set empties are the deliberate RECOVERY demonstrations, which
++*start* outside the envelope.
++
++### 4. Where does it break?
++
++![Failure boundary sweeps](figures/breaking_point.png)
++
++*One design parameter at a time, pushed until violations appear.*
++
++| Parameter swept | Result |
++|---|---|
++| Prediction horizon P | safe from 5 h to 50 h |
++| Constraint back-off | **fails at 0 psi** (13 violating intervals); ≥ 1 psi is enough at nominal noise |
++| Measurement noise | safe to 8× nominal; **fails at 12×** (4.8 psi excursion) |
++| Ramp-rate limit | safe from 0.5 to 10 %/interval — a tighter limit is strictly safer |
++
++### 5. What if the challenge's assumptions fail?
++
++![Disturbances and instrument faults](figures/stress_tests.png)
++
++*Reservoir decline, a water-cut step, a frozen transmitter and a two-tag IO-card failure - with the bad-data layer on and off.*
++
++The brief says to assume constant reservoir properties, no changing water cut,
++and healthy instrumentation. All three are false on a real well.
++
++| Test | Result |
++|---|---|
++| **D1** reservoir declines 48 psi (never modelled) | choke opens 47 → 61 % to hold 130 bbl/hr; when the well genuinely cannot make 130 any more the controller switches to CONSTRAINED and settles on the true declining capacity, within 0.6 bbl/hr. 0 violations |
++| **D2** water cut steps 0 → 12 % | disturbance estimator absorbs it, 120 bbl/hr recovered with zero offset. 0 violations |
++| **F1** frozen BHP transmitter | detected in 5 intervals, choke frozen for 43, 0 violations. Validation disabled: 5 violating intervals |
++| **F2** isolated spikes | flagged — but honestly the bias filter alone already handled these |
++| **F4** IO card fails, BHP +220 and WHP +45 psi | validation disabled: over-produces to 170.6 bbl/hr and drives BHP **18.9 psi** below its limit for 64 intervals. Validation on: **0 violations** |
++
++**An unplanned finding.** Corrupting BHP alone did far less damage than we
++expected. At the maximum safe operating point BHP has 0.3 psi of margin but WHP
++has only 5.4 psi — so the WHP constraint, computed from a *healthy* transmitter,
++stops the controller almost immediately. That **constraint redundancy** is a real
++safety property of a multi-constraint MPC, and it means a fault study that
++injects only single-tag faults will overstate how safe the system is. The
++dangerous fault is the correlated one, which is why F4 exists.
++
++---
++
++## The monitored variables the brief asks you to recognise
++
++![Monitored variables](figures/monitored_variables.png)
++
++*WHT and annulus pressure move in the opposite direction to the three constrained pressures as the choke opens.*
++
++The problem statement lists Wellhead Temperature and Annulus Pressure as
++*"Additional Industrial Variables (Informational)"* that are **not** active
++constraints here but *"should be recognized as part of a complete production
++operating envelope."* The simulator computes both, from physics:
++
++* **WHT** — a Ramey-type heat-loss argument. Fluid leaves the reservoir at
++  200 °F and loses heat on the way up, so the *faster* it flows the *hotter* it
++  arrives: `WHT = T_amb + (T_res − T_amb)·exp(−a/Q)`.
++* **Annulus pressure** — annular thermal pressure buildup. In a packer-completed
++  well the A-annulus is sealed, so heating the tubing heats trapped annular
++  fluid that cannot expand, and the pressure rises with WHT.
++
++**Why this is worth more than a footnote.** Across the feasible envelope:
++
++| | as the choke opens |
++|---|---|
++| WHP | 282.5 → 205.4 psi *(falls)* |
++| BHP | 3299.9 → 2850.3 psi *(falls)* |
++| **WHT** | 119.4 → **159.1 °F** *(rises)* |
++| **Annulus pressure** | 177.8 → **316.8 psi** *(rises)* |
++
++The monitored variables move in the **opposite direction** to the constrained
++ones. Everything the controller does to gain production relieves the three
++pressure constraints' upper ends while steadily *increasing* a well-integrity
++risk that nothing in the stated envelope is watching.
++
++Quantified: if annulus pressure had a limit anywhere below ~318 psi it would
++become the binding constraint **before** BHP.
++
++| Hypothetical AP limit | Max safe rate | Binding |
++|---|---|---|
++| 290 psi | 133.5 bbl/hr | **AP** |
++| 300 psi | 144.5 bbl/hr | **AP** |
++| 310 psi | 156.8 bbl/hr | **AP** |
++| 320 psi | 166.2 bbl/hr | BHP |
++
++At a 300 psi annulus limit the well's safe capacity drops from 166 to
++144 bbl/hr — a 13 % difference driven entirely by a variable the brief classes
++as informational. That is precisely why it says they belong in a complete
++operating envelope, and promoting them to hard constraints is a one-line change
++once an asset defines the limits.
++
++See `figures/monitored_variables.png`.
++
++---
++
++## Lessons learned
++
++1. **Penalise every move in the plan, not just the first.** Our first cost
++   function suppressed only `Δu₁`. The optimiser learned to set `Δu₁ = 0` and let
++   `Δu₂` do the work at zero cost — and since a receding-horizon controller only
++   ever applies the first move, the controller stalled with a 3–7 bbl/hr
++   steady-state offset. Penalising all moves removed it completely. This was the
++   single biggest bug in the project.
++2. **We misdiagnosed our own controller, and the sweep caught it.** We had
++   recorded "the prediction horizon must cover the slowest constrained variable"
++   as a lesson, because violations vanished when we lengthened P from 20 h to
++   40 h. Sweeping P properly from 5 h to 50 h shows that is **not** what fixed
++   it: with the SSTO guaranteeing a feasible endpoint, horizon length only
++   tightens the worst excursion from 0.77 to 0.23 psi and never causes a
++   violation on its own. The constraint back-off, which we changed at the same
++   time, did the real work. The honest lesson is about method — **we changed two
++   things at once and credited the wrong one.**
++3. **A small constraint back-off buys a large safety margin, cheaply.** At 0 psi:
++   13 violating intervals. At 1 psi: zero. We run 5 psi, which costs 1.2 bbl/hr
++   (0.7 % of production) and holds up to 8× nominal measurement noise.
++4. **Diagnosing the mechanism beats blanket conservatism.** Every mismatch
++   failure had one cause — under-estimated τ_BHP. A targeted fix costs
++   ~0.9 bbl/hr; blind conservatism buys the same result for 3.9 bbl/hr.
++5. **Separating the steady-state and dynamic problems is what makes infeasibility
++   safe.** Handling "target too high" inside a single MPC cost function causes
++   wind-up. A dedicated steady-state optimiser turns it into a clean, explainable
++   answer: here is the most you can safely have, and here is the limit stopping you.
++6. **Constraint redundancy is real, and it changes what a fault test means.** See
++   the F4 finding above: a fault study injecting only single-tag faults will
++   overstate how safe the system is.
++
++## Assumptions
++
++* Single naturally flowing well, single production choke; no gas lift, no ESP.
++* Constant reservoir properties, constant GOR and water cut.
++* No facility-network interaction — the manifold is a calibrated back-pressure boundary.
++* Choke opening `u` [%] is the only manipulated variable; control interval `Ts = 1 h`.
++* WHT and annulus pressure are monitored but are not active constraints in this
++  challenge — see below for why that matters more than it sounds.
++* **The simulator extrapolates at both ends of the envelope.** It is calibrated on
++  the supplied data (choke 30–65 %, rate 90–159 bbl/hr) but used over 15.5–70.65 %
++  and 62–166 bbl/hr. The maximum safe rate sits only 5.65 percentage points beyond
++  the calibrated range; the low end extrapolates further and affects only start-up.
++  Stated in full in `ASSUMPTIONS.md`.
++* **The safe operating limits are our own** — see "[The simulator, and the limits](#the-simulator-and-the-limits)" above. Every result in this report is conditional on them, and
++  all six are editable in `config/operating_limits.json`.
+diff --git a/docs/UPSTREAM_requirements.txt b/docs/UPSTREAM_requirements.txt
+new file mode 100644
+index 0000000000000000000000000000000000000000..a427125b23fc861ab983d32bb16ef16408f0f4b3
+--- /dev/null
++++ b/docs/UPSTREAM_requirements.txt
+@@ -0,0 +1,14 @@
++# Core study: simulator, identification, controller, studies, tests, figures.
++numpy>=1.24,<3
++scipy>=1.10,<2
++pandas>=2.0,<4
++matplotlib>=3.7,<4
++
++# Interactive demo (app/) and HTTP service (service/).
++# Kept in this file rather than a second one because Streamlit Community Cloud
++# and Hugging Face Spaces both install from requirements.txt at the repo root.
++streamlit>=1.55,<2     # oldest release the demo and its tests are verified on
++altair>=5.4,<7         # interactive trend charts in the demo (also a Streamlit dependency)
++fastapi>=0.110,<1
++uvicorn[standard]>=0.27,<1
++pydantic>=2.6,<3
+diff --git a/page.py b/page.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..15c5e32cd09eb750a11e06c6f8fa611158640213
+--- /dev/null
++++ b/page.py
+@@ -0,0 +1,260 @@
++"""The page of the autonomous choke control workflow, with the scenario and the settings on the left.
++
++The Closed loop tab runs ``simulate`` and sets the MPC beside a PI rate loop and a cautious operator. The Seeds tab runs ``seeds`` over noise seeds that the original study never used. The Model tab runs ``identify`` on the reference dataset, and the Envelope tab runs ``envelope``.
++"""
++
++import json
++
++import perdlit as pl
++
++from workflow import envelope, identify, seeds, simulate
++
++SCENARIOS = {
++    "C": "C. Infeasible target, 120 then 200 bbl/hr",
++    "B": "B. Target change, 100 then 150 bbl/hr",
++    "A": "A. Start-up from an 18 % choke to 100 bbl/hr",
++    "RECOVERY": "Recovery from a 10 % choke, outside the envelope",
++    "custom": "Custom scenario",
++}
++LIMITS = [
++    ("whp_min", "WHP minimum (psi)", 200.0),
++    ("whp_max", "WHP maximum (psi)", 320.0),
++    ("flp_min", "FLP minimum (psi)", 140.0),
++    ("flp_max", "FLP maximum (psi)", 210.0),
++    ("bhp_min", "BHP minimum (psi)", 2850.0),
++    ("bhp_max", "BHP maximum (psi)", 3300.0),
++]
++
++
++def run_line(run: pl.Run, idle: str) -> None:
++    """The state of a run in words."""
++    if run.state == "running":
++        pl.caption("Running. The charts fill in as the answers arrive.")
++    elif run.state == "error":
++        pl.markdown(f"**The run failed.** `{run.error}`")
++    elif run.state == "done" and run.started_at and run.finished_at:
++        pl.caption(f"Finished in {run.finished_at - run.started_at:.1f} s.")
++    elif run.state == "detached":
++        pl.caption("The page restarted during this run. Run it again for its results.")
++    else:
++        pl.caption(idle)
++
++
++# --------------------------------------------------------------------- sidebar
++with pl.sidebar:
++    pl.header("Scenario")
++    labels = list(SCENARIOS.values())
++    chosen = pl.selectbox("Scenario", labels, key="scenario")
++    scenario = next(name for name, label in SCENARIOS.items() if label == chosen)
++    custom = {"initial_choke": 40.0, "target_before": 120.0, "target_after": 200.0, "change_hour": 30, "hours": 140}
++    if scenario == "custom":
++        custom = {
++            "initial_choke": pl.number_input("Initial choke (%)", 0.0, 100.0, 40.0, 1.0, key="initial_choke"),
++            "target_before": pl.number_input("First target (bbl/hr)", 1.0, 500.0, 120.0, 5.0, key="target_before"),
++            "target_after": pl.number_input("Second target (bbl/hr)", 1.0, 500.0, 200.0, 5.0, key="target_after"),
++            "change_hour": pl.number_input("Hour of the target change", 0, 2000, 30, 1, key="change_hour"),
++            "hours": pl.number_input("Hours to simulate", 31, 2000, 140, 10, key="hours"),
++        }
++    seed = pl.number_input(
++        "Noise seed", -1, 2**31 - 1, -1, 1, key="seed", help="Minus one keeps the seed of the original study for the scenario."
++    )
++    model_label = pl.radio(
++        "Control model",
++        ["Step test on the simulator (original)", "Reference dataset"],
++        key="model_source",
++        help="The model inside the MPC and the benchmarks. The plant is always the simulator.",
++    )
++    model_source = "step_test" if model_label.startswith("Step") else "dataset"
++
++    pl.header("Controller")
++    horizon = pl.number_input("Prediction horizon (h)", 2, 200, 40, 1, key="horizon")
++    move_weight = pl.number_input("Move suppression weight", 0.0, 10000.0, 15.0, 1.0, key="move_weight")
++    backoff = pl.number_input(
++        "Constraint back-off (psi)", 0.0, 100.0, 5.0, 0.5, key="backoff", help="The controller keeps this margin inside each limit."
++    )
++    with pl.expander("Operating limits"):
++        limits = {name: pl.number_input(label, 0.0, 10000.0, value, 5.0, key=name) for name, label, value in LIMITS}
++        pl.caption("The original author chose these limits, because the hackathon brief gave none.")
++
++settings = {"horizon": horizon, "move_weight": move_weight, "backoff": backoff, "model_source": model_source, **limits}
++
++# ------------------------------------------------------------------------ page
++pl.title("Autonomous choke control")
++pl.markdown(
++    "A two-layer model predictive controller sets the **production choke** of a naturally flowing oil well once an hour. "
++    "A steady-state optimiser picks the highest safe rate up to the target, and a dynamic layer rejects any plan whose "
++    "40-hour forecast leaves the pressure limits on WHP, FLP or BHP. The plant is a simulator calibrated on a hackathon dataset."
++)
++
++loop_tab, seeds_tab, model_tab, envelope_tab = pl.tabs(["Closed loop", "Seeds", "Model", "Envelope"], key="tabs")
++
++with loop_tab:
++    run = pl.button(
++        "Simulate",
++        callable=simulate,
++        kwargs={"scenario": scenario, "seed": seed, **custom, **settings},
++        key="simulate",
++    )
++    run_line(run, "A run of 140 hours takes about one second, plus a few seconds for the first identification of the model.")
++
++    mpc = [(0, "score"), (13, "MPC")]
++    pi = [(0, "score"), (13, "PI")]
++    operator = [(0, "score"), (13, "Operator")]
++    columns = pl.columns(4)
++    columns[0].metric("MPC rate, last 30 h (bbl/hr)", run, field=2, fmt=".1f", where=mpc)
++    columns[1].metric("Operator rate, last 30 h (bbl/hr)", run, field=2, fmt=".1f", where=operator)
++    columns[2].metric("MPC hours outside limits", run, field=1, fmt=".0f", where=mpc)
++    columns[3].metric("PI hours outside limits", run, field=1, fmt=".0f", where=pi)
++    pl.caption(
++        "The benchmarks share the plant, the noise and the ramp limit. The PI loop chases the rate and cannot see the pressures. "
++        "The operator holds the smallest choke that meets the target while keeping a tenth of each pressure span from its limits."
++    )
++
++    pl.subheader("Oil rate")
++    pl.line_chart(
++        run,
++        x=1,
++        y=[2, 3, 5, 9, 11],
++        where=(0, "hour"),
++        labels=["Hour", "Oil rate (bbl/hr)"],
++        legend=["Target", "Achievable", "MPC", "PI", "Operator"],
++        key="rate",
++    )
++    pl.subheader("Bottom-hole pressure")
++    pl.line_chart(
++        run,
++        x=1,
++        y=[8, 10, 12],
++        where=(0, "hour"),
++        labels=["Hour", "BHP (psi)"],
++        legend=["MPC", "PI", "Operator"],
++        key="bhp",
++    )
++    pl.caption(f"The BHP minimum is {limits['bhp_min']:.0f} psi. Readings below it mean a drawdown beyond the limit.")
++    pl.subheader("MPC choke and wellhead pressure")
++    left, right = pl.columns(2)
++    with left:
++        pl.line_chart(run, x=1, y=[4], where=(0, "hour"), labels=["Hour", "Choke (%)"], legend=["Choke"], height=220, key="choke")
++    with right:
++        pl.line_chart(
++            run, x=1, y=[6, 7], where=(0, "hour"), labels=["Hour", "Pressure (psi)"], legend=["WHP", "FLP"], height=220, key="whp"
++        )
++    pl.subheader("Scores")
++    pl.feed(
++        run,
++        fields=[13, 1, 2, 3, 6, 7, 8],
++        labels=["Controller", "Hours outside limits", "Rate, last 30 h", "Total oil (bbl)", "Min BHP (psi)", "Worst excursion (psi)", "Choke travel (%)"],
++        where=(0, "score"),
++        height=170,
++        key="scores",
++        empty="The scores appear at the end of the run.",
++    )
++    pl.feed(
++        run,
++        fields=[1, 2, 3, 5, 13],
++        labels=["Hour", "Target", "Achievable", "MPC rate", "Mode"],
++        where=(0, "hour"),
++        newest_first=True,
++        height=200,
++        key="modes",
++        empty="The controller modes appear during the run.",
++    )
++
++with seeds_tab:
++    pl.markdown(
++        "The original study tuned the controller on Scenario C with seed 3. This tab repeats the chosen scenario over noise seeds "
++        "that played no part in the tuning, and scores the MPC and both benchmarks on each."
++    )
++    a, b = pl.columns(2)
++    first_seed = a.number_input("First seed", 0, 2**31 - 1000, 101, 1, key="first_seed")
++    count = b.number_input("Seeds", 1, 200, 10, 1, key="count")
++    swept = pl.button(
++        "Run the seeds",
++        callable=seeds,
++        kwargs={"scenario": scenario, "first_seed": first_seed, "count": count, **custom, **settings},
++        key="seeds",
++    )
++    run_line(swept, "Ten seeds take about five seconds.")
++    pl.progress(swept, total=count, field=11, where=[(0, "score"), (12, "Operator")], key="seed_progress")
++    pl.line_chart(
++        swept,
++        x=1,
++        y=[2],
++        where=[(0, "score"), (12, "MPC")],
++        labels=["Seed", "MPC rate, last 30 h (bbl/hr)"],
++        legend=["MPC"],
++        height=220,
++        key="seed_rate",
++    )
++    pl.feed(
++        swept,
++        fields=[1, 12, 10, 2, 6, 7],
++        labels=["Seed", "Controller", "Hours outside limits", "Rate, last 30 h", "Min BHP (psi)", "Worst excursion (psi)"],
++        where=(0, "score"),
++        height=300,
++        key="seed_scores",
++    )
++
++with model_tab:
++    pl.markdown(
++        "The controller predicts with a Hammerstein model, a quadratic steady-state curve and a first-order lag for each output. "
++        "This tab fits such a model to the first hours of the reference dataset and runs three predictors open loop over the rest. "
++        "The step-test model of the original study comes from the simulator, which the original author calibrated on this same dataset, "
++        "so its score is not fully independent. The last value is the simple benchmark."
++    )
++    fit_hours = pl.number_input("Fit hours", 10, 110, 70, 5, key="fit_hours", help="The dataset has 120 hourly rows. The rest are test hours.")
++    fitted = pl.button("Score the models", callable=identify, kwargs={"table": "", "fit_hours": fit_hours}, key="identify")
++    run_line(fitted, "Scoring takes about five seconds.")
++    pl.feed(
++        fitted,
++        fields=[10, 4, 5, 6, 7, 8, 9],
++        labels=["Output", "R² step-test model", "R² dataset model", "R² last value", "RMSE step-test", "RMSE dataset", "RMSE last value"],
++        where=(0, "channel"),
++        height=180,
++        key="channels",
++        empty="The scores of the four outputs appear here.",
++    )
++    pl.line_chart(
++        fitted,
++        x=1,
++        y=[3, 4, 5],
++        where=(0, "hour"),
++        labels=["Hour", "Oil rate (bbl/hr)"],
++        legend=["Measured", "Step-test model", "Dataset model"],
++        x_marks=[(fit_hours, "test hours")],
++        key="model_q",
++    )
++    pl.line_chart(
++        fitted,
++        x=1,
++        y=[6, 7, 8],
++        where=(0, "hour"),
++        labels=["Hour", "BHP (psi)"],
++        legend=["Measured", "Step-test model", "Dataset model"],
++        x_marks=[(fit_hours, "test hours")],
++        key="model_bhp",
++    )
++
++with envelope_tab:
++    pl.markdown("The feasible choke window and the maximum safe rate for the limits in the sidebar, from the simulator and from the control model.")
++    found = pl.button("Compute the envelope", callable=envelope, kwargs={k: settings[k] for k in ("backoff", "model_source", *limits)}, key="envelope")
++    run_line(found, "The envelope takes under a second.")
++    if found.state == "done" and found.outputs:
++        result = json.loads(found.last)
++        plant, seen = result["plant"], result["controller"]
++        if plant is None:
++            pl.markdown("**No choke opening satisfies all six limits.** Widen the limits in the sidebar.")
++        else:
++            a, b, c = pl.columns(3)
++            a.metric("Maximum safe rate (bbl/hr)", round(plant["Q"], 1))
++            b.metric("Choke at that rate (%)", round(plant["u"], 2))
++            c.metric("Binding limit", plant["binding"])
++            pl.caption(f"Feasible choke window from {plant['u_min_feasible']:.2f} % to {plant['u_max_feasible']:.2f} %.")
++        if seen:
++            pl.caption(f"After the back-off of {result['backoff_psi']:g} psi the control model allows up to {seen['Q_max']:.1f} bbl/hr at a {seen['u_at_Qmax']:.2f} % choke.")
++        pl.json(result)
++
++pl.caption(
++    "Adapted from the autonomous choke controller of Rahul Paul, under the MIT licence. The reference dataset comes from a "
++    "Honeywell Campus Connect hackathon brief, and no separate terms are given for it."
++)
+diff --git a/perd.toml b/perd.toml
+new file mode 100644
+index 0000000000000000000000000000000000000000..145e8e0453eba5f4bf7761cf345cee30bd7594eb
+--- /dev/null
++++ b/perd.toml
+@@ -0,0 +1,13 @@
++# PERD's build and Store settings for this workflow.
++# Guide: https://perd.app/docs/workflows/publishing/#compute-class-perdtoml
++
++[compute]
++# small is 2 vCPU and 8 GiB. The controller scores 451 candidate plans in about 1 ms per hour, and the simulator solves one root per hour. Measured on one core, the main operation simulate takes 2.8 s for the 140 hours of Scenario C with the first identification of the model included, and 0.2 s after it. Ten seeds take 2.2 s and 2,000 simulated hours 2.9 s. The worker peaks at 126 MB.
++class = "small"
++
++[workflow]
++summary = "Constrained model predictive control of the production choke of a simulated oil well, with a steady-state target optimiser, a PI and an operator benchmark, several noise seeds and model checks on a hackathon dataset."
++tags = ["production", "choke", "mpc", "model-predictive-control", "optimization", "control", "simulation"]
++category = "Production"
++license = "MIT"
++homepage = "https://github.com/rahulpaul-07/autonomous-choke-controller"
+diff --git a/requirements.txt b/requirements.txt
+index a427125b23fc861ab983d32bb16ef16408f0f4b3..0445c08ef90b0ebcfa013690f713bac0b7af18de 100644
+--- a/requirements.txt
++++ b/requirements.txt
+@@ -1,14 +1,5 @@
+-# Core study: simulator, identification, controller, studies, tests, figures.
+-numpy>=1.24,<3
+-scipy>=1.10,<2
+-pandas>=2.0,<4
+-matplotlib>=3.7,<4
+-
+-# Interactive demo (app/) and HTTP service (service/).
+-# Kept in this file rather than a second one because Streamlit Community Cloud
+-# and Hugging Face Spaces both install from requirements.txt at the repo root.
+-streamlit>=1.55,<2     # oldest release the demo and its tests are verified on
+-altair>=5.4,<7         # interactive trend charts in the demo (also a Streamlit dependency)
+-fastapi>=0.110,<1
+-uvicorn[standard]>=0.27,<1
+-pydantic>=2.6,<3
++# The workflow's own Python dependencies. The build installs perd-worker itself, so it is not listed here.
++# The original study, its web demo and its HTTP service need the larger set in docs/UPSTREAM_requirements.txt.
++numpy==2.4.1
++scipy==1.18.1
++pandas==3.1.2
+diff --git a/tests/conftest.py b/tests/conftest.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..8982b6e723c8f9c8eb6cfa4a95bdec6838e8abcf
+--- /dev/null
++++ b/tests/conftest.py
+@@ -0,0 +1,5 @@
++import sys
++from pathlib import Path
++
++# The workflow and the page import as top-level modules, as on PERD.
++sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+diff --git a/tests/test_choke_control.py b/tests/test_choke_control.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..d523cdf8f0c2536539ace2126ef00a1ace281296
+--- /dev/null
++++ b/tests/test_choke_control.py
+@@ -0,0 +1,120 @@
++"""Tests of the method module, including the reproduction of the published results."""
++
++import math
++
++import pytest
++
++import choke_control as c
++
++
++@pytest.fixture(scope="module")
++def model():
++    return c.step_test_model()
++
++
++def runs_of(case, model, env=None, cfg=None):
++    env, cfg = env or c.envelope_of(), cfg or c.config_of()
++    runs = {name: [] for name in c.CONTROLLERS}
++    for hours in c.compare(case, model, env, cfg):
++        for name, hour in zip(c.CONTROLLERS, hours):
++            runs[name].append(hour)
++    return {name: c.score(name, runs[name], env, case.initial_choke) for name in c.CONTROLLERS}
++
++
++def test_scenario_c_reproduces_the_published_comparison(model):
++    scores = runs_of(c.SCENARIOS["C"], model)
++    assert scores["MPC"].violating_hours == 0
++    assert scores["MPC"].mean_rate_last30 == pytest.approx(164.89, abs=0.01)
++    assert scores["Operator"].mean_rate_last30 == pytest.approx(156.10, abs=0.01)
++    assert scores["PI"].violating_hours == 97
++    assert scores["PI"].worst_excursion_psi == pytest.approx(145.7, abs=0.1)
++    assert scores["MPC"].choke_travel_pct == pytest.approx(40.75)
++
++
++@pytest.mark.parametrize("name, rate", [("A", 100.23), ("B", 150.17)])
++def test_reachable_targets_are_tracked_without_violations(model, name, rate):
++    scores = runs_of(c.SCENARIOS[name], model)
++    assert scores["MPC"].violating_hours == 0
++    assert scores["MPC"].mean_rate_last30 == pytest.approx(rate, abs=0.01)
++
++
++def test_new_seeds_keep_the_mpc_inside_the_envelope(model):
++    results = list(c.seed_sweep(c.SCENARIOS["C"], [101, 102, 103], model, c.envelope_of(), c.config_of()))
++    mpc = [s for _, s in results if s.controller == "MPC"]
++    assert len(mpc) == 3 and all(s.violating_hours == 0 for s in mpc)
++    assert all(164.0 < s.mean_rate_last30 < 166.2 for s in mpc)
++    assert all(s.violating_hours > 50 for _, s in results if s.controller == "PI")
++
++
++def test_the_envelope_matches_the_published_ceiling(model):
++    summary = c.envelope_summary(c.envelope_of(), model, c.config_of())
++    assert summary["plant"]["Q"] == pytest.approx(166.2, abs=0.05)
++    assert summary["plant"]["binding"] == "BHP_min"
++    assert summary["plant"]["u_min_feasible"] == pytest.approx(15.5)
++    assert summary["plant"]["u_max_feasible"] == pytest.approx(70.65)
++    assert summary["controller"]["Q_max"] < summary["plant"]["Q"]
++
++
++def test_a_tighter_bhp_limit_lowers_the_ceiling(model):
++    summary = c.envelope_summary(c.envelope_of({"BHP_min": 2950.0}), model, c.config_of())
++    assert summary["plant"]["Q"] == pytest.approx(143.0, abs=0.1)
++
++
++def test_the_step_test_model_reproduces_the_published_fit(model):
++    from identification import cross_validate
++
++    val = cross_validate(model, c.read_dataset())
++    assert val.loc["Q", "R2"] == pytest.approx(0.989, abs=0.001)
++    assert val.loc["WHP", "R2"] == pytest.approx(0.983, abs=0.001)
++    assert val.loc["FLP", "R2"] == pytest.approx(0.993, abs=0.001)
++    assert val.loc["BHP", "R2"] == pytest.approx(0.989, abs=0.001)
++
++
++def test_held_out_hours_beat_the_last_value():
++    scores, runs = c.validate_models(c.read_dataset(), 70)
++    assert [s.channel for s in scores] == ["Q", "WHP", "FLP", "BHP"]
++    for s in scores:
++        assert s.r2_step_test_model > 0.95
++        assert s.rmse_step_test_model < s.rmse_last_value
++        assert s.rmse_dataset_model < s.rmse_last_value
++    assert math.isnan(runs["step"]["BHP_psi"][0]) and not math.isnan(runs["step"]["BHP_psi"][69])
++
++
++def test_a_session_decides_like_the_closed_loop(model):
++    from simulator import WellSimulator
++
++    case = c.SCENARIOS["C"]
++    expected = [h.choke for h in c.run_mpc(case, model, c.envelope_of(), c.config_of())][:20]
++    sim = WellSimulator(u0=case.initial_choke, seed=case.seed)
++    session = c.Session(model, c.envelope_of(), c.config_of())
++    meas = sim.measure()
++    seen = []
++    for k in range(20):
++        command, *_ = session.decide(*meas, sim.u, case.target(k))
++        meas = sim.step(command)
++        seen.append(sim.u)
++    assert seen == pytest.approx(expected)
++
++
++def test_audit_counts_each_limit():
++    result = c.audit([(250.0, 180.0, 3000.0), (150.0, 220.0, 2800.0)], c.envelope_of())
++    assert result["violating_hours"] == 1
++    assert result["by_limit"] == {"WHP_min": 1, "WHP_max": 0, "FLP_min": 0, "FLP_max": 1, "BHP_min": 1, "BHP_max": 0}
++
++
++@pytest.mark.parametrize(
++    "call, message",
++    [
++        (lambda: c.envelope_of({"BHP_min": 3400.0}), "BHP_max must be above"),
++        (lambda: c.envelope_of({"WHP_max": float("nan")}), "WHP_max"),
++        (lambda: c.config_of(horizon=1), "horizon"),
++        (lambda: c.custom_scenario(40, 100, 120, 10, 20, 1), "hours"),
++        (lambda: c.scenario_of("D"), "scenario"),
++        (lambda: c.read_dataset("a,b\n1,2"), "no column"),
++        (lambda: c.validate_models(c.read_dataset(), 115), "fit_hours"),
++        (lambda: c.model_of("pickle"), "model_source"),
++    ],
++)
++def test_bad_arguments_are_refused(call, message):
++    with pytest.raises(ValueError, match=message):
++        call()
+diff --git a/tests/test_perd_checks.py b/tests/test_perd_checks.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..7d76b5e4b00b1a2a0d9e74994c8056f10ee14892
+--- /dev/null
++++ b/tests/test_perd_checks.py
+@@ -0,0 +1,44 @@
++"""PERD's pre-publish checks, run locally. Copy this file unchanged."""
++
++import tomllib
++from pathlib import Path
++
++from perd_worker.compiler import compile_contract
++
++import workflow
++
++ROOT = Path(__file__).resolve().parents[1]
++
++
++def test_the_operations_compile_as_on_perd():
++    assert workflow.workflow.ops
++    assert compile_contract("rework", workflow.workflow) is not None
++
++
++def test_perd_toml_passes_the_build_schema():
++    data = tomllib.loads((ROOT / "perd.toml").read_text())
++    assert set(data) <= {"compute", "workflow"}
++    assert set(data["compute"]) <= {"class", "disk"}
++    assert data["compute"]["class"] in {"small", "medium", "large", "gpu_t4"}
++    meta = data["workflow"]
++    assert set(meta) <= {"summary", "tags", "category", "license", "homepage"}
++    assert 0 < len(meta["summary"]) <= 500
++    assert len(meta["tags"]) <= 12 and all(len(tag) <= 32 for tag in meta["tags"])
++    assert all(len(meta.get(key, "")) <= 200 for key in ("category", "license", "homepage"))
++
++
++def test_the_requirements_leave_perd_worker_to_the_build():
++    lines = (ROOT / "requirements.txt").read_text().splitlines()
++    assert not any(line.strip().lower().startswith(("perd-worker", "perd_worker")) for line in lines)
++
++
++def test_the_icon_is_within_the_limit():
++    icon = ROOT / "favicon.ico"
++    assert not icon.exists() or icon.stat().st_size <= 256 * 1024
++
++
++def test_the_page_renders_and_runs_an_operation():
++    from perdlit._script import check_page
++
++    summary = check_page("page", "workflow")
++    assert summary["buttons"]
+diff --git a/tests/test_workflow.py b/tests/test_workflow.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..7cbf0654aed4f3791bc5293f63a18f244474240b
+--- /dev/null
++++ b/tests/test_workflow.py
+@@ -0,0 +1,126 @@
++"""Tests of the operations, called as PERD calls them."""
++
++import asyncio
++import json
++import math
++
++import pytest
++
++import workflow
++
++
++def collect(stream):
++    async def run():
++        return [item async for item in stream]
++
++    return asyncio.run(run())
++
++
++async def items(rows):
++    for row in rows:
++        yield row
++
++
++def typed(rows, name):
++    types = workflow.workflow.ops[name].output_item_types
++    return all(tuple(type(v) for v in row) == types for row in rows)
++
++
++def test_the_operations_are_registered():
++    assert sorted(workflow.workflow.ops) == ["audit", "decide", "envelope", "identify", "seeds", "simulate"]
++
++
++def test_simulate_streams_hours_and_scores():
++    rows = collect(workflow.simulate())
++    assert typed(rows, "simulate")
++    hours = [row for row in rows if row[0] == "hour"]
++    assert [row[1] for row in hours] == list(range(1, 141))
++    assert {row[13] for row in hours} >= {"TRACKING", "CONSTRAINED"}
++    scores = {row[13]: row for row in rows if row[0] == "score"}
++    assert set(scores) == {"MPC", "PI", "Operator"}
++    assert scores["MPC"][1] == 0 and scores["MPC"][2] == pytest.approx(164.89, abs=0.01)
++    assert scores["Operator"][2] == pytest.approx(156.10, abs=0.01)
++    assert scores["PI"][1] == 97
++
++
++def test_simulate_runs_a_custom_scenario_with_the_dataset_model():
++    rows = collect(workflow.simulate(scenario="custom", initial_choke=30, target_before=90, target_after=130, change_hour=20, hours=60, seed=5, model_source="dataset"))
++    hours = [row for row in rows if row[0] == "hour"]
++    assert len(hours) == 60 and hours[0][2] == 90 and hours[-1][2] == 130
++    mpc = next(row for row in rows if row[0] == "score" and row[13] == "MPC")
++    assert mpc[1] == 0 and mpc[2] == pytest.approx(130, abs=1.0)
++
++
++def test_seeds_streams_three_scores_per_seed():
++    rows = collect(workflow.seeds(count=2))
++    assert typed(rows, "seeds")
++    assert [(row[1], row[12]) for row in rows] == [(s, n) for s in (101, 102) for n in ("MPC", "PI", "Operator")]
++    assert [row[11] for row in rows] == [1.0] * 3 + [2.0] * 3
++    assert all(row[10] == 0 for row in rows if row[12] == "MPC")
++
++
++def test_identify_scores_the_test_hours():
++    rows = collect(workflow.identify(fit_hours=70))
++    assert typed(rows, "identify")
++    channels = [row for row in rows if row[0] == "channel"]
++    assert [row[10] for row in channels] == ["Q", "WHP", "FLP", "BHP"]
++    assert all(row[4] > row[6] for row in channels)
++    hours = [row for row in rows if row[0] == "hour"]
++    assert len(hours) == 120 and hours[69][10] == "fit" and hours[70][10] == "test"
++    assert math.isnan(hours[0][4]) and not math.isnan(hours[70][4])
++
++
++def test_identify_reads_an_uploaded_table():
++    import choke_control as c
++
++    table = c.read_dataset().drop(columns="Time_hr").to_csv(index=False)
++    rows = collect(workflow.identify(table=table, fit_hours=60))
++    assert sum(row[0] == "channel" for row in rows) == 4
++
++
++def test_envelope_answers_json():
++    result = json.loads(asyncio.run(workflow.envelope()))
++    assert result["plant"]["binding"] == "BHP_min"
++    assert result["plant"]["Q"] == pytest.approx(166.2, abs=0.05)
++    empty = json.loads(asyncio.run(workflow.envelope(bhp_min=3250.0, whp_min=300.0)))
++    assert empty["plant"] is None
++
++
++def test_decide_keeps_its_state_between_items():
++    rows = collect(workflow.decide(items([(120.0, 250.0, 180.0, 3000.0, 40.0, 200.0)] * 3)))
++    assert typed(rows, "decide")
++    assert rows[0][0] == 45.0 and rows[0][2] == "CONSTRAINED"
++    assert rows[1][1] != rows[0][1]
++
++
++def test_audit_counts_hours():
++    result = json.loads(asyncio.run(workflow.audit(items([(250.0, 180.0, 3000.0), (150.0, 100.0, 2800.0)]))))
++    assert result["hours"] == 2 and result["violating_hours"] == 1
++
++
++@pytest.mark.parametrize(
++    "call, message",
++    [
++        (lambda: collect(workflow.simulate(scenario="Z")), "scenario"),
++        (lambda: collect(workflow.simulate(bhp_min=3500.0)), "BHP_max must be above"),
++        (lambda: collect(workflow.simulate(horizon=0)), "horizon"),
++        (lambda: collect(workflow.simulate(model_source="file")), "model_source"),
++        (lambda: collect(workflow.seeds(count=0)), "count"),
++        (lambda: collect(workflow.identify(fit_hours=5)), "fit_hours"),
++        (lambda: collect(workflow.identify(table="x,y\n1,2")), "no column"),
++        (lambda: collect(workflow.decide(items([(120.0, 250.0, 180.0, 3000.0, 140.0, 200.0)]))), "choke"),
++        (lambda: asyncio.run(workflow.envelope(backoff=-1.0)), "backoff"),
++    ],
++)
++def test_bad_arguments_are_refused(call, message):
++    with pytest.raises(ValueError, match=message):
++        call()
++
++
++def test_an_error_in_the_thread_reaches_the_caller():
++    def failing():
++        yield 1
++        raise ValueError("broken")
++
++    with pytest.raises(ValueError, match="broken"):
++        collect(workflow._from_thread(failing()))
+diff --git a/workflow.py b/workflow.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..e295d53473051da48514ed4dae66075997ab4f70
+--- /dev/null
++++ b/workflow.py
+@@ -0,0 +1,275 @@
++"""Autonomous choke control as a PERD workflow.
++
++The operations serve the constrained model predictive controller (MPC) of Rahul Paul's autonomous choke controller. ``simulate`` runs the MPC on the bundled well simulator beside two benchmarks, a PI rate loop and a cautious operator. ``seeds`` repeats a scenario over several noise seeds. ``identify`` scores the control models on hours of the reference dataset that the fit never saw. ``envelope`` reports the feasible choke window and the maximum safe rate. ``decide`` runs the controller on a live stream of measurements, and ``audit`` counts the hours outside the limits in a logged series. The method lives in ``choke_control.py`` and in ``src/``.
++
++Importing this module trains nothing and reads no data. The heavy imports happen inside the operations.
++"""
++
++from __future__ import annotations
++
++import asyncio
++import json
++import threading
++from typing import Any, AsyncIterator, Iterator
++
++from perd_worker import WorkflowStreamInput, WorkflowStreamOutput, workflow
++
++NAN = float("nan")
++
++
++async def _from_thread(items: Iterator[Any]) -> AsyncIterator[Any]:
++    """Run a blocking iterator in a thread, so the worker stays responsive.
++
++    The thread stops at its next item after the caller cancels the job.
++    """
++    loop = asyncio.get_running_loop()
++    queue: asyncio.Queue[Any] = asyncio.Queue()
++    cancelled = threading.Event()
++    finished = object()
++
++    def work() -> None:
++        try:
++            for item in items:
++                if cancelled.is_set():
++                    return
++                loop.call_soon_threadsafe(queue.put_nowait, item)
++        finally:
++            if not cancelled.is_set():
++                loop.call_soon_threadsafe(queue.put_nowait, finished)
++
++    task = asyncio.ensure_future(asyncio.to_thread(work))
++    try:
++        while (item := await queue.get()) is not finished:
++            yield item
++        await task  # raises the error of the thread, if any
++    finally:
++        cancelled.set()
++
++
++def _limits(whp_min: float, whp_max: float, flp_min: float, flp_max: float, bhp_min: float, bhp_max: float) -> dict:
++    return {"WHP_min": whp_min, "WHP_max": whp_max, "FLP_min": flp_min, "FLP_max": flp_max, "BHP_min": bhp_min, "BHP_max": bhp_max}
++
++
++def _scenario(c: Any, scenario: str, seed: int, initial_choke: float, target_before: float, target_after: float, change_hour: int, hours: int) -> Any:
++    if scenario == "custom":
++        return c.custom_scenario(initial_choke, target_before, target_after, change_hour, hours, max(seed, 0))
++    return c.scenario_of(scenario, seed)
++
++
++def _score_row(seed: int, number: int, s: Any) -> tuple:
++    return (
++        "score", seed, s.mean_rate_last30, s.total_oil_bbl, s.min_WHP, s.min_FLP, s.min_BHP,
++        s.worst_excursion_psi, s.choke_travel_pct, s.offset_last30, float(s.violating_hours), float(number), s.controller,
++    )
++
++
++def _simulate(c: Any, case: Any, model: Any, env: Any, cfg: Any) -> Iterator[tuple]:
++    runs: dict[str, list] = {name: [] for name in c.CONTROLLERS}
++    for mpc, pi, op in c.compare(case, model, env, cfg):
++        for name, hour in zip(c.CONTROLLERS, (mpc, pi, op)):
++            runs[name].append(hour)
++        yield (
++            "hour", mpc.hour, mpc.target, mpc.achievable, mpc.choke, mpc.Q, mpc.WHP, mpc.FLP, mpc.BHP,
++            pi.Q, pi.BHP, op.Q, op.BHP, mpc.mode,
++        )
++    for name in c.CONTROLLERS:
++        s = c.score(name, runs[name], env, case.initial_choke)
++        yield (
++            "score", s.violating_hours, s.mean_rate_last30, s.total_oil_bbl, s.min_WHP, s.min_FLP, s.min_BHP,
++            s.worst_excursion_psi, s.choke_travel_pct, s.offset_last30, NAN, NAN, NAN, name,
++        )
++
++
++@workflow.output_stream
++async def simulate(
++    scenario: str = "C",
++    seed: int = -1,
++    initial_choke: float = 40.0,
++    target_before: float = 120.0,
++    target_after: float = 200.0,
++    change_hour: int = 30,
++    hours: int = 140,
++    horizon: int = 40,
++    move_weight: float = 15.0,
++    backoff: float = 5.0,
++    model_source: str = "step_test",
++    whp_min: float = 200.0,
++    whp_max: float = 320.0,
++    flp_min: float = 140.0,
++    flp_max: float = 210.0,
++    bhp_min: float = 2850.0,
++    bhp_max: float = 3300.0,
++) -> WorkflowStreamOutput[str, int, float, float, float, float, float, float, float, float, float, float, float, str]:
++    """Run the MPC, the PI benchmark and the operator benchmark on the simulated well, hour by hour.
++
++    ``scenario`` is ``"A"`` (start-up), ``"B"`` (target change), ``"C"`` (infeasible target), ``"RECOVERY"`` (start outside the envelope) or ``"custom"``. The custom scenario reads ``initial_choke`` in percent, ``target_before`` and ``target_after`` in bbl/hr, ``change_hour`` and ``hours``. A negative ``seed`` keeps the noise seed of the original study. The three controllers see the same plant, the same noise and the same ramp limit of 5 % per hour. ``model_source`` is ``"step_test"`` for the model of the original study or ``"dataset"`` for a model identified from the bundled reference dataset. The six limits are in psi.
++
++    The answers are rows of 14 fields, and field 0 names their kind.
++
++    - ``("hour", hour, target, achievable, MPC choke, MPC Q, MPC WHP, MPC FLP, MPC BHP, PI Q, PI BHP, operator Q, operator BHP, MPC mode)``
++    - ``("score", violating hours, mean rate of the last 30 h, total oil, min WHP, min FLP, min BHP, worst excursion, choke travel, offset, nan, nan, nan, controller)``
++
++    The pressures and rates are the true plant state, without measurement noise, so the audit is strict.
++    """
++    import choke_control as c
++
++    env = c.envelope_of(_limits(whp_min, whp_max, flp_min, flp_max, bhp_min, bhp_max))
++    cfg = c.config_of(horizon, move_weight, backoff)
++    case = _scenario(c, scenario, seed, initial_choke, target_before, target_after, change_hour, hours)
++    if model_source not in c.MODEL_SOURCES:
++        raise ValueError(f"model_source must be 'step_test' or 'dataset', not {model_source!r}.")
++    model = await asyncio.to_thread(c.model_of, model_source)
++    async for row in _from_thread(_simulate(c, case, model, env, cfg)):
++        yield row
++
++
++@workflow.output_stream
++async def seeds(
++    scenario: str = "C",
++    first_seed: int = 101,
++    count: int = 10,
++    initial_choke: float = 40.0,
++    target_before: float = 120.0,
++    target_after: float = 200.0,
++    change_hour: int = 30,
++    hours: int = 140,
++    horizon: int = 40,
++    move_weight: float = 15.0,
++    backoff: float = 5.0,
++    model_source: str = "step_test",
++    whp_min: float = 200.0,
++    whp_max: float = 320.0,
++    flp_min: float = 140.0,
++    flp_max: float = 210.0,
++    bhp_min: float = 2850.0,
++    bhp_max: float = 3300.0,
++) -> WorkflowStreamOutput[str, int, float, float, float, float, float, float, float, float, float, float, str]:
++    """Repeat one scenario over ``count`` noise seeds from ``first_seed`` and score the three controllers.
++
++    The original study tuned the MPC on Scenario C with seed 3 and swept seeds 1 to 10. The default seeds 101 to 110 are new to the controller. The other arguments are those of ``simulate``.
++
++    The answers are ``("score", seed, mean rate of the last 30 h, total oil, min WHP, min FLP, min BHP, worst excursion, choke travel, offset, violating hours, number of the seed in the sweep, controller)``.
++    """
++    import choke_control as c
++
++    c.check_number("count", count, 1, 200)
++    c.check_number("first_seed", first_seed, 0, 2**31 - 1 - count)
++    env = c.envelope_of(_limits(whp_min, whp_max, flp_min, flp_max, bhp_min, bhp_max))
++    cfg = c.config_of(horizon, move_weight, backoff)
++    case = _scenario(c, scenario, first_seed, initial_choke, target_before, target_after, change_hour, hours)
++    if model_source not in c.MODEL_SOURCES:
++        raise ValueError(f"model_source must be 'step_test' or 'dataset', not {model_source!r}.")
++    model = await asyncio.to_thread(c.model_of, model_source)
++    sweep = c.seed_sweep(case, list(range(first_seed, first_seed + count)), model, env, cfg)
++    async for seed, s in _from_thread(sweep):
++        yield _score_row(seed, seed - first_seed + 1, s)
++
++
++def _identify(c: Any, table: str, fit_hours: int) -> Iterator[tuple]:
++    data = c.read_dataset(table)
++    scores, runs = c.validate_models(data, fit_hours)
++    for s in scores:
++        yield (
++            "channel", fit_hours, s.tau_h, s.gain_at_50, s.r2_step_test_model, s.r2_dataset_model, s.r2_last_value,
++            s.rmse_step_test_model, s.rmse_dataset_model, s.rmse_last_value, s.channel,
++        )
++    keys = c.OUTPUTS
++    for i, (hour, choke) in enumerate(zip(data["Time_hr"], data["Choke_pct"])):
++        split = "fit" if i < fit_hours else "test"
++        yield (
++            "hour", int(hour), float(choke),
++            float(data[keys[0]].iloc[i]), float(runs["step"][keys[0]][i]), float(runs["dataset"][keys[0]][i]),
++            float(data[keys[3]].iloc[i]), float(runs["step"][keys[3]][i]), float(runs["dataset"][keys[3]][i]),
++            float(data[keys[1]].iloc[i]), split,
++        )
++
++
++@workflow.output_stream
++async def identify(table: str = "", fit_hours: int = 70) -> WorkflowStreamOutput[str, int, float, float, float, float, float, float, float, float, str]:
++    """Score the control models on the hours of a dataset after ``fit_hours``.
++
++    ``table`` is CSV text with the columns Choke_pct, OilRate_bbl_hr, WHP_psi, FLP_psi and BHP_psi, one row per hour. Empty, it stands for the bundled reference dataset of the hackathon. Three predictors run open loop over the test hours from the last fit hour. The first is the model of the original study, identified from a step test on the simulator. The second is a model identified from the fit hours of the table. The third holds the last measured value.
++
++    The answers are rows of 11 fields, and field 0 names their kind.
++
++    - ``("channel", fit hours, tau of the table model, its gain at 50 %, R2 step-test model, R2 table model, R2 last value, RMSE step-test model, RMSE table model, RMSE last value, channel)``
++    - ``("hour", hour, choke, measured Q, Q of the step-test model, Q of the table model, measured BHP, BHP of the step-test model, BHP of the table model, measured WHP, "fit" or "test")``
++    """
++    import choke_control as c
++
++    async for row in _from_thread(_identify(c, table, fit_hours)):
++        yield row
++
++
++@workflow.unary
++async def envelope(
++    backoff: float = 5.0,
++    model_source: str = "step_test",
++    whp_min: float = 200.0,
++    whp_max: float = 320.0,
++    flp_min: float = 140.0,
++    flp_max: float = 210.0,
++    bhp_min: float = 2850.0,
++    bhp_max: float = 3300.0,
++) -> str:
++    """Report the feasible choke window, the maximum safe oil rate and the binding limit, as JSON text.
++
++    ``plant`` holds the answer of the simulator itself, and ``controller`` the answer of the control model after the back-off of ``backoff`` psi. ``plant`` is null when no choke opening satisfies all six limits.
++    """
++    import choke_control as c
++
++    env = c.envelope_of(_limits(whp_min, whp_max, flp_min, flp_max, bhp_min, bhp_max))
++    cfg = c.config_of(backoff=backoff)
++    if model_source not in c.MODEL_SOURCES:
++        raise ValueError(f"model_source must be 'step_test' or 'dataset', not {model_source!r}.")
++    model = await asyncio.to_thread(c.model_of, model_source)
++    summary = await asyncio.to_thread(c.envelope_summary, env, model, cfg)
++    return json.dumps(summary)
++
++
++@workflow.bi_di
++async def decide(
++    measurements: WorkflowStreamInput[float, float, float, float, float, float],
++    horizon: int = 40,
++    move_weight: float = 15.0,
++    backoff: float = 5.0,
++    model_source: str = "step_test",
++    whp_min: float = 200.0,
++    whp_max: float = 320.0,
++    flp_min: float = 140.0,
++    flp_max: float = 210.0,
++    bhp_min: float = 2850.0,
++    bhp_max: float = 3300.0,
++) -> WorkflowStreamOutput[float, float, str, int, str]:
++    """Run the controller on a live well, one control interval per input item.
++
++    The input items are ``(oil rate in bbl/hr, WHP, FLP, BHP in psi, measured choke in %, target rate in bbl/hr)``, one per hour. The controller keeps its disturbance estimate and its bad-data history between items, as on a real well. The answers are ``(choke command in %, achievable rate in bbl/hr, mode, feasible plans, active limits)``.
++    """
++    import choke_control as c
++
++    env = c.envelope_of(_limits(whp_min, whp_max, flp_min, flp_max, bhp_min, bhp_max))
++    cfg = c.config_of(horizon, move_weight, backoff)
++    if model_source not in c.MODEL_SOURCES:
++        raise ValueError(f"model_source must be 'step_test' or 'dataset', not {model_source!r}.")
++    model = await asyncio.to_thread(c.model_of, model_source)
++    session = c.Session(model, env, cfg)
++    async for item in measurements:
++        yield session.decide(*(float(value) for value in item))
++
++
++@workflow.input_stream
++async def audit(
++    pressures: WorkflowStreamInput[float, float, float],
++    whp_min: float = 200.0,
++    whp_max: float = 320.0,
++    flp_min: float = 140.0,
++    flp_max: float = 210.0,
++    bhp_min: float = 2850.0,
++    bhp_max: float = 3300.0,
++) -> str:
++    """Count the hours outside the limits in a logged series of ``(WHP, FLP, BHP)`` in psi, and answer with JSON text."""
++    import choke_control as c
++
++    env = c.envelope_of(_limits(whp_min, whp_max, flp_min, flp_max, bhp_min, bhp_max))
++    rows = [tuple(float(value) for value in item) async for item in pressures]
++    return json.dumps(c.audit(rows, env))
