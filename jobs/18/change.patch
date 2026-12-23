@@ -1,0 +1,1441 @@
+diff --git a/.gitignore b/.gitignore
+new file mode 100644
+index 0000000000000000000000000000000000000000..6c56ff1bd9054f9e9a0147f85233c996b06536d7
+--- /dev/null
++++ b/.gitignore
+@@ -0,0 +1,2 @@
++__pycache__/
++.pytest_cache/
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..1f70a8651a666255d8bf2613a1af91ef46d5e9b7
+--- /dev/null
++++ b/CHANGELOG.md
+@@ -0,0 +1,10 @@
++# Changelog
++
++## 0.1.0
++
++- First version as a PERD workflow, ported from the Nordgren-FracSim notebooks of Dennis Delali Kwesi Wayo.
++- The PINN runs on PyTorch instead of TensorFlow, and the implicit scheme on numpy alone.
++- The PINN now carries the source term and an initial condition, and its error is measured against a fine implicit grid or the exact solution.
++- The implicit scheme takes the mean of the source over each time step by default. An option restores the time grid of the notebook.
++- Two implicit grids and a zero field stand beside the PINN as benchmarks.
++- The quantum computing notebook is kept in the repository but is not part of the workflow.
+diff --git a/README.md b/README.md
+index b9128b3f72e644c5f068b71fd66a30c08f595010..a51236942f4f156fe5009d159f505e2ae4cfbdd7 100644
+--- a/README.md
++++ b/README.md
+@@ -1,115 +1,74 @@
+-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
+-![Build Status](https://img.shields.io/badge/PINN-yes-green)
+-![Build Status](https://img.shields.io/badge/VQE-yes-green)
+-![Contributions](https://img.shields.io/badge/contributions-welcome-gold)
+-![GitHub issues](https://img.shields.io/github/issues/DennisWayo/Nordgren-FracSim)
+-[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.15043799.svg)](https://doi.org/10.5281/zenodo.15043799)
+-![GitHub forks](https://img.shields.io/github/forks/DennisWayo/Nordgren-FracSim)
+-![GitHub stars](https://img.shields.io/github/stars/DennisWayo/Nordgren-FracSim)
++# Hydraulic fracturing simulation
+ 
++This [PERD](https://perd.app) workflow simulates the width of a hydraulic fracture with the linearised Nordgren equation. It solves the equation twice, with a physics-informed neural network (PINN) and with an implicit finite-difference scheme, and it measures the error of the network against a reference solution. It adapts the [Nordgren-FracSim notebooks](https://github.com/DennisWayo/Nordgren-FracSim) of Dennis Delali Kwesi Wayo, the code of the preprint "Nordgren Physics-Informed Neural Networks to Variational Quantum Eigensolver: Advancing Hydraulic Fracturing Simulations in Shale Reservoirs" (Wayo et al., 2025, [doi:10.21203/rs.3.rs-5947578/v1](https://doi.org/10.21203/rs.3.rs-5947578/v1)). The original README is in [docs/UPSTREAM_README.md](docs/UPSTREAM_README.md), and the original notebooks keep their place at the root.
+ 
++## Method
+ 
+-This repository contains the python scripts, data, and documentation for the research paper titled:
+-**“Nordgren Physics-Informed Neural Networks to Variational Quantum Eigensolver: Advancing Hydraulic Fracturing Simulations in Shale Reservoirs”.**
++The notebooks solve the equation
+ 
+-The project combines Physics-Informed Neural Networks (PINNs), Variational Quantum Eigensolver (VQE), and Implicit Numerical Schemes to analyze and optimize hydraulic fracturing processes in shale reservoirs.
++$$\frac{\partial w}{\partial t} = D \frac{\partial^2 w}{\partial x^2} + \frac{8 C_L}{\pi \sqrt{t}}, \qquad D = \frac{E'}{128 \mu H}$$
+ 
+-### Features
+-* Physics-Informed Neural Networks (PINNs) for solving Nordgren’s fracture PDE.
+-* Variational Quantum Eigensolver (VQE) implementation using Qiskit to simulate quantum optimization.
+-* Implicit Numerical Scheme validation for fracture width evolution.
+-* Detailed visualization of results (e.g., spatiotemporal evolution, loss curves).
+-* Comparison of PINNs, VQE, and implicit schemes for accuracy, computational efficiency, and scalability.
++where:
+ 
+-### Usage
++- $w(x, t)$ is the fracture width at the position $x$ and the time $t$,
++- $E'$ is the plane-strain modulus, $\mu$ the fluid viscosity and $H$ the fracture height,
++- $C_L$ is the leak-off coefficient of Carter's model,
++- $x$ runs from 0 to the fracture length $L$, with $w = 0$ at both ends.
+ 
+-**1. Physics-Informed Neural Networks (PINNs)- Google Colab**
++Nordgren's model of 1972 diffuses $w^4$ rather than $w$, so this equation is a linearised form for a fracture of fixed length. The last term has the size of Carter's leak-off rate but enters with a positive sign, as in the original code. It therefore acts as a fluid supply spread along the fracture, and the fracture widens over time. All quantities are dimensionless, as in the notebooks.
+ 
+-Navigate to the code/pinn directory and run the training script:
++- **Implicit scheme.** A backward Euler step in time with central differences in space, as in the notebook `Implicitvalid.ipynb`.
++- **PINN.** A fully connected network with three hidden layers of 256 tanh neurons, as in `nordgren_pinn.ipynb`. It minimises the squared residual of the equation on 5,000 random collocation points, first with 1,000 Adam epochs and then with 300 L-BFGS iterations. Its output form meets the boundary and the initial conditions exactly.
+ 
+- ```python
+- nordgren_pinn.ipynb
+-```
+-Generated results:
+-* Loss curves for training optimizers (Adam, L-BFGS, Newton-CG).
+-* Spatiotemporal evolution of fracture width.
+-
+-**2. Variational Quantum Eigensolver (VQE)- Qbraid**
+-
+-Navigate to the code/vqe directory and execute the VQE optimization script:
++## Operations
+ 
+- ```python
+- nordgren_vqe.ipynb
+-```
+-Generated results:
+-* Quantum circuit visualization.
+-* Energy minimization for fracture optimization.
++| Operation | Purpose | Answers |
++| --- | --- | --- |
++| `simulate` | Solves the equation with the implicit scheme | A CSV text with the width profiles at several times |
++| `train` | Trains the PINN and scores it against the reference and the benchmarks | A stream of losses, scores and width profiles |
+ 
+-**3. Implicit Scheme Validation**
++The page runs both operations with the case of `Implicitvalid.ipynb` as the default, so a first run needs no input. It draws the width profiles, the width at the middle of the fracture over time and the training loss, and it exports the profiles of the scheme as a CSV file.
+ 
+-Navigate to the code/implicit_scheme directory and run the validation script:
++## Accuracy
+ 
+-```python
+- Implicitvalid.ipynb
+-```
++The PINN is scored on a grid of 101 by 101 points that it never trained on. The reference is an implicit grid of 401 by 4,001 points, or the exact solution when there is no source. The table gives the relative L2 error, the norm of the error over the norm of the reference, for the default case ($E' = 30$, $\mu = 8$, $H = 2$, $C_L = 1$, $L = 1$, two time units).
+ 
+-## Results
++| Solution | Relative L2 error |
++| --- | --- |
++| PINN, default seed 1234 | 3.3 % |
++| PINN, seeds 1, 2 and 3 | 2.3 %, 16.9 % and 2.4 % |
++| Implicit scheme, 11 by 11 grid | 5.1 % |
++| Implicit scheme, 100 by 100 grid of the notebook | 0.17 % |
++| Zero width | 100 % |
+ 
+-### Comparison of Methods
++The PINN beats the coarse 11 by 11 grid for three of the four seeds. It loses to the 100 by 100 grid of the notebook for all four seeds, and that grid solves in a few milliseconds while the PINN trains for three to five minutes. The PINN is therefore a demonstration of the method and not a faster or more accurate solver for this problem.
+ 
+-| Method             | Parameter Values                        | Loss         | Time (s)   | Memory (MB) |
+-|--------------------|-----------------------------------------|--------------|------------|-------------|
+-| **PINN (Adam)**    | `E' = 30.0, μ = 5.0, H = 1.0, t = 1.0` | 3.17e-09     | 758.95     | 471.75      |
+-| **PINN (Adam+L-BFGS)** | `E' = 30.0, μ = 5.0, H = 1.0, t = 2.0` | 7.06e-08     | 734.31     | 328.05      |
+-| **VQE (SPSA)**     | `E' = 30.0, μ = 8.0, H = 2.0, t = 2.0` | -0.5825+0j   | 1.31       | 0.0         |
+-| **VQE (L-BFGS)**   | `E' = 30.0, μ = 8.0, H = 2.0, t = 2.0` | -0.5831+0j   | 0.20       | 0.0         |
++## Reproduction of the published results
+ 
+-### Figures
++The original README reports training losses of 3.17e-9 for the Adam run and 7.06e-8 for the Adam and L-BFGS run, but no error against a reference.
+ 
+-Generated plots and visualizations:
+-* Fracture width evolution (PINN, VQE, implicit scheme).
+-* Loss curves for training optimizers.
+-* Spatiotemporal contour maps.
++- The Adam setting of the notebook (output form $x (1 - x) N$, 1,000 epochs) reaches losses from 7.4e-10 to 5.7e-9 over three seeds in this port. The Adam and L-BFGS setting (a boundary penalty on two points) reaches 1.8e-7 with 200 L-BFGS iterations for one seed.
++- These losses are small because the PINN notebook has no source term ($C_L = 0$) and no initial condition, and its boundary widths are zero. The width $w = 0$ then solves the problem exactly. The trained networks stay below 6e-4 everywhere, which is the trivial solution. The curve $x^2 t^{1/3}$ that the notebook draws as the analytical solution does not satisfy the equation or the boundary condition at $x = 1$.
++- The implicit scheme of this port repeats the notebook to within 1e-9 with the option **Time grid of the notebook**. That grid evaluates the source at $t = 10^{-6}$ in the first step, which adds a width of about 51 at once. The notebook therefore shows a width of 53 at the middle after two time units, while the converged solution is 6.9. The default scheme takes the mean of the source over each step and converges to the reference.
+ 
+-**Cite preprint version as;**
++## Differences from the notebooks
+ 
+-* Wayo, D. D. K., Irawan, S., Noor, M. Z. B. M., Zafar, M., Juziyeva, S., Saporetti, C. M., ... & Hazlett, R. (2025). Nordgren Physics-Informed Neural Networks to Variational Quantum Eigensolver: Advancing Hydraulic Fracturing Simulations in Shale Reservoirs.
++- **Framework.** The PINN runs on PyTorch instead of TensorFlow, with the same layers, the same Glorot initial weights and the same learning-rate decay of 10 % per 500 epochs. L-BFGS runs for a fixed number of iterations instead of to the default limit of SciPy.
++- **A problem with a non-trivial solution.** The default PINN includes the source term and the initial condition, so its error can be measured. The two output forms of the notebook remain as options.
++- **Weighted residual.** With a source, the residual is weighted by $\sqrt{t / T}$, because the source is singular at $t = 0$.
++- **Source in the scheme.** The default scheme takes the mean of the source over each time step and uses the same step for the times and the labels.
++- **Quantum computing.** The notebook `nordgren_vqe.ipynb` needs Qiskit and minimises a placeholder Hamiltonian that is not derived from the equation, so the workflow leaves it out. It stays in the repository.
+ 
+-```bibtex
+-@article{wayo2025nordgren,
+-  title={Nordgren Physics-Informed Neural Networks to Variational Quantum Eigensolver: Advancing Hydraulic Fracturing Simulations in Shale Reservoirs},
+-  author={Wayo, Dennis Delali Kwesi and Irawan, Sonny and Noor, Mohd Zulkifli Bin Mohamad and Zafar, Mudasar and Juziyeva, Shynar and Saporetti, Camila Martins and Goliatt, Leonardo and Hazlett, Randy},
+-  year={2025},
+-doi={https://doi.org/10.21203/rs.3.rs-5947578/v1}
+-}
+-```
++## Local tests
+ 
+-**Cite code version as;**
+-
+-Nordgren-FracSim Python code is the framework used for this paper, researchers are free to modify and cite for various fracturing studies.
+-
+-```bibtex
+-@software{wayo_2025_15043799,
+-  author       = {Wayo, Dennis Delali Kwesi},
+-  title        = {Nordgren-FracSim: Python-Based Fracture Simulation
+-                   Using the Nordgren Model
+-                  },
+-  month        = mar,
+-  year         = 2025,
+-  publisher    = {Zenodo},
+-  version      = {1.0},
+-  doi          = {10.5281/zenodo.15043799},
+-  url          = {https://doi.org/10.5281/zenodo.15043799},
+-}
++```bash
++python -m venv .venv && source .venv/bin/activate
++pip install "perd-worker[page]" pytest -r requirements.txt
++pytest
+ ```
+ 
+-### Funders
+-- Nazarbayev University's Collaborative Research Project (111024CRP2014)
+-- Universiti Malaysia Pahang Al-Sultan Abdullah (UMPSA) through the MOHE FRGS grant scheme (FRGS/1/2023/TK08/UMP/02/13)
+-- Faculty of Chemical & Process Engineering Technology (RDU230146)
++The suite takes a few seconds. It checks the port of the implicit scheme against the loop of the notebook and the convergence of the scheme to the exact solution.
+ 
+-### Contributing
+-Contributions are welcome! Feel free to open an issue or submit a pull request.
++## Licence and credits
+ 
+-### Contact
+-For questions, reach out via email(iwayoden@gmail.com) or GitHub discussions.
++The code is under the MIT licence of the original repository, with the copyright line "Copyright (c) 2025 DeepNerd" in [LICENSE](LICENSE). The workflow uses no measured data. All data are synthetic and come from the equations in the code of the repository. Please cite the preprint and the software record of the original ([doi:10.5281/zenodo.15043799](https://doi.org/10.5281/zenodo.15043799)) when you use the method.
+diff --git a/docs/UPSTREAM_README.md b/docs/UPSTREAM_README.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..b9128b3f72e644c5f068b71fd66a30c08f595010
+--- /dev/null
++++ b/docs/UPSTREAM_README.md
+@@ -0,0 +1,115 @@
++[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
++![Build Status](https://img.shields.io/badge/PINN-yes-green)
++![Build Status](https://img.shields.io/badge/VQE-yes-green)
++![Contributions](https://img.shields.io/badge/contributions-welcome-gold)
++![GitHub issues](https://img.shields.io/github/issues/DennisWayo/Nordgren-FracSim)
++[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.15043799.svg)](https://doi.org/10.5281/zenodo.15043799)
++![GitHub forks](https://img.shields.io/github/forks/DennisWayo/Nordgren-FracSim)
++![GitHub stars](https://img.shields.io/github/stars/DennisWayo/Nordgren-FracSim)
++
++
++
++This repository contains the python scripts, data, and documentation for the research paper titled:
++**“Nordgren Physics-Informed Neural Networks to Variational Quantum Eigensolver: Advancing Hydraulic Fracturing Simulations in Shale Reservoirs”.**
++
++The project combines Physics-Informed Neural Networks (PINNs), Variational Quantum Eigensolver (VQE), and Implicit Numerical Schemes to analyze and optimize hydraulic fracturing processes in shale reservoirs.
++
++### Features
++* Physics-Informed Neural Networks (PINNs) for solving Nordgren’s fracture PDE.
++* Variational Quantum Eigensolver (VQE) implementation using Qiskit to simulate quantum optimization.
++* Implicit Numerical Scheme validation for fracture width evolution.
++* Detailed visualization of results (e.g., spatiotemporal evolution, loss curves).
++* Comparison of PINNs, VQE, and implicit schemes for accuracy, computational efficiency, and scalability.
++
++### Usage
++
++**1. Physics-Informed Neural Networks (PINNs)- Google Colab**
++
++Navigate to the code/pinn directory and run the training script:
++
++ ```python
++ nordgren_pinn.ipynb
++```
++Generated results:
++* Loss curves for training optimizers (Adam, L-BFGS, Newton-CG).
++* Spatiotemporal evolution of fracture width.
++
++**2. Variational Quantum Eigensolver (VQE)- Qbraid**
++
++Navigate to the code/vqe directory and execute the VQE optimization script:
++
++ ```python
++ nordgren_vqe.ipynb
++```
++Generated results:
++* Quantum circuit visualization.
++* Energy minimization for fracture optimization.
++
++**3. Implicit Scheme Validation**
++
++Navigate to the code/implicit_scheme directory and run the validation script:
++
++```python
++ Implicitvalid.ipynb
++```
++
++## Results
++
++### Comparison of Methods
++
++| Method             | Parameter Values                        | Loss         | Time (s)   | Memory (MB) |
++|--------------------|-----------------------------------------|--------------|------------|-------------|
++| **PINN (Adam)**    | `E' = 30.0, μ = 5.0, H = 1.0, t = 1.0` | 3.17e-09     | 758.95     | 471.75      |
++| **PINN (Adam+L-BFGS)** | `E' = 30.0, μ = 5.0, H = 1.0, t = 2.0` | 7.06e-08     | 734.31     | 328.05      |
++| **VQE (SPSA)**     | `E' = 30.0, μ = 8.0, H = 2.0, t = 2.0` | -0.5825+0j   | 1.31       | 0.0         |
++| **VQE (L-BFGS)**   | `E' = 30.0, μ = 8.0, H = 2.0, t = 2.0` | -0.5831+0j   | 0.20       | 0.0         |
++
++### Figures
++
++Generated plots and visualizations:
++* Fracture width evolution (PINN, VQE, implicit scheme).
++* Loss curves for training optimizers.
++* Spatiotemporal contour maps.
++
++**Cite preprint version as;**
++
++* Wayo, D. D. K., Irawan, S., Noor, M. Z. B. M., Zafar, M., Juziyeva, S., Saporetti, C. M., ... & Hazlett, R. (2025). Nordgren Physics-Informed Neural Networks to Variational Quantum Eigensolver: Advancing Hydraulic Fracturing Simulations in Shale Reservoirs.
++
++```bibtex
++@article{wayo2025nordgren,
++  title={Nordgren Physics-Informed Neural Networks to Variational Quantum Eigensolver: Advancing Hydraulic Fracturing Simulations in Shale Reservoirs},
++  author={Wayo, Dennis Delali Kwesi and Irawan, Sonny and Noor, Mohd Zulkifli Bin Mohamad and Zafar, Mudasar and Juziyeva, Shynar and Saporetti, Camila Martins and Goliatt, Leonardo and Hazlett, Randy},
++  year={2025},
++doi={https://doi.org/10.21203/rs.3.rs-5947578/v1}
++}
++```
++
++**Cite code version as;**
++
++Nordgren-FracSim Python code is the framework used for this paper, researchers are free to modify and cite for various fracturing studies.
++
++```bibtex
++@software{wayo_2025_15043799,
++  author       = {Wayo, Dennis Delali Kwesi},
++  title        = {Nordgren-FracSim: Python-Based Fracture Simulation
++                   Using the Nordgren Model
++                  },
++  month        = mar,
++  year         = 2025,
++  publisher    = {Zenodo},
++  version      = {1.0},
++  doi          = {10.5281/zenodo.15043799},
++  url          = {https://doi.org/10.5281/zenodo.15043799},
++}
++```
++
++### Funders
++- Nazarbayev University's Collaborative Research Project (111024CRP2014)
++- Universiti Malaysia Pahang Al-Sultan Abdullah (UMPSA) through the MOHE FRGS grant scheme (FRGS/1/2023/TK08/UMP/02/13)
++- Faculty of Chemical & Process Engineering Technology (RDU230146)
++
++### Contributing
++Contributions are welcome! Feel free to open an issue or submit a pull request.
++
++### Contact
++For questions, reach out via email(iwayoden@gmail.com) or GitHub discussions.
+diff --git a/nordgren_frac.py b/nordgren_frac.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..baf28fda14e6ab1152adb41225e859ad77b00a2e
+--- /dev/null
++++ b/nordgren_frac.py
+@@ -0,0 +1,405 @@
++"""Fracture width under the linearised Nordgren equation, by an implicit scheme and by a PINN.
++
++This module ports the method of the notebooks ``nordgren_pinn.ipynb`` and
++``Implicitvalid.ipynb`` of Dennis Delali Kwesi Wayo. It needs numpy for the
++implicit scheme and torch for the physics-informed neural network (PINN), and
++it runs without PERD.
++
++The notebooks solve
++
++.. math::
++
++    \\frac{\\partial w}{\\partial t} = D \\frac{\\partial^2 w}{\\partial x^2} + q(t), \\qquad D = \\frac{E'}{128 \\mu H}, \\qquad q(t) = \\frac{8 C_L}{\\pi \\sqrt{t}}
++
++where:
++
++- :math:`w(x, t)` is the fracture width,
++- :math:`E'` is the plane-strain modulus, :math:`\\mu` the fluid viscosity and :math:`H` the fracture height,
++- :math:`C_L` is the leak-off coefficient of Carter's model,
++- :math:`x` runs from 0 to the length :math:`L`, with :math:`w = 0` at both ends.
++
++The notebooks write the diffusion term for :math:`w` itself, while Nordgren's
++equation of 1972 diffuses :math:`w^4`, so the problem here is a linearised
++form. The term :math:`q` has the size of Carter's leak-off rate but enters
++with a positive sign, as in the original code, so it acts as a fluid supply
++spread along the fracture. A run with :math:`C_L = 0` and no initial width has
++the trivial solution :math:`w = 0`.
++"""
++
++from __future__ import annotations
++
++import math
++import time
++from dataclasses import dataclass, replace
++from typing import Iterator
++
++import numpy as np
++
++ANSATZES = ("constrained", "upstream_hard", "upstream_soft")
++"""Output forms of the PINN.
++
++``constrained`` meets the boundary and initial conditions exactly and is the
++default. ``upstream_hard`` is the form of the Adam cell of the notebook,
++:math:`w = x (1 - x) N`, with no initial condition. ``upstream_soft`` is the
++form of the Adam and L-BFGS cell, :math:`w = N`, with a boundary penalty on two
++points and no initial condition.
++"""
++
++PINN_NAME = "PINN"
++COARSE_NAME = "Implicit scheme, 11 x 11 grid"
++NOTEBOOK_NAME = "Implicit scheme, 100 x 100 grid"
++ZERO_NAME = "Zero width"
++REFERENCE_NAME = "Implicit scheme, fine grid"
++
++
++# ----------------------------------------------------------------- the problem
++@dataclass(frozen=True)
++class Problem:
++    """A fracture, its fluid and the simulated period.
++
++    The defaults are the case of ``Implicitvalid.ipynb``.
++    """
++
++    e_prime: float = 30.0
++    mu: float = 8.0
++    height: float = 2.0
++    leakoff: float = 1.0
++    length: float = 1.0
++    t_end: float = 2.0
++    initial_width: float = 0.0
++
++    @property
++    def diffusivity(self) -> float:
++        return self.e_prime / (128.0 * self.mu * self.height)
++
++    @property
++    def source_scale(self) -> float:
++        """The factor :math:`8 C_L / \\pi` of the source term."""
++        return 8.0 * self.leakoff / math.pi
++
++    def check(self) -> None:
++        for name, low, high in (
++            ("e_prime", 1e-6, 1e6),
++            ("mu", 1e-6, 1e6),
++            ("height", 1e-6, 1e6),
++            ("leakoff", 0.0, 1e3),
++            ("length", 1e-3, 1e4),
++            ("t_end", 1e-3, 1e4),
++            ("initial_width", 0.0, 1e3),
++        ):
++            value = getattr(self, name)
++            if not (math.isfinite(value) and low <= value <= high):
++                raise ValueError(f"{name} must lie between {low:g} and {high:g}, not {value}.")
++
++    def initial(self, x: np.ndarray) -> np.ndarray:
++        """The initial width, a half sine of amplitude ``initial_width``."""
++        return self.initial_width * np.sin(np.pi * x / self.length)
++
++
++@dataclass
++class Field:
++    """Widths on a grid, with ``width[i, n]`` at ``x[i]`` and ``t[n]``."""
++
++    x: np.ndarray
++    t: np.ndarray
++    width: np.ndarray
++
++
++def analytical(problem: Problem, x: np.ndarray, t: np.ndarray) -> np.ndarray:
++    """The exact solution without source, a decaying half sine.
++
++    Valid for ``leakoff = 0`` only. Returns the widths on the grid of ``x`` by ``t``.
++    """
++    if problem.leakoff != 0:
++        raise ValueError("The analytical solution needs leakoff = 0.")
++    rate = problem.diffusivity * (math.pi / problem.length) ** 2
++    return problem.initial_width * np.outer(np.sin(np.pi * x / problem.length), np.exp(-rate * t))
++
++
++# ------------------------------------------------------------ implicit scheme
++def implicit_scheme(problem: Problem, nx: int = 100, nt: int = 100, upstream_grid: bool = False) -> Field:
++    """Solve the problem with the backward Euler scheme of the notebooks.
++
++    The default grid has ``nt`` equally spaced times from 0 to ``t_end``, and
++    the source enters as its mean over a time step, which stays finite at
++    :math:`t = 0`. With ``upstream_grid`` the function repeats the notebook
++    line by line. The step is then ``t_end / nt`` while the times are labelled
++    ``linspace(0, t_end, nt)``, and the source is taken at the start of a step
++    with an offset of :math:`10^{-6}`.
++    """
++    problem.check()
++    if not (3 <= nx <= 2001 and 2 <= nt <= 20001):
++        raise ValueError(f"nx must lie between 3 and 2001 and nt between 2 and 20001, not {nx} and {nt}.")
++    x = np.linspace(0.0, problem.length, nx)
++    t = np.linspace(0.0, problem.t_end, nt)
++    dx = problem.length / (nx - 1)
++    dt = problem.t_end / nt if upstream_grid else problem.t_end / (nt - 1)
++    alpha = problem.diffusivity / dx**2
++    beta = 1.0 / dt
++    width = np.zeros((nx, nt))
++    width[:, 0] = problem.initial(x)
++    width[0, 0] = width[-1, 0] = 0.0
++
++    if upstream_grid:
++        a = np.zeros((nx, nx))
++        for i in range(1, nx - 1):
++            a[i, i - 1] = -alpha
++            a[i, i] = 2 * alpha + beta
++            a[i, i + 1] = -alpha
++        a[0, 0] = a[-1, -1] = 1
++        for n in range(nt - 1):
++            b = np.zeros(nx)
++            b[1:-1] = beta * width[1:-1, n] + problem.source_scale / np.sqrt(t[n] + 1e-6)
++            width[:, n + 1] = np.linalg.solve(a, b)
++        return Field(x, t, width)
++
++    m = nx - 2
++    a = np.diag(np.full(m, 2 * alpha + beta)) - alpha * (np.eye(m, k=1) + np.eye(m, k=-1))
++    inverse = np.linalg.inv(a)
++    roots = np.sqrt(t)
++    for n in range(nt - 1):
++        source = problem.source_scale * 2.0 * (roots[n + 1] - roots[n]) / dt
++        width[1:-1, n + 1] = inverse @ (beta * width[1:-1, n] + source)
++    return Field(x, t, width)
++
++
++def interpolate(field: Field, x: np.ndarray, t: np.ndarray) -> np.ndarray:
++    """Bilinear interpolation of a field onto the grid of ``x`` by ``t``."""
++    along_x = np.stack([np.interp(x, field.x, field.width[:, n]) for n in range(len(field.t))], axis=1)
++    return np.stack([np.interp(t, field.t, row) for row in along_x], axis=0)
++
++
++def reference(problem: Problem, x: np.ndarray, t: np.ndarray) -> np.ndarray:
++    """The reference widths, exact without source and a fine implicit grid with one."""
++    if problem.leakoff == 0:
++        return analytical(problem, x, t)
++    return interpolate(implicit_scheme(problem, nx=401, nt=4001), x, t)
++
++
++@dataclass(frozen=True)
++class Score:
++    name: str
++    rmse: float
++    max_error: float
++    relative_l2: float
++    """The norm of the error over the norm of the reference, NaN when the reference is zero."""
++
++
++def score(name: str, predicted: np.ndarray, truth: np.ndarray) -> Score:
++    error = predicted - truth
++    norm = float(np.linalg.norm(truth))
++    return Score(
++        name,
++        float(np.sqrt(np.mean(error**2))),
++        float(np.max(np.abs(error))),
++        float(np.linalg.norm(error) / norm) if norm > 0 else float("nan"),
++    )
++
++
++def evaluation_grid(problem: Problem, nx: int = 101, nt: int = 101) -> tuple[np.ndarray, np.ndarray]:
++    """The scoring grid, separate from the random collocation points of the PINN."""
++    return np.linspace(0.0, problem.length, nx), np.linspace(0.0, problem.t_end, nt)
++
++
++# ------------------------------------------------------------------------ PINN
++@dataclass(frozen=True)
++class PinnSettings:
++    """Settings of the network and its training. The defaults follow the notebook."""
++
++    width: int = 256
++    depth: int = 3
++    points: int = 5000
++    adam_epochs: int = 1000
++    learning_rate: float = 1e-3
++    lbfgs_steps: int = 300
++    ansatz: str = "constrained"
++    seed: int = 1234
++
++    def check(self) -> None:
++        for name, low, high in (
++            ("width", 4, 1024),
++            ("depth", 1, 8),
++            ("points", 100, 50000),
++            ("adam_epochs", 0, 20000),
++            ("lbfgs_steps", 0, 5000),
++            ("seed", 0, 2**31 - 1),
++        ):
++            value = getattr(self, name)
++            if not low <= value <= high:
++                raise ValueError(f"{name} must lie between {low} and {high}, not {value}.")
++        if not (math.isfinite(self.learning_rate) and 1e-6 <= self.learning_rate <= 0.1):
++            raise ValueError(f"learning_rate must lie between 1e-06 and 0.1, not {self.learning_rate}.")
++        if self.ansatz not in ANSATZES:
++            raise ValueError(f"ansatz must be one of {', '.join(ANSATZES)}, not {self.ansatz!r}.")
++        if self.adam_epochs + self.lbfgs_steps == 0:
++            raise ValueError("adam_epochs and lbfgs_steps are both zero. Give one of them a positive value.")
++
++
++@dataclass
++class Fitted:
++    """The end of a training, with the network and the final loss."""
++
++    model: object
++    loss: float
++    seconds: float
++
++
++def _network(settings: PinnSettings):
++    import torch
++    from torch import nn
++
++    layers: list = []
++    size = 2
++    for _ in range(settings.depth):
++        layers += [nn.Linear(size, settings.width), nn.Tanh()]
++        size = settings.width
++    layers.append(nn.Linear(size, 1))
++    net = nn.Sequential(*layers)
++    for layer in net:
++        if isinstance(layer, nn.Linear):
++            nn.init.xavier_uniform_(layer.weight)  # the Glorot default of Keras
++            nn.init.zeros_(layer.bias)
++    return net.to(torch.float32)
++
++
++class Pinn:
++    """A network with the output form of one ansatz, in physical units."""
++
++    def __init__(self, problem: Problem, settings: PinnSettings):
++        self.problem = problem
++        self.settings = settings
++        self.net = _network(settings)
++
++    def __call__(self, x, t):
++        import torch
++
++        p = self.problem
++        xs, ts = x / p.length, t / p.t_end
++        raw = self.net(torch.cat([xs, ts], dim=1))
++        if self.settings.ansatz == "upstream_soft":
++            return raw
++        if self.settings.ansatz == "upstream_hard":
++            return xs * (1 - xs) * raw
++        factor = torch.sqrt(ts.clamp_min(1e-8)) if p.leakoff > 0 else ts
++        initial = p.initial_width * torch.sin(math.pi * xs)
++        return initial + xs * (1 - xs) * factor * raw
++
++    def predict(self, x: np.ndarray, t: np.ndarray) -> np.ndarray:
++        """The widths on the grid of ``x`` by ``t``."""
++        import torch
++
++        gx, gt = np.meshgrid(x, t, indexing="ij")
++        with torch.no_grad():
++            xs = torch.tensor(gx.reshape(-1, 1), dtype=torch.float32)
++            ts = torch.tensor(gt.reshape(-1, 1), dtype=torch.float32)
++            return self(xs, ts).numpy().reshape(gx.shape).astype(float)
++
++
++def _residual(model: Pinn, x, t):
++    import torch
++
++    w = model(x, t)
++    w_t, w_x = torch.autograd.grad(w.sum(), (t, x), create_graph=True)
++    w_xx = torch.autograd.grad(w_x.sum(), x, create_graph=True)[0]
++    p = model.problem
++    source = p.source_scale / torch.sqrt(t + 1e-6) if p.leakoff > 0 else 0.0
++    return w_t - p.diffusivity * w_xx - source
++
++
++def train_pinn(problem: Problem, settings: PinnSettings) -> Iterator[tuple[str, int, float] | Fitted]:
++    """Train a PINN, yielding ``(stage, step, loss)`` and at last a :class:`Fitted`.
++
++    The loss is the mean square residual of the equation on random collocation
++    points, plus 30 times the boundary error for the ``upstream_soft`` ansatz.
++    Adam runs first with a learning rate that falls by 10 % every 500 epochs,
++    then L-BFGS for ``lbfgs_steps`` iterations, as in the notebook.
++    """
++    import torch
++
++    problem.check()
++    settings.check()
++    torch.manual_seed(settings.seed)
++    start = time.perf_counter()
++    model = Pinn(problem, settings)
++    x = (torch.rand(settings.points, 1) * problem.length).requires_grad_(True)
++    t = (torch.rand(settings.points, 1) * problem.t_end).requires_grad_(True)
++    x_edge = torch.tensor([[0.0], [problem.length]])
++    t_edge = torch.rand(2, 1) * problem.t_end
++
++    # The source term is singular at t = 0, and so is the residual near the
++    # two ends of the fracture. The constrained form weights the residual by
++    # the square root of time, which keeps the loss finite.
++    weight = torch.sqrt(t.detach() / problem.t_end) if settings.ansatz == "constrained" and problem.leakoff > 0 else 1.0
++
++    def loss_of():
++        loss = torch.mean((weight * _residual(model, x, t)) ** 2)
++        if settings.ansatz == "upstream_soft":
++            loss = loss + 30.0 * torch.mean(model(x_edge, t_edge) ** 2)
++        return loss
++
++    adam = torch.optim.Adam(model.net.parameters(), lr=settings.learning_rate)
++    decay = torch.optim.lr_scheduler.LambdaLR(adam, lambda epoch: 0.9 ** (epoch / 500))
++    loss = float("nan")
++    every = max(1, settings.adam_epochs // 200)
++    for epoch in range(settings.adam_epochs):
++        adam.zero_grad()
++        value = loss_of()
++        value.backward()
++        adam.step()
++        decay.step()
++        loss = float(value.detach())
++        if not math.isfinite(loss):
++            raise ValueError("The training diverged. Lower the learning rate or the number of points.")
++        if epoch % every == 0 or epoch == settings.adam_epochs - 1:
++            yield "adam", epoch + 1, loss
++
++    if settings.lbfgs_steps:
++        lbfgs = torch.optim.LBFGS(
++            model.net.parameters(), lr=1.0, max_iter=10, history_size=50, line_search_fn="strong_wolfe"
++        )
++
++        def closure():
++            lbfgs.zero_grad()
++            value = loss_of()
++            value.backward()
++            return value
++
++        for step in range(0, settings.lbfgs_steps, 10):
++            lbfgs.step(closure)
++            loss = float(loss_of().detach())
++            yield "lbfgs", step + 10, loss
++    yield Fitted(model, loss, time.perf_counter() - start)
++
++
++@dataclass
++class Comparison:
++    """The scores of the PINN and the benchmarks against the reference."""
++
++    scores: list[Score]
++    x: np.ndarray
++    t: np.ndarray
++    truth: np.ndarray
++    predictions: dict[str, np.ndarray]
++
++
++def compare(problem: Problem, model: Pinn) -> Comparison:
++    """Score the PINN, two implicit grids and a zero field on the evaluation grid."""
++    x, t = evaluation_grid(problem)
++    truth = reference(problem, x, t)
++    predictions = {
++        PINN_NAME: model.predict(x, t),
++        COARSE_NAME: interpolate(implicit_scheme(problem, nx=11, nt=11), x, t),
++        NOTEBOOK_NAME: interpolate(implicit_scheme(problem, nx=100, nt=100), x, t),
++        ZERO_NAME: np.zeros_like(truth),
++    }
++    scores = [score(name, values, truth) for name, values in predictions.items()]
++    return Comparison(scores, x, t, truth, predictions)
++
++
++def upstream_case() -> tuple[Problem, PinnSettings]:
++    """The case of the PINN notebook, with no source and no initial width on the unit square."""
++    return Problem(e_prime=30.0, mu=5.0, height=1.0, leakoff=0.0, t_end=1.0), PinnSettings(lbfgs_steps=0, ansatz="upstream_hard")
++
++
++def with_seed(settings: PinnSettings, seed: int) -> PinnSettings:
++    return replace(settings, seed=seed)
+diff --git a/page.py b/page.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..ba9d97a6adef83eab359e3622bc2d096901d2a86
+--- /dev/null
++++ b/page.py
+@@ -0,0 +1,215 @@
++"""The page of the hydraulic fracturing workflow, with the fracture and the settings on the left.
++
++The PINN tab runs ``train`` and compares the network with the reference
++solution and two implicit grids. The implicit tab runs ``simulate`` and draws
++the width profiles of the scheme.
++"""
++
++import csv
++import io
++
++import perdlit as pl
++
++from workflow import simulate, train
++
++ANSATZ_LABELS = {
++    "constrained": "Exact boundary and initial conditions (default)",
++    "upstream_hard": "Notebook, Adam cell: x(1 - x) N, no initial condition",
++    "upstream_soft": "Notebook, Adam and L-BFGS cell: N with a boundary penalty",
++}
++
++
++def run_line(run: pl.Run, idle: str) -> None:
++    """The state of a run in words."""
++    if run.state == "running":
++        pl.caption("Running. The charts fill in as the answers arrive.")
++    elif run.state == "error":
++        pl.markdown(f"**The run failed.** `{run.error}`")
++    elif run.state == "done" and run.started_at and run.finished_at:
++        pl.caption(f"Finished in {run.finished_at - run.started_at:.0f} s.")
++    elif run.state == "detached":
++        pl.caption("The page restarted during this run. Run it again for its results.")
++    else:
++        pl.caption(idle)
++
++
++# --------------------------------------------------------------------- sidebar
++with pl.sidebar:
++    pl.header("Fracture and fluid")
++    e_prime = pl.number_input("Plane-strain modulus E'", 0.001, 1e6, 30.0, 1.0, key="e_prime")
++    mu = pl.number_input("Fluid viscosity μ", 0.001, 1e6, 8.0, 0.5, key="mu")
++    height = pl.number_input("Fracture height H", 0.001, 1e6, 2.0, 0.5, key="height")
++    leakoff = pl.number_input(
++        "Source coefficient C_L",
++        0.0,
++        1000.0,
++        1.0,
++        0.1,
++        key="leakoff",
++        help="Scales the term 8 C_L / (π √t) of the original code, which adds fluid along the fracture.",
++    )
++    initial_width = pl.number_input(
++        "Initial width (half-sine amplitude)", 0.0, 1000.0, 0.0, 0.1, key="initial_width"
++    )
++    length = pl.number_input("Fracture length L", 0.001, 1e4, 1.0, 0.1, key="length")
++    t_end = pl.number_input("Simulated time", 0.001, 1e4, 2.0, 0.1, key="t_end")
++    pl.caption("All quantities are in consistent, dimensionless units, as in the notebooks.")
++
++    pl.header("PINN")
++    ansatz = pl.selectbox("Output form", list(ANSATZ_LABELS), key="ansatz", help=" | ".join(ANSATZ_LABELS.values()))
++    adam_epochs = pl.number_input("Adam epochs", 0, 20000, 1000, 100, key="adam_epochs")
++    lbfgs_steps = pl.number_input("L-BFGS iterations", 0, 5000, 300, 10, key="lbfgs_steps")
++    seed = pl.number_input("Random seed", 0, 2**31 - 1, 1234, 1, key="seed")
++    with pl.expander("Network"):
++        points = pl.number_input("Collocation points", 100, 50000, 5000, 500, key="points")
++        width = pl.number_input("Neurons per layer", 4, 1024, 256, 16, key="width")
++        depth = pl.number_input("Hidden layers", 1, 8, 3, 1, key="depth")
++        learning_rate = pl.number_input("Learning rate", 0.000001, 0.1, 0.001, 0.0001, key="learning_rate")
++
++    pl.header("Implicit scheme")
++    nx = pl.number_input("Grid points in x", 3, 2001, 100, 10, key="nx")
++    nt = pl.number_input("Time steps", 2, 20001, 100, 10, key="nt")
++    upstream_grid = pl.checkbox(
++        "Time grid of the notebook",
++        False,
++        key="upstream_grid",
++        help="Repeats the notebook, whose step is t_end / nt while its times are labelled with the step t_end / (nt - 1).",
++    )
++
++physics = {
++    "e_prime": e_prime,
++    "mu": mu,
++    "height": height,
++    "leakoff": leakoff,
++    "length": length,
++    "t_end": t_end,
++    "initial_width": initial_width,
++}
++
++# ------------------------------------------------------------------------ page
++pl.title("Hydraulic fracture width, PINN and implicit scheme")
++pl.markdown(
++    "The width of a hydraulic fracture of fixed length under the **linearised Nordgren equation** "
++    "$\\partial w / \\partial t = D \\, \\partial^2 w / \\partial x^2 + q(t)$, with $D = E' / (128 \\mu H)$, "
++    "zero width at both ends and the source $q = 8 C_L / (\\pi \\sqrt{t})$ of the original code. "
++    "A physics-informed neural network (PINN) and a backward Euler scheme solve the same problem."
++)
++
++pinn_tab, implicit_tab = pl.tabs(["PINN against the reference", "Implicit scheme"], key="tabs")
++
++with pinn_tab:
++    run = pl.button(
++        "Train the PINN",
++        callable=train,
++        kwargs={
++            **physics,
++            "width": width,
++            "depth": depth,
++            "points": points,
++            "adam_epochs": adam_epochs,
++            "learning_rate": learning_rate,
++            "lbfgs_steps": lbfgs_steps,
++            "ansatz": ansatz,
++            "seed": seed,
++        },
++        key="train",
++    )
++    run_line(run, "A training takes about 3 to 5 minutes on 2 vCPU with the default settings.")
++    pl.progress(run, total=adam_epochs + lbfgs_steps, field=1, where=(0, "loss"), key="train_progress")
++
++    columns = pl.columns(4)
++    names = ["PINN", "Implicit scheme, 11 x 11 grid", "Implicit scheme, 100 x 100 grid", "Zero width"]
++    titles = ["PINN error (%)", "11 x 11 grid error (%)", "100 x 100 grid error (%)", "Zero width error (%)"]
++    for column, name, title in zip(columns, names, titles):
++        column.metric(title, run, field=4, fmt=".2f", where=[(0, "score"), (5, name)])
++    pl.caption(
++        "Relative L2 errors against the reference on a 101 x 101 grid that the PINN never trained on. "
++        "The reference is the exact solution without source and an implicit grid of 401 x 4001 points with one. "
++        "With the defaults the PINN error spans 2.3 % to 17 % over four seeds. It beats the 11 x 11 grid for three of "
++        "the four seeds and loses to the 100 x 100 grid of the notebook, which solves in a few milliseconds, for all four. "
++        "An error of -1 means a zero reference, where only the absolute errors in the table count."
++    )
++    pl.feed(
++        run,
++        fields=[5, 4, 2, 3],
++        labels=["Model", "Relative L2 error (%)", "RMSE", "Maximum error"],
++        where=(0, "score"),
++        height=200,
++        key="scores",
++        empty="The scores appear after the training.",
++    )
++
++    a, b = pl.columns(2)
++    with a:
++        pl.subheader("Width at the end time")
++        pl.line_chart(
++            run,
++            x=2,
++            y=[3, 4],
++            where=(0, "profile_end"),
++            labels=["x", "Width"],
++            legend=["Reference", "PINN"],
++            key="profile_end",
++        )
++    with b:
++        pl.subheader("Width at the middle of the fracture")
++        pl.line_chart(
++            run,
++            x=2,
++            y=[3, 4],
++            where=(0, "centre"),
++            labels=["Time", "Width"],
++            legend=["Reference", "PINN"],
++            key="centre",
++        )
++    a, b = pl.columns(2)
++    with a:
++        pl.subheader("Width at half time")
++        pl.line_chart(
++            run,
++            x=2,
++            y=[3, 4],
++            where=(0, "profile_mid"),
++            labels=["x", "Width"],
++            legend=["Reference", "PINN"],
++            key="profile_mid",
++        )
++    with b:
++        pl.subheader("Training loss")
++        pl.line_chart(run, x=1, y=2, where=(0, "loss"), labels=["Step", "Loss"], y_scale="log", key="loss")
++    pl.caption(
++        "The loss counts Adam epochs and then L-BFGS iterations. A low loss alone does not show a useful network, "
++        "because the notebook case without source and initial width has the solution w = 0, which any network near zero "
++        "fits with a loss of about 1e-9."
++    )
++
++with implicit_tab:
++    solved = pl.button(
++        "Solve",
++        callable=simulate,
++        kwargs={**physics, "nx": nx, "nt": nt, "upstream_grid": upstream_grid},
++        key="simulate",
++    )
++    run_line(solved, "The scheme solves the default grid in well under a second.")
++    if solved.state == "done" and isinstance(solved.result, str):
++        rows = list(csv.reader(io.StringIO(solved.result)))
++        header, body = rows[0], [[float(v) for v in row] for row in rows[1:]]
++        pl.subheader("Width profiles")
++        pl.line_chart(
++            [tuple(row) for row in body],
++            x=0,
++            y=list(range(1, len(header))),
++            labels=["x", "Width"],
++            legend=header[1:],
++            height=360,
++            key="profiles",
++        )
++        middle = len(body) // 2
++        pl.metric("Largest width at the end time", max(row[-1] for row in body))
++        pl.metric("Width at the middle at the end time", body[middle][-1])
++        pl.download(
++            "Download the profiles", solved.result.encode(), filename="profiles.csv", mime="text/csv", key="csv"
++        )
++    pl.caption(
++        "The defaults are the case of the notebook Implicitvalid.ipynb, E' = 30, μ = 8, H = 2 and C_L = 1 over 2 time units."
++    )
+diff --git a/perd.toml b/perd.toml
+new file mode 100644
+index 0000000000000000000000000000000000000000..8aef889e39780ef097dcfb17a1845f8fdcf50d34
+--- /dev/null
++++ b/perd.toml
+@@ -0,0 +1,16 @@
++# PERD's build and Store settings for this workflow.
++# Guide: https://perd.app/docs/workflows/publishing/#compute-class-perdtoml
++
++[compute]
++# small is 2 vCPU and 8 GiB. The main operation, train, fits a network of
++# 132,609 weights on 5,000 points. Measured with two CPU threads, the default
++# training takes about 190 s and the worker peaks near 750 MB. With one thread
++# it takes about 320 s. The implicit scheme solves in well under a second.
++class = "small"
++
++[workflow]
++summary = "Hydraulic fracture width under the linearised Nordgren equation, solved by a physics-informed neural network and by an implicit scheme, with the network scored against a fine reference grid."
++tags = ["hydraulic-fracturing", "nordgren", "pinn", "physics-informed", "finite-difference", "completion", "pde"]
++category = "Completion"
++license = "MIT"
++homepage = "https://github.com/Mechtanium/perd-hydraulic-fracturing-simulation"
+diff --git a/requirements.txt b/requirements.txt
+new file mode 100644
+index 0000000000000000000000000000000000000000..483b7412a7040b6a3a05d179dde68d4afbba87e5
+--- /dev/null
++++ b/requirements.txt
+@@ -0,0 +1,8 @@
++# The workflow's own Python dependencies. The build installs perd-worker
++# itself, so it is not listed here. The Qiskit notebook of the original is not
++# part of the workflow and needs its own environment.
++#
++# CPU-only torch wheels keep the image small.
++--extra-index-url https://download.pytorch.org/whl/cpu
++torch==2.10.0
++numpy==2.4.1
+diff --git a/tests/conftest.py b/tests/conftest.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..8982b6e723c8f9c8eb6cfa4a95bdec6838e8abcf
+--- /dev/null
++++ b/tests/conftest.py
+@@ -0,0 +1,5 @@
++import sys
++from pathlib import Path
++
++# The workflow and the page import as top-level modules, as on PERD.
++sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+diff --git a/tests/test_nordgren_frac.py b/tests/test_nordgren_frac.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..07750b7248804f7d8dcb73f223ecfe6b44dcd1e8
+--- /dev/null
++++ b/tests/test_nordgren_frac.py
+@@ -0,0 +1,137 @@
++"""Tests of the method, without PERD."""
++
++import math
++from dataclasses import replace
++
++import numpy as np
++import pytest
++
++import nordgren_frac as nf
++
++
++def notebook_scheme(e_prime, mu, height, c_l, t_end, nx, nt):
++    """The loop of Implicitvalid.ipynb, copied with its plots removed."""
++    t_0 = 0.0
++    dx = 1.0 / (nx - 1)
++    dt = t_end / nt
++    t = np.linspace(0, t_end, nt)
++    w0 = np.zeros((nx, nt))
++    alpha = e_prime / (128 * mu * height * dx**2)
++    beta = 1 / dt
++    for n in range(0, nt - 1):
++        a = np.zeros((nx, nx))
++        b = np.zeros(nx)
++        for i in range(1, nx - 1):
++            a[i, i - 1] = -alpha
++            a[i, i] = 2 * alpha + beta
++            a[i, i + 1] = -alpha
++            b[i] = beta * w0[i, n] + (8 * c_l) / (np.pi * np.sqrt(t[n] - t_0 + 1e-6))
++        a[0, 0] = a[-1, -1] = 1
++        b[0] = b[-1] = 0
++        w0[:, n + 1] = np.linalg.solve(a, b)
++    return w0
++
++
++def test_the_upstream_grid_repeats_the_notebook():
++    field = nf.implicit_scheme(nf.Problem(), nx=100, nt=100, upstream_grid=True)
++    expected = notebook_scheme(30.0, 8.0, 2.0, 1.0, 2.0, 100, 100)
++    np.testing.assert_allclose(field.width, expected, rtol=1e-9, atol=1e-9)
++
++
++def test_the_scheme_converges_to_the_exact_solution():
++    problem = nf.Problem(leakoff=0.0, initial_width=1.0)
++    errors = []
++    for n in (21, 81):
++        field = nf.implicit_scheme(problem, nx=n, nt=n)
++        exact = nf.analytical(problem, field.x, field.t)
++        errors.append(np.max(np.abs(field.width - exact)))
++    assert errors[1] < errors[0] / 3 and errors[1] < 2e-3
++
++
++def test_the_default_case_grows_symmetrically_and_converges():
++    problem = nf.Problem()
++    coarse = nf.implicit_scheme(problem, nx=101, nt=101)
++    fine = nf.implicit_scheme(problem, nx=401, nt=4001)
++    assert np.all(coarse.width >= 0)
++    np.testing.assert_allclose(coarse.width, coarse.width[::-1], atol=1e-10)
++    assert np.all(np.diff(coarse.width[50]) > 0)  # the middle widens at all times
++    # Without diffusion the middle would reach 16 C_L sqrt(T) / pi.
++    assert coarse.width[50, -1] == pytest.approx(16 * math.sqrt(2) / math.pi, rel=0.05)
++    gap = np.max(np.abs(nf.interpolate(fine, coarse.x, coarse.t) - coarse.width))
++    assert gap < 0.05
++
++
++def test_without_source_and_initial_width_the_solution_is_zero():
++    field = nf.implicit_scheme(nf.Problem(leakoff=0.0), nx=20, nt=20)
++    assert not field.width.any()
++
++
++@pytest.mark.parametrize(
++    "change, message",
++    [
++        (dict(mu=0.0), "mu"),
++        (dict(leakoff=-1.0), "leakoff"),
++        (dict(t_end=float("nan")), "t_end"),
++    ],
++)
++def test_bad_problems_are_refused(change, message):
++    with pytest.raises(ValueError, match=message):
++        nf.implicit_scheme(replace(nf.Problem(), **change))
++
++
++def test_bad_settings_are_refused():
++    with pytest.raises(ValueError, match="ansatz"):
++        nf.PinnSettings(ansatz="other").check()
++    with pytest.raises(ValueError, match="both zero"):
++        nf.PinnSettings(adam_epochs=0, lbfgs_steps=0).check()
++
++
++def fit(problem, settings):
++    items = list(nf.train_pinn(problem, settings))
++    assert isinstance(items[-1], nf.Fitted)
++    return items[:-1], items[-1]
++
++
++SMALL = nf.PinnSettings(width=32, depth=2, points=500, adam_epochs=60, lbfgs_steps=20, seed=7)
++
++
++def test_the_constrained_pinn_meets_the_boundary_and_initial_conditions():
++    problem = nf.Problem(initial_width=0.5)
++    model = nf.Pinn(problem, SMALL)
++    x, t = np.linspace(0, 1, 11), np.linspace(0, 2, 11)
++    w = model.predict(x, t)
++    assert np.abs(w[[0, -1], :]).max() < 1e-6
++    np.testing.assert_allclose(w[:, 0], problem.initial(x), atol=1e-3)  # float32 and a clamp at t = 1e-8
++
++
++def test_training_lowers_the_loss_and_beats_the_zero_field():
++    progress, fitted = fit(nf.Problem(), SMALL)
++    assert [p[0] for p in progress][-1] == "lbfgs"
++    adam = [p[2] for p in progress if p[0] == "adam"]
++    assert fitted.loss < adam[0] / 10
++    comparison = nf.compare(nf.Problem(), fitted.model)
++    scores = {s.name: s for s in comparison.scores}
++    assert scores[nf.ZERO_NAME].relative_l2 == pytest.approx(1.0)
++    assert scores[nf.PINN_NAME].relative_l2 < 0.5
++    assert scores[nf.NOTEBOOK_NAME].relative_l2 < 0.01
++
++
++def test_training_repeats_itself_for_one_seed():
++    a = fit(nf.Problem(), replace(SMALL, adam_epochs=5, lbfgs_steps=0))[0]
++    b = fit(nf.Problem(), replace(SMALL, adam_epochs=5, lbfgs_steps=0))[0]
++    assert a == b
++
++
++def test_the_notebook_case_reaches_the_trivial_solution():
++    """The loss of the notebook falls to about 1e-9 because w = 0 solves its problem."""
++    problem, settings = nf.upstream_case()
++    _, fitted = fit(problem, replace(settings, width=64, points=1000, adam_epochs=300))
++    assert fitted.loss < 1e-6
++    w = fitted.model.predict(*nf.evaluation_grid(problem))
++    assert np.abs(w).max() < 0.01
++
++
++def test_the_soft_ansatz_runs_with_its_boundary_penalty():
++    problem, settings = nf.upstream_case()
++    _, fitted = fit(problem, replace(SMALL, ansatz="upstream_soft", lbfgs_steps=0))
++    assert math.isfinite(fitted.loss)
+diff --git a/tests/test_perd_checks.py b/tests/test_perd_checks.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..7d76b5e4b00b1a2a0d9e74994c8056f10ee14892
+--- /dev/null
++++ b/tests/test_perd_checks.py
+@@ -0,0 +1,44 @@
++"""PERD's pre-publish checks, run locally. Copy this file unchanged."""
++
++import tomllib
++from pathlib import Path
++
++from perd_worker.compiler import compile_contract
++
++import workflow
++
++ROOT = Path(__file__).resolve().parents[1]
++
++
++def test_the_operations_compile_as_on_perd():
++    assert workflow.workflow.ops
++    assert compile_contract("rework", workflow.workflow) is not None
++
++
++def test_perd_toml_passes_the_build_schema():
++    data = tomllib.loads((ROOT / "perd.toml").read_text())
++    assert set(data) <= {"compute", "workflow"}
++    assert set(data["compute"]) <= {"class", "disk"}
++    assert data["compute"]["class"] in {"small", "medium", "large", "gpu_t4"}
++    meta = data["workflow"]
++    assert set(meta) <= {"summary", "tags", "category", "license", "homepage"}
++    assert 0 < len(meta["summary"]) <= 500
++    assert len(meta["tags"]) <= 12 and all(len(tag) <= 32 for tag in meta["tags"])
++    assert all(len(meta.get(key, "")) <= 200 for key in ("category", "license", "homepage"))
++
++
++def test_the_requirements_leave_perd_worker_to_the_build():
++    lines = (ROOT / "requirements.txt").read_text().splitlines()
++    assert not any(line.strip().lower().startswith(("perd-worker", "perd_worker")) for line in lines)
++
++
++def test_the_icon_is_within_the_limit():
++    icon = ROOT / "favicon.ico"
++    assert not icon.exists() or icon.stat().st_size <= 256 * 1024
++
++
++def test_the_page_renders_and_runs_an_operation():
++    from perdlit._script import check_page
++
++    summary = check_page("page", "workflow")
++    assert summary["buttons"]
+diff --git a/tests/test_workflow.py b/tests/test_workflow.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..384461a3d1258220deb3bf3ca32279f1ed2e73f0
+--- /dev/null
++++ b/tests/test_workflow.py
+@@ -0,0 +1,71 @@
++"""Tests of the operations."""
++
++import asyncio
++import csv
++import io
++
++import pytest
++from perd_worker.compiler import compile_contract
++
++import workflow
++
++
++def collect(stream):
++    async def run():
++        return [item async for item in stream]
++
++    return asyncio.run(run())
++
++
++def test_the_operations_compile_as_on_perd():
++    assert compile_contract("hydraulic_fracturing_simulation", workflow.workflow) is not None
++    assert sorted(workflow.workflow.ops) == ["simulate", "train"]
++
++
++def test_simulate_returns_the_profiles_as_csv():
++    text = asyncio.run(workflow.simulate(nx=21, nt=41, snapshots=5))
++    rows = list(csv.reader(io.StringIO(text)))
++    assert rows[0] == ["x", "t=0", "t=0.5", "t=1", "t=1.5", "t=2"]
++    assert len(rows) == 22
++    values = [[float(v) for v in row] for row in rows[1:]]
++    assert all(row[1] == 0 for row in values)
++    assert values[10][-1] > values[10][1] > 0 or values[10][-1] > 0
++
++
++def test_train_streams_losses_scores_and_profiles():
++    rows = collect(workflow.train(width=16, depth=2, points=300, adam_epochs=20, lbfgs_steps=10, seed=3))
++    types = workflow.workflow.ops["train"].output_item_types
++    assert all(tuple(type(v) for v in row) == types for row in rows)
++    kinds = [row[0] for row in rows]
++    assert kinds.count("fitted") == 1 and kinds.count("score") == 4
++    assert kinds.count("profile_end") == 101 and kinds.count("centre") == 101
++    scores = {row[5]: row for row in rows if row[0] == "score"}
++    assert scores["Zero width"][4] == pytest.approx(100.0)
++
++
++def test_a_zero_reference_has_no_relative_error():
++    rows = collect(
++        workflow.train(leakoff=0.0, t_end=1.0, mu=5.0, height=1.0, width=8, depth=1, points=200, adam_epochs=5,
++                       lbfgs_steps=0, ansatz="upstream_hard")
++    )
++    scores = [row for row in rows if row[0] == "score"]
++    assert all(row[4] == -1.0 for row in scores)
++
++
++@pytest.mark.parametrize(
++    "call, message",
++    [
++        (lambda: workflow.simulate(nx=2), "nx"),
++        (lambda: workflow.simulate(mu=-1.0), "mu"),
++        (lambda: workflow.train(ansatz="free"), "ansatz"),
++        (lambda: workflow.train(learning_rate=float("nan")), "learning_rate"),
++        (lambda: workflow.train(adam_epochs=0, lbfgs_steps=0), "both zero"),
++    ],
++)
++def test_bad_arguments_are_refused(call, message):
++    with pytest.raises(ValueError, match=message):
++        result = call()
++        if hasattr(result, "__aiter__"):
++            collect(result)
++        else:
++            asyncio.run(result)
+diff --git a/workflow.py b/workflow.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..de49df283ae1c84f675fb59b97db0d10149162b0
+--- /dev/null
++++ b/workflow.py
+@@ -0,0 +1,173 @@
++"""Hydraulic fracture width simulation as a PERD workflow.
++
++Two operations serve the method of the Nordgren-FracSim notebooks of Dennis
++Delali Kwesi Wayo. ``simulate`` solves the linearised Nordgren equation with
++the implicit scheme and returns the widths as a CSV table. ``train`` fits a
++physics-informed neural network (PINN) to the same equation and scores it
++against a reference solution, beside two simple benchmarks. The method itself
++lives in ``nordgren_frac.py``.
++"""
++
++from __future__ import annotations
++
++import asyncio
++import io
++import math
++import threading
++from typing import Any, AsyncIterator, Iterator
++
++from perd_worker import WorkflowStreamOutput, workflow
++
++
++def _check(name: str, value: float, low: float, high: float) -> None:
++    if not (isinstance(value, (int, float)) and math.isfinite(value) and low <= value <= high):
++        raise ValueError(f"{name} must lie between {low:g} and {high:g}, not {value}.")
++
++
++def _problem(e_prime: float, mu: float, height: float, leakoff: float, length: float, t_end: float, initial_width: float):
++    import nordgren_frac as nf
++
++    problem = nf.Problem(e_prime, mu, height, leakoff, length, t_end, initial_width)
++    problem.check()
++    return problem
++
++
++async def _from_thread(items: Iterator[Any]) -> AsyncIterator[Any]:
++    """Run a blocking iterator in a thread, so the worker stays responsive.
++
++    The thread stops at its next item after the caller cancels the job.
++    """
++    loop = asyncio.get_running_loop()
++    queue: asyncio.Queue[Any] = asyncio.Queue()
++    cancelled = threading.Event()
++    finished = object()
++
++    def work() -> None:
++        try:
++            for item in items:
++                if cancelled.is_set():
++                    return
++                loop.call_soon_threadsafe(queue.put_nowait, item)
++        finally:
++            if not cancelled.is_set():
++                loop.call_soon_threadsafe(queue.put_nowait, finished)
++
++    task = asyncio.ensure_future(asyncio.to_thread(work))
++    try:
++        while (item := await queue.get()) is not finished:
++            yield item
++        await task  # raises the error of the thread, if any
++    finally:
++        cancelled.set()
++
++
++@workflow.unary
++async def simulate(
++    e_prime: float = 30.0,
++    mu: float = 8.0,
++    height: float = 2.0,
++    leakoff: float = 1.0,
++    length: float = 1.0,
++    t_end: float = 2.0,
++    initial_width: float = 0.0,
++    nx: int = 100,
++    nt: int = 100,
++    upstream_grid: bool = False,
++    snapshots: int = 11,
++) -> str:
++    """Solve the linearised Nordgren equation with the implicit scheme.
++
++    The defaults are the case of ``Implicitvalid.ipynb``. ``leakoff`` scales
++    the source term of the original code, and ``initial_width`` is the
++    amplitude of a half sine at the start. With ``upstream_grid`` the scheme
++    repeats the time grid of the notebook. The answer is a CSV text with the
++    columns ``x`` and one width column per snapshot time, named ``t=...``.
++    """
++    import nordgren_frac as nf
++
++    problem = _problem(e_prime, mu, height, leakoff, length, t_end, initial_width)
++    _check("nx", nx, 3, 2001)
++    _check("nt", nt, 2, 20001)
++    _check("snapshots", snapshots, 2, 101)
++    field = await asyncio.to_thread(nf.implicit_scheme, problem, int(nx), int(nt), upstream_grid)
++    columns = sorted({round(i * (len(field.t) - 1) / (snapshots - 1)) for i in range(snapshots)})
++    out = io.StringIO()
++    out.write(",".join(["x"] + [f"t={field.t[n]:.4g}" for n in columns]) + "\n")
++    for i, x in enumerate(field.x):
++        out.write(",".join([f"{x:.6g}"] + [f"{field.width[i, n]:.6g}" for n in columns]) + "\n")
++    return out.getvalue()
++
++
++def _train(problem, settings) -> Iterator[tuple]:
++    import nordgren_frac as nf
++
++    fitted = None
++    for item in nf.train_pinn(problem, settings):
++        if isinstance(item, nf.Fitted):
++            fitted = item
++        else:
++            stage, step, loss = item
++            yield "loss", step, loss, 0.0, 0.0, stage
++    yield "fitted", 0, fitted.loss, fitted.seconds, 0.0, settings.ansatz
++    comparison = nf.compare(problem, fitted.model)
++    for rank, s in enumerate(comparison.scores, 1):
++        relative = 100.0 * s.relative_l2 if math.isfinite(s.relative_l2) else -1.0
++        yield "score", rank, s.rmse, s.max_error, relative, s.name
++    pinn = comparison.predictions[nf.PINN_NAME]
++    coarse = comparison.predictions[nf.COARSE_NAME]
++    for label, n in (("mid", len(comparison.t) // 2), ("end", len(comparison.t) - 1)):
++        for i, x in enumerate(comparison.x):
++            yield f"profile_{label}", i, float(x), float(comparison.truth[i, n]), float(pinn[i, n]), f"{comparison.t[n]:.4g}"
++            yield f"coarse_{label}", i, float(x), float(comparison.truth[i, n]), float(coarse[i, n]), f"{comparison.t[n]:.4g}"
++    middle = len(comparison.x) // 2
++    for n, t in enumerate(comparison.t):
++        yield "centre", n, float(t), float(comparison.truth[middle, n]), float(pinn[middle, n]), ""
++
++
++@workflow.output_stream
++async def train(
++    e_prime: float = 30.0,
++    mu: float = 8.0,
++    height: float = 2.0,
++    leakoff: float = 1.0,
++    length: float = 1.0,
++    t_end: float = 2.0,
++    initial_width: float = 0.0,
++    width: int = 256,
++    depth: int = 3,
++    points: int = 5000,
++    adam_epochs: int = 1000,
++    learning_rate: float = 0.001,
++    lbfgs_steps: int = 300,
++    ansatz: str = "constrained",
++    seed: int = 1234,
++) -> WorkflowStreamOutput[str, int, float, float, float, str]:
++    """Train a PINN on the linearised Nordgren equation and score it against a reference.
++
++    The physical arguments are those of ``simulate``. The reference is the
++    exact solution when ``leakoff`` is zero and a fine implicit grid of 401 by
++    4001 points otherwise. ``ansatz`` is ``"constrained"``, the default with
++    exact boundary and initial conditions, or ``"upstream_hard"`` and
++    ``"upstream_soft"``, the two output forms of the notebook without an
++    initial condition.
++
++    The answers are rows of six fields, and field 0 names their kind.
++
++    - ``("loss", step, loss, 0, 0, stage)`` with the stage ``adam`` or ``lbfgs``
++    - ``("fitted", 0, final loss, seconds, 0, ansatz)``
++    - ``("score", rank, RMSE, maximum error, relative L2 error in percent or -1, model)``
++    - ``("profile_mid" or "profile_end", index, x, reference, PINN, time)``
++    - ``("coarse_mid" or "coarse_end", index, x, reference, coarse grid, time)``
++    - ``("centre", index, t, reference, PINN, "")`` at the middle of the fracture
++    """
++    import nordgren_frac as nf
++
++    problem = _problem(e_prime, mu, height, leakoff, length, t_end, initial_width)
++    for name, value in (("width", width), ("depth", depth), ("points", points), ("adam_epochs", adam_epochs)):
++        _check(name, value, 0, 50000)
++    settings = nf.PinnSettings(
++        int(width), int(depth), int(points), int(adam_epochs), float(learning_rate), int(lbfgs_steps), ansatz, int(seed)
++    )
++    settings.check()
++    async for row in _from_thread(_train(problem, settings)):
++        yield row
