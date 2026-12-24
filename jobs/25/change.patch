@@ -1,0 +1,1763 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..7942d3970d4a0a3ef4214cd671cc02b940588b5c
+--- /dev/null
++++ b/CHANGELOG.md
+@@ -0,0 +1,10 @@
++# Changelog
++
++## 0.1.0
++
++- First version as a PERD workflow, built on the assessment code of Nicholas Lim's corrosion-analyser at commit ac12ad5.
++- The module `corrosion_assessment.py` gives the original models a plain interface with flat arguments, and `workflow.py` serves it as six operations.
++- The page replaces the Dash interface of the original. The Dash application stays in `src/` and runs as before.
++- Two benchmarks stand beside the result, the same capacity equation without partial safety factors and the Modified B31G failure pressure.
++- A list of defects can be screened in one run, from CSV text or as a stream.
++- The original README moved to `docs/UPSTREAM_README.md`, and the original test fixtures loader moved to `tests/unittests/conftest.py`. Test modules that need the Dash, plotting or snapshot packages are skipped when those packages are missing.
+diff --git a/README.md b/README.md
+index 3ea52d9ec68479a1f312eab1e2a20d26c641af50..d6e8301f18879bf1bcd32201fb075c94acc4fac0 100644
+--- a/README.md
++++ b/README.md
+@@ -1,238 +1,65 @@
+-# corrosion-analyser
+-Analyse corroded pipelines and assess the integrity and remaining life as per [DNV-RP-F101](https://www.dnv.com/oilgas/download/dnv-rp-f101-corroded-pipelines.html).
+-
+-Corrosion analyser is a web application that allows users to quickly analyse the integrity of corroded pipelines. The application is built using [Dash](https://dash.plotly.com/).
+-
+-|                                        Desktop Web UI                                         |                                       Mobile Web UI                                        |
+-|:---------------------------------------------------------------------------------------------:|:------------------------------------------------------------------------------------------:|
+-| ![Desktop input interface](/docs/CorrosionAnalyserDesktopInputWebUI.png "Desktop Web UI") | ![Mobile input interface](/docs/CorrosionAnalyserMobileInputWebUI.png "Mobile Web UI") |
+-
+-## Features
+-- Pressure resistance calculation for longitudinal corrosion defects
+-- Maximum allowable defect depth assessment
+-- Defect interaction analysis for multiple defects
+-- Corrosion rate and remaining life estimation from time-shifted measurements
+-- Support for superimposed compressive longitudinal stress
+-- Configurable safety classes, inspection methods, and measurement accuracy
+-- Graphical visualisation of results with pipe and defect cross-sections
+-
+-![Analysis output with graphs and pass/fail assessment](/docs/CorrosionAnalyserOutputWebUI.png "Desktop Output Web UI")
+-
+-## Usage
+-1. Open the Defect Analysis page
+-2. Click "Input Parameters" to open the sidebar and enter pipeline, defect, and environment details
+-3. Click "Analyse" to run the assessment
+-4. View the results: defect depth plot, cross-section diagrams, and pass/fail evaluation
+-
+-## Deploy
+-The application can be accessed [here](https://corrosion-analyser.onrender.com/).
+-
+-### Local Development
+-1. Clone the repository and navigate to the project directory
+-2. Install Python (>=3.10, <3.15)
+-3. Install [Poetry](https://python-poetry.org/docs/#installing-with-the-official-installer)
+-4. Install the dependencies using `poetry install`
+-5. Run the application using `poetry run python -m src.app`
+-6. Open the browser and navigate to [http://localhost:8050](http://localhost:8050)
+-
+-### Testing
+-```shell
+-poetry run pytest
+-poetry run pytest --cov=src --cov-report=term-missing
+-```
+-
+-### Environment Variables
+-| Variable | Description | Default |
+-|----------|-------------|---------|
+-| `LOG_LEVEL` | Logging level | `INFO` (Docker), `DEBUG` (local) |
+-| `DOCKER` | Set to `true` when running in Docker | Not set |
+-
+-### Run with Docker
+-```shell
+-docker run --name corrosion-analyser -p 8050:8050 nicholaslimck/corrosion-analyser
+-```
+-
+-After the container is deployed, open the browser and navigate to [http://localhost:8050](http://localhost:8050)
+-
+-### Run with Docker Compose
+-Download docker-compose.yml into your local machine:
+-```shell
+-curl https://raw.githubusercontent.com/nicholaslimck/corrosion-analyser/main/docker-compose.yml > docker-compose.yml
+-```
+-
+-Run the app using docker compose:
+-```shell
+-docker compose up
+-```
+-
+-After the container is deployed, open the browser and navigate to [http://localhost:8050](http://localhost:8050)
+-
+-## Standards compliance
+-
+-Implemented against DNVGL-RP-F101 *Corroded pipelines* (Edition September 2019):
+-
+-| Clause | Implementation |
+-|--------|----------------|
+-| §3.3, Table 3-2, Tables 3-3 to 3-6 | Partial safety factor γm, and standard deviation of the sizing accuracy |
+-| Table 3-7, Table 3-8 | Partial safety factor γd and fractile value εd, including the polynomial curve fits |
+-| Table 3-10 | Usage factor ξ for longitudinal stress |
+-| §3.7.2.1 | Acceptance criteria on defect depth (85% of t) |
+-| §3.7.3.1 – §3.7.3.3 | Pressure resistance, maximum allowable defect length, maximum acceptable defect depth |
+-| §3.7.4 | Longitudinal defect with superimposed longitudinal compressive stress |
+-| §3.8.2 | Interacting defects (approximation, see limitations below) |
+-| §2.6, Figure 2-3 | Temperature de-rating of SMTS and SMYS |
+-| §2.9.2 | Corrosion rate and remaining life estimation |
+-
+-The test suite pins the implementation to the standard where the standard publishes
+-numbers: the calibrated values of Tables 3-4 to 3-7, the maximum acceptable depths of
+-Table 3-11, and the worked examples of Appendix A (Example A.1).
+-
+-## Known limitations
+-
+-- **Interacting defects are approximated.** DNVGL-RP-F101 §3.8.2 requires a projection
+-  line procedure assessing all combinations of adjacent defects. This tool merges a
+-  single pair using the combined length and length-weighted depth of §3.8.2 Steps 7-8.
+-  Circumferential projection (`Z = 360√(t/D)` degrees) is not implemented, and the
+-  assessment is limited to two defects — a third is rejected with an error rather than
+-  silently ignored.
+-- **Maximum allowable length curves** are sampled up to `max(1000 mm, 3 × the largest
+-  defect length)`; defects longer than the upper bound are not represented.
+-- **Temperature de-rating** follows Figure 2-3, which is defined for temperatures above
+-  50 °C. Assessments outside 50-200 °C are refused rather than extrapolated.
+-- **Measurement method and depth units are coupled.** Entering depth as a fraction of
+-  *t* selects relative sizing accuracy; entering mm selects absolute.
+-- Part B (allowable stress approach, Sec.4), Appendix C (detailed absolute measurement
+-  accuracies) and Appendix D (long axial internal corrosion defects) are not implemented.
+-
+-## Project Structure
+-### Logic Flow
+-```mermaid
+----
+-title: Logic Flow
+----
+-flowchart 
+-    subgraph Frontend
+-        A[Input Parameters] --> B[Click on Analyse]
+-        K
+-        L
+-    end
+-    subgraph Backend
+-        B --> C[Validate Inputs]
+-        C --Inputs Validated--> D
+-        C --Inputs Invalid--> L[Display Error]
+-        subgraph Processing
+-        D(Prepare all inputs) --> E1(Create Pipe)
+-        D --> E2("Create Defect (s)") --> E1
+-        D --> E3(Create Environment) --> E1
+-        D --> E4(Create Loading) --> E1
+-        E1 --> F(Calculate Pressure Resistance\nCalculate Effective Pressure)
+-        F --> G(Calculate Maximum Allowable Defect Depth)
+-        G -- Time-Shifted Defect Data Provided --> H(Calculate Corrosion Rate\nEstimate Remaining Life)
+-        end
+-        subgraph Generate Output
+-            G -- Time-Shifted Defect Data Not Provided --> I(Generate Plots)
+-            H --> I(Generate Plots)
+-            I --> J(Generate Results)
+-        end
+-    end
+-    J --> K[Display Results]
+-```
+-### Class Structure
+-```mermaid
+----
+-title: Example Pipe
+----
+-classDiagram
+-    class Pipe{
+-        +dict config
+-        +Defect defect
+-        +list~Defect~ defects
+-        +Environment environment
+-        +Loading loading
+-        +Properties properties
+-        +PipeDimensions pipe_dimensions
+-        +MaterialProperties material_properties
+-        +DesignLimits design_limits
+-        +Factors factors
+-        +add_defect(defect: Defect)
+-        +add_loading(axial_load: float, bending_load: float, combined_stress: float)
+-        +set_environment(environment: Environment)
+-        +calculate_pressure_resistance()
+-        +calculate_effective_pressure()
+-        +calculate_maximum_allowable_defect_depth()
+-        +estimate_remaining_life()
+-        +calculate_corrosion_rate()
+-        
+-    }
+-    class Defect{
+-        +float length
+-        +float width
+-        +float depth
+-        +float relative_depth
+-        +float relative_depth_with_uncertainty
+-        +list~Defect~ defects
+-        +float length_correction_factor
+-        +float pressure_resistance
+-        +float measurement_timestamp
+-        +float position
+-    }
+-    Pipe <-- Defect
+-    class PipeDimensions{
+-        +float outside_diameter
+-        +float wall_thickness
+-    }
+-    PipeDimensions --> Pipe
+-    class MaterialProperties{
+-        +float alpha_u
+-        +float temperature
+-        +float smts
+-        +float smys
+-        +float f_u_temp
+-        +float f_y_temp
+-    }
+-    MaterialProperties --> Pipe
+-    class DesignLimits{
+-        +float design_pressure
+-        +float design_temperature
+-        +float incidental_to_design_pressure_ratio
+-    }
+-    Pipe <-- DesignLimits
+-    class Environment{
+-        +float seawater_density
+-        +float containment_density
+-        +float elevation_reference
+-        +float elevation
+-        +float external_pressure
+-        +float incidental_pressure
+-    }
+-    Pipe <-- Environment
+-    class Loading{
+-        +float usage_factor
+-        +float axial_stress
+-        +float bending_stress
+-        +float loading_stress
+-    }
+-    Loading --> Pipe
+-    class Properties{
+-        +float pressure_resistance
+-        +float effective_pressure
+-        +DataFrame maximum_allowable_defect_depth
+-        +float remaining_life
+-    }
+-    Properties --> Pipe
+-    class Factors{
+-        +str safety_class
+-        +str inspection_method
+-        +float measurement_accuracy
+-        +float confidence_level
+-        +float wall_thickness
+-        +float standard_deviation
+-        +float gamma_m
+-        +float gamma_d
+-        +float epsilon_d
+-        +float xi
+-    }
+-    Factors --> Pipe
+-    Factors --> Defect
+-    
+-```
++# Pipeline Corrosion Assessment
++
++This workflow assesses the capacity and the remaining life of a corroded pipeline after DNV-RP-F101 *Corroded pipelines*, Part A, edition September 2019. It computes the pressure resistance of a corrosion defect with partial safety factors, compares it with the effective pressure at the defect and draws the allowable defect depth over the defect length. With an earlier inspection of the same defect it estimates the corrosion rate and the remaining life. A list of defects from an in-line inspection can be screened in one run.
++
++The engineering code is the work of Nicholas Lim in [nicholaslimck/corrosion-analyser](https://github.com/nicholaslimck/corrosion-analyser), under the MIT licence in [LICENSE](LICENSE). This rework adds a plain interface, PERD operations, a page and two benchmarks. The original Dash application stays in `src/`, and its README is in [docs/UPSTREAM_README.md](docs/UPSTREAM_README.md).
++
++The results support the judgement of a qualified engineer and do not replace it. The workflow does not include the text or the tables of the standard. Users need their own copy of DNV-RP-F101 to check the method and its limits.
++
++## Method
++
++The sections below refer to DNVGL-RP-F101 (2019).
++
++- Partial safety factors $\gamma_m$, $\gamma_d$, the fractile factor $\varepsilon_d$ and the usage factor $\xi$ follow from the safety class and the sizing accuracy of the inspection (Section 3.3 and the tables of Section 3).
++- The standard deviation of the sizing accuracy follows from the accuracy and the confidence level, for relative sizing as a fraction of the wall thickness $t$ or for absolute sizing in mm.
++- The tensile strength $f_u$ is the specified minimum tensile strength, de-rated for temperature after Section 2.6 and multiplied by the material factor $\alpha_U = 0.96$.
++- The pressure resistance of a single longitudinal defect follows Section 3.7.3, and the resistance with a superimposed longitudinal compressive stress follows Section 3.7.4.
++- The effective pressure is the local incidental pressure minus the local external pressure, from the design pressure, the incidental ratio, the content and seawater densities and the elevations.
++- A defect is acceptable when its pressure resistance is at least the effective pressure. Measured depths above $0.85\,t$ are refused, as Section 3.7.2.1 requires.
++- The remaining life grows the defect linearly in depth and length at the rates between two inspections, after Section 2.9.2, until it meets the allowable depth curve.
++
++## Operations
++
++| Operation | Kind | Content |
++| --- | --- | --- |
++| `assess` | output stream | Results for one defect, a pair of defects or two inspections, the allowable depth curve and the verdict |
++| `assess_json` | unary | The same results as one JSON text |
++| `screen` | output stream | Verdicts on a CSV list of single defects with the columns `length_mm` and `depth_fraction` |
++| `screen_stream` | bidirectional | Verdicts on a stream of `(length, depth)` items, one answer per defect |
++| `governing_defect` | input stream | The defect with the highest utilisation in a stream of defects, as JSON text |
++| `appendix_a` | output stream | The worked examples of Appendix A beside the reproduced numbers |
++
++The defaults of all operations are the first worked example of Appendix A, so a first run needs no input. Without a table, `screen` uses a synthetic list of eight defects.
++
++## Evidence
++
++The method has no fitted parameters, so held-out data and random seeds do not apply. The evidence is the agreement with the worked examples of the standard and a comparison with simpler methods.
++
++| Worked example of Appendix A | Published | Reproduced |
++| --- | --- | --- |
++| Example 1, relative sizing, pressure resistance | 170.8 bar | 170.83 bar |
++| Example 2, absolute sizing, pressure resistance | 185.5 bar | 185.37 bar |
++| Example 2, effective pressure | 149.4 bar | 149.40 bar |
++| Example 3, compressive stress, pressure resistance | 34.8 bar | 34.94 bar |
++| Example 3, effective pressure | 142.5 bar | 142.50 bar |
++
++The standard rounds the standard deviation of the sizing accuracy to 0.08 in Examples 1 and 3, and the reproduction uses that rounded value. With the accuracy of $\pm 10\,\%$ at 80 % confidence as stated, the code derives a standard deviation of 0.078 and a resistance of 171.7 bar for Example 1, the default case of the workflow.
++
++Two benchmarks estimate the burst pressure without safety factors. The first is the same equation with all partial safety factors set to one and the specified tensile strength. The second is the Modified B31G method, with a flow stress of SMYS plus 68.95 MPa. For Example 1 they give 235.5 bar and 220.5 bar, against the factored resistance of 171.7 bar. The factored resistance lies below both benchmarks, as a design value should. A benchmark is a plausibility check and not a second opinion on acceptance.
++
++## Limits
++
++- **Interacting defects are approximated.** Section 3.8.2 asks for a projection line procedure over all combinations of adjacent defects. The code combines only a pair of defects. It treats them as interacting when their total axial extent, including the gap, is shorter than $5\sqrt{D t}$. The combined defect takes the total length and the length-weighted depth. Circumferential projection is not implemented, so the two defects are assumed to lie on one axial line. Three or more interacting defects, circumferential interaction and complex shaped defects need a full assessment outside this workflow. Interacting defects are not assessed together with a compressive stress.
++- The screening operations assess the defects one by one and ignore interaction between them.
++- The temperature de-rating covers design temperatures between 50 and 200 °C. Other temperatures are refused.
++- Part B of the standard (the allowable stress approach), the detailed accuracy of Appendix C and the long axial internal defects of Appendix D are not implemented.
++- The allowable depth curve is sampled up to the larger of 1 m and three times the defect length.
++- The safety classes are named low, medium, high and very high, after the code of the original.
++
++## Data
++
++The data are entered by the user. One worked example of the standard sits in `tests/fixtures/example_a_1.json` of the original, and the examples in `corrosion_assessment.py` hold the input values of the three worked examples. The synthetic defect list of `screen` is invented for illustration. No inspection data come with the workflow.
++
++## Credits
++
++Original code by Nicholas Lim, [nicholaslimck/corrosion-analyser](https://github.com/nicholaslimck/corrosion-analyser), MIT licence. DNV-RP-F101 is a recommended practice of DNV, which holds its copyright.
+diff --git a/corrosion_assessment.py b/corrosion_assessment.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..32136f3ba4b014c73357f35b40e1327a1225db91
+--- /dev/null
++++ b/corrosion_assessment.py
+@@ -0,0 +1,316 @@
++"""Assessment of corroded pipelines after DNV-RP-F101, Part A, as a plain Python interface.
++
++This module wraps the engineering code of Nicholas Lim's corrosion-analyser in ``src/utils``.
++It builds the pipe, the defects and the environment from flat arguments, runs the original
++assessment and returns the results as plain numbers. It adds two benchmarks, the same
++capacity equation without partial safety factors and the Modified B31G failure pressure.
++It imports without PERD.
++
++The sections cited below refer to DNVGL-RP-F101 *Corroded pipelines*, edition September 2019.
++The standard itself is not reproduced here.
++"""
++
++from __future__ import annotations
++
++import csv
++import io
++import math
++from dataclasses import asdict, dataclass, field
++
++from loguru import logger
++
++logger.disable("src")
++
++SAFETY_CLASSES = ("low", "medium", "high", "very high")
++ACCURACY_TYPES = ("relative", "absolute")
++SECONDS_PER_YEAR = 365.25 * 86400
++FLOW_STRESS_MARGIN = 68.95  # MPa, 10 ksi above SMYS in Modified B31G
++SCREEN_COLUMNS = ("length_mm", "depth_fraction")
++
++
++@dataclass
++class Inputs:
++    """Inputs of one assessment, in mm, bar, degrees Celsius, MPa, kg/m^3 and m.
++
++    The defaults are the first worked example of Appendix A of the standard, with the sizing accuracy of $\\pm 10\\%$ of $t$ at 80 % confidence.
++    """
++
++    outside_diameter_mm: float = 812.8
++    wall_thickness_mm: float = 19.1
++    smts_mpa: float = 530.9
++    smys_mpa: float = 448.2
++    design_pressure_bar: float = 150.0
++    design_temperature_c: float = 75.0
++    incidental_ratio: float = 1.1
++    safety_class: str = "medium"
++    accuracy_type: str = "relative"
++    accuracy: float = 0.10
++    confidence_level: float = 0.80
++    defect_length_mm: float = 200.0
++    defect_depth_fraction: float = 0.25
++    defect_width_mm: float = 0.0
++    compressive_stress_mpa: float = 0.0
++    defect_elevation_m: float = -100.0
++    reference_elevation_m: float = 30.0
++    seawater_density: float = 1025.0
++    content_density: float = 200.0
++    second_length_mm: float = 0.0
++    second_depth_fraction: float = 0.0
++    separation_mm: float = 0.0
++    earlier_length_mm: float = 0.0
++    earlier_depth_fraction: float = 0.0
++    years_between: float = 0.0
++
++    def check(self) -> None:
++        """Raise ``ValueError`` with the name of the first unusable input and its fix."""
++        positive = ("outside_diameter_mm", "wall_thickness_mm", "smts_mpa", "design_pressure_bar", "defect_length_mm", "incidental_ratio")
++        for name in positive:
++            _finite(name, getattr(self, name))
++            if getattr(self, name) <= 0:
++                raise ValueError(f"{name} must be positive, not {getattr(self, name)}.")
++        for name in ("smys_mpa", "defect_width_mm", "compressive_stress_mpa", "second_length_mm", "second_depth_fraction", "separation_mm", "earlier_length_mm", "earlier_depth_fraction", "years_between", "accuracy"):
++            _finite(name, getattr(self, name))
++            if getattr(self, name) < 0:
++                raise ValueError(f"{name} cannot be negative. Enter zero to leave it out.")
++        for name in ("defect_elevation_m", "reference_elevation_m", "seawater_density", "content_density"):
++            _finite(name, getattr(self, name))
++        if self.wall_thickness_mm >= self.outside_diameter_mm / 2:
++            raise ValueError("wall_thickness_mm must be less than half of outside_diameter_mm.")
++        if not 50 < self.design_temperature_c < 200:
++            raise ValueError("design_temperature_c must lie above 50 and below 200 degrees Celsius, the range of the temperature de-rating in Section 2.6. Enter 51 for a colder line, as the de-rating then has little effect.")
++        if self.safety_class not in SAFETY_CLASSES:
++            raise ValueError(f"safety_class must be one of {', '.join(SAFETY_CLASSES)}, not {self.safety_class!r}.")
++        if self.accuracy_type not in ACCURACY_TYPES:
++            raise ValueError(f"accuracy_type must be 'relative' (a fraction of t) or 'absolute' (mm), not {self.accuracy_type!r}.")
++        if self.accuracy <= 0:
++            raise ValueError("accuracy must be positive, as a fraction of t for relative sizing or in mm for absolute sizing.")
++        if not 0 < self.confidence_level < 1:
++            raise ValueError("confidence_level must lie between 0 and 1, for example 0.8.")
++        if not 0 < self.defect_depth_fraction <= 0.85:
++            raise ValueError("defect_depth_fraction must lie above 0 and at most 0.85, the limit on measured depth in Section 3.7.2.1.")
++        if self.compressive_stress_mpa > 0 and self.defect_width_mm <= 0:
++            raise ValueError("defect_width_mm is needed with a compressive stress. Enter the circumferential width of the defect.")
++        if self.has_second_defect and self.has_earlier_inspection:
++            raise ValueError("Give either a second defect or an earlier inspection, not both. Run two assessments instead.")
++        if self.has_second_defect:
++            if not 0 < self.second_depth_fraction <= 0.85:
++                raise ValueError("second_depth_fraction must lie above 0 and at most 0.85.")
++            if self.compressive_stress_mpa > 0:
++                raise ValueError("Interacting defects are not assessed with a compressive stress. Set compressive_stress_mpa to zero.")
++        if self.has_earlier_inspection:
++            if not 0 < self.earlier_depth_fraction <= 0.85 or self.earlier_length_mm <= 0:
++                raise ValueError("An earlier inspection needs earlier_length_mm above zero and earlier_depth_fraction between 0 and 0.85.")
++            if self.years_between <= 0:
++                raise ValueError("years_between must be positive with an earlier inspection.")
++
++    @property
++    def has_second_defect(self) -> bool:
++        return self.second_length_mm > 0
++
++    @property
++    def has_earlier_inspection(self) -> bool:
++        return self.years_between > 0 or self.earlier_length_mm > 0 or self.earlier_depth_fraction > 0
++
++
++@dataclass
++class Assessment:
++    """Results of one assessment. Pressures are in bar, depths are fractions of the wall thickness."""
++
++    standard_deviation: float
++    gamma_m: float
++    gamma_d: float
++    epsilon_d: float
++    xi: float
++    f_u_mpa: float
++    pressure_resistance_bar: float
++    effective_pressure_bar: float
++    acceptable: bool
++    utilisation: float
++    allowable_depth_fraction: float | None
++    defects_interact: bool
++    combined_length_mm: float | None
++    combined_depth_fraction: float | None
++    corrosion_rate_per_year: float | None
++    remaining_life_years: float | None
++    unfactored_capacity_bar: float
++    b31g_failure_pressure_bar: float | None
++    curve: list[tuple[float, float]] = field(default_factory=list)
++
++    def summary(self) -> dict:
++        """The results without the curve, as a dictionary of plain values."""
++        values = asdict(self)
++        values.pop("curve")
++        return values
++
++
++def _finite(name: str, value: float) -> None:
++    if not isinstance(value, (int, float)) or not math.isfinite(value):
++        raise ValueError(f"{name} must be a finite number, not {value!r}.")
++
++
++def _pipe(inputs: Inputs):
++    from src.utils.models import Pipe, PipeConfig
++
++    return Pipe(config=PipeConfig(
++        outside_diameter=inputs.outside_diameter_mm,
++        wall_thickness=inputs.wall_thickness_mm,
++        smts=inputs.smts_mpa,
++        design_pressure=inputs.design_pressure_bar,
++        design_temperature=inputs.design_temperature_c,
++        incidental_to_design_pressure_ratio=inputs.incidental_ratio,
++        accuracy=inputs.accuracy,
++        confidence_level=inputs.confidence_level,
++        safety_class=inputs.safety_class,
++        measurement_method=inputs.accuracy_type,
++    ))
++
++
++def unfactored_capacity(diameter: float, thickness: float, smts: float, length: float, depth_fraction: float) -> float:
++    """The capacity equation of Section 3.7.3 with all partial safety factors set to one, in MPa.
++
++    :math:`p = \\frac{2 t \\, \\mathrm{SMTS}}{D - t} \\cdot \\frac{1 - d/t}{1 - (d/t)/Q}`
++
++    where:
++
++    - :math:`t` is the wall thickness and :math:`D` the outside diameter,
++    - :math:`d/t` is the measured relative depth,
++    - :math:`Q = \\sqrt{1 + 0.31 \\, l^2 / (D t)}` is the length correction factor of a defect of length :math:`l`.
++    """
++    q = math.sqrt(1 + 0.31 * length ** 2 / (diameter * thickness))
++    return 2 * thickness * smts / (diameter - thickness) * (1 - depth_fraction) / (1 - depth_fraction / q)
++
++
++def b31g_modified(diameter: float, thickness: float, smys: float, length: float, depth_fraction: float) -> float:
++    """The failure pressure of the Modified B31G method (the 0.85 dL method), in MPa.
++
++    :math:`p_f = \\frac{2 t S_{flow}}{D} \\cdot \\frac{1 - 0.85 \\, d/t}{1 - 0.85 \\, (d/t) / M}`
++
++    where:
++
++    - :math:`S_{flow} = \\mathrm{SMYS} + 68.95` MPa is the flow stress,
++    - :math:`M` is the Folias factor, :math:`\\sqrt{1 + 0.6275 z - 0.003375 z^2}` for :math:`z = l^2/(D t) \\le 50` and :math:`0.032 z + 3.3` above.
++    """
++    z = length ** 2 / (diameter * thickness)
++    m = math.sqrt(1 + 0.6275 * z - 0.003375 * z ** 2) if z <= 50 else 0.032 * z + 3.3
++    flow = smys + FLOW_STRESS_MARGIN
++    return 2 * thickness * flow / diameter * (1 - 0.85 * depth_fraction) / (1 - 0.85 * depth_fraction / m)
++
++
++def assess(inputs: Inputs, curve: bool = True) -> Assessment:
++    """Run the assessment of the original code on one defect, a pair of defects or two inspections of one defect."""
++    import numpy as np
++
++    from src.utils.models import Defect, Environment
++
++    inputs.check()
++    pipe = _pipe(inputs)
++    width = inputs.defect_width_mm or None
++    current = dict(length=inputs.defect_length_mm, width=width, relative_depth=inputs.defect_depth_fraction)
++    if inputs.has_earlier_inspection:
++        pipe.add_defect(Defect(length=inputs.earlier_length_mm, width=width, relative_depth=inputs.earlier_depth_fraction, measurement_timestamp=1.0))
++        pipe.add_defect(Defect(**current, measurement_timestamp=1.0 + inputs.years_between * SECONDS_PER_YEAR))
++    else:
++        pipe.add_defect(Defect(**current))
++        if inputs.has_second_defect:
++            pipe.add_defect(Defect(length=inputs.second_length_mm, relative_depth=inputs.second_depth_fraction, position=inputs.separation_mm or 1e-9))
++    if inputs.compressive_stress_mpa > 0:
++        pipe.add_loading(combined_stress=-abs(inputs.compressive_stress_mpa))
++    pipe.set_environment(Environment(
++        seawater_density=inputs.seawater_density,
++        containment_density=inputs.content_density,
++        elevation_reference=inputs.reference_elevation_m,
++        elevation=inputs.defect_elevation_m,
++    ))
++    if curve or inputs.has_earlier_inspection:
++        pipe.analyze()
++    else:
++        pipe.calculate_pressure_resistance()
++        pipe.calculate_effective_pressure()
++
++    p_corr = pipe.properties.pressure_resistance * 10
++    p_eff = pipe.properties.effective_pressure * 10
++    points: list[tuple[float, float]] = []
++    allowable = None
++    if curve and pipe.properties.maximum_allowable_defect_depth:
++        table = pipe.properties.maximum_allowable_defect_depth[0]
++        points = [(float(a), float(b)) for a, b in zip(table["defect_length"], table["defect_relative_depth"])]
++        if points:
++            lengths = np.array([p[0] for p in points])
++            depths = np.array([p[1] for p in points])
++            allowable = float(np.interp(inputs.defect_length_mm, lengths, depths))
++    rate = life = None
++    if inputs.has_earlier_inspection:
++        rate = (inputs.defect_depth_fraction - inputs.earlier_depth_fraction) / inputs.years_between
++        days = pipe.properties.remaining_life
++        life = None if days is None else days / 365.25
++    combined = pipe.combined_defect
++    d, t = inputs.outside_diameter_mm, inputs.wall_thickness_mm
++    governing_length = combined.length if combined is not None else inputs.defect_length_mm
++    governing_depth = combined.relative_depth if combined is not None else inputs.defect_depth_fraction
++    return Assessment(
++        standard_deviation=float(pipe.factors.standard_deviation),
++        gamma_m=float(pipe.factors.gamma_m),
++        gamma_d=float(pipe.factors.gamma_d),
++        epsilon_d=float(pipe.factors.epsilon_d),
++        xi=float(pipe.factors.xi),
++        f_u_mpa=float(pipe.material_properties.f_u),
++        pressure_resistance_bar=float(p_corr),
++        effective_pressure_bar=float(p_eff),
++        acceptable=bool(p_corr >= p_eff),
++        utilisation=float(p_eff / p_corr) if p_corr > 0 else math.inf,
++        allowable_depth_fraction=allowable,
++        defects_interact=combined is not None,
++        combined_length_mm=None if combined is None else float(combined.length),
++        combined_depth_fraction=None if combined is None else float(combined.relative_depth),
++        corrosion_rate_per_year=rate,
++        remaining_life_years=life,
++        unfactored_capacity_bar=10 * unfactored_capacity(d, t, inputs.smts_mpa, governing_length, governing_depth),
++        b31g_failure_pressure_bar=10 * b31g_modified(d, t, inputs.smys_mpa, governing_length, governing_depth) if inputs.smys_mpa > 0 else None,
++        curve=points,
++    )
++
++
++def read_defects(table: str) -> list[tuple[float, float]]:
++    """Read a CSV text with the columns ``length_mm`` and ``depth_fraction``, one defect per row."""
++    reader = csv.DictReader(io.StringIO(table.strip()))
++    names = [name.strip() for name in reader.fieldnames or []]
++    missing = [c for c in SCREEN_COLUMNS if c not in names]
++    if missing:
++        raise ValueError(f"The defect table has no column {', '.join(missing)}. Give the columns {', '.join(SCREEN_COLUMNS)}.")
++    rows = []
++    for number, row in enumerate(reader, 2):
++        row = {k.strip(): v for k, v in row.items() if k}
++        try:
++            rows.append((float(row["length_mm"]), float(row["depth_fraction"])))
++        except (TypeError, ValueError):
++            raise ValueError(f"Line {number} of the defect table holds no number in length_mm or depth_fraction.") from None
++    if not rows:
++        raise ValueError("The defect table has no rows.")
++    if len(rows) > 5000:
++        raise ValueError("The defect table has more than 5000 rows. Split it into smaller tables.")
++    return rows
++
++
++SAMPLE_DEFECTS = "length_mm,depth_fraction\n50,0.20\n100,0.30\n200,0.25\n300,0.40\n500,0.35\n800,0.50\n150,0.60\n1200,0.30\n"
++
++
++@dataclass
++class Example:
++    name: str
++    inputs: Inputs
++    compressive_stress: bool
++    published_resistance_bar: float
++    published_effective_bar: float | None
++
++
++def appendix_a_examples() -> list[Example]:
++    """The three worked examples of Appendix A of the standard, with the numbers it publishes.
++
++    The standard rounds the standard deviation of the sizing accuracy to 0.08 in Examples 1 and 3. The accuracy below, $0.08 \\cdot \\Phi^{-1}(0.9) = 0.10252$, gives that value exactly. Example 2 uses an absolute accuracy of 1 mm.
++    """
++    shared = dict(outside_diameter_mm=812.8, wall_thickness_mm=19.1, smts_mpa=530.9, design_pressure_bar=150.0, design_temperature_c=75.0, safety_class="medium", confidence_level=0.8, content_density=200.0, defect_length_mm=200.0)
++    return [
++        Example("Example 1, relative sizing", Inputs(**shared, incidental_ratio=1.1, accuracy=0.1025242, defect_depth_fraction=0.25, defect_elevation_m=-100.0), False, 170.8, None),
++        Example("Example 2, absolute sizing", Inputs(**shared, incidental_ratio=1.1, accuracy_type="absolute", accuracy=1.0, defect_depth_fraction=4.8 / 19.1, defect_elevation_m=-200.0), False, 185.5, 149.4),
++        Example("Example 3, compressive stress", Inputs(outside_diameter_mm=219.0, wall_thickness_mm=14.5, smts_mpa=455.1, smys_mpa=358.5, design_pressure_bar=150.0, design_temperature_c=100.0, incidental_ratio=1.0, safety_class="medium", accuracy=0.1025242, confidence_level=0.8, defect_length_mm=200.0, defect_width_mm=100.0, defect_depth_fraction=0.62, compressive_stress_mpa=200.0, defect_elevation_m=-100.0, content_density=200.0), True, 34.8, 142.5),
++    ]
+diff --git a/docs/UPSTREAM_README.md b/docs/UPSTREAM_README.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..3ea52d9ec68479a1f312eab1e2a20d26c641af50
+--- /dev/null
++++ b/docs/UPSTREAM_README.md
+@@ -0,0 +1,238 @@
++# corrosion-analyser
++Analyse corroded pipelines and assess the integrity and remaining life as per [DNV-RP-F101](https://www.dnv.com/oilgas/download/dnv-rp-f101-corroded-pipelines.html).
++
++Corrosion analyser is a web application that allows users to quickly analyse the integrity of corroded pipelines. The application is built using [Dash](https://dash.plotly.com/).
++
++|                                        Desktop Web UI                                         |                                       Mobile Web UI                                        |
++|:---------------------------------------------------------------------------------------------:|:------------------------------------------------------------------------------------------:|
++| ![Desktop input interface](/docs/CorrosionAnalyserDesktopInputWebUI.png "Desktop Web UI") | ![Mobile input interface](/docs/CorrosionAnalyserMobileInputWebUI.png "Mobile Web UI") |
++
++## Features
++- Pressure resistance calculation for longitudinal corrosion defects
++- Maximum allowable defect depth assessment
++- Defect interaction analysis for multiple defects
++- Corrosion rate and remaining life estimation from time-shifted measurements
++- Support for superimposed compressive longitudinal stress
++- Configurable safety classes, inspection methods, and measurement accuracy
++- Graphical visualisation of results with pipe and defect cross-sections
++
++![Analysis output with graphs and pass/fail assessment](/docs/CorrosionAnalyserOutputWebUI.png "Desktop Output Web UI")
++
++## Usage
++1. Open the Defect Analysis page
++2. Click "Input Parameters" to open the sidebar and enter pipeline, defect, and environment details
++3. Click "Analyse" to run the assessment
++4. View the results: defect depth plot, cross-section diagrams, and pass/fail evaluation
++
++## Deploy
++The application can be accessed [here](https://corrosion-analyser.onrender.com/).
++
++### Local Development
++1. Clone the repository and navigate to the project directory
++2. Install Python (>=3.10, <3.15)
++3. Install [Poetry](https://python-poetry.org/docs/#installing-with-the-official-installer)
++4. Install the dependencies using `poetry install`
++5. Run the application using `poetry run python -m src.app`
++6. Open the browser and navigate to [http://localhost:8050](http://localhost:8050)
++
++### Testing
++```shell
++poetry run pytest
++poetry run pytest --cov=src --cov-report=term-missing
++```
++
++### Environment Variables
++| Variable | Description | Default |
++|----------|-------------|---------|
++| `LOG_LEVEL` | Logging level | `INFO` (Docker), `DEBUG` (local) |
++| `DOCKER` | Set to `true` when running in Docker | Not set |
++
++### Run with Docker
++```shell
++docker run --name corrosion-analyser -p 8050:8050 nicholaslimck/corrosion-analyser
++```
++
++After the container is deployed, open the browser and navigate to [http://localhost:8050](http://localhost:8050)
++
++### Run with Docker Compose
++Download docker-compose.yml into your local machine:
++```shell
++curl https://raw.githubusercontent.com/nicholaslimck/corrosion-analyser/main/docker-compose.yml > docker-compose.yml
++```
++
++Run the app using docker compose:
++```shell
++docker compose up
++```
++
++After the container is deployed, open the browser and navigate to [http://localhost:8050](http://localhost:8050)
++
++## Standards compliance
++
++Implemented against DNVGL-RP-F101 *Corroded pipelines* (Edition September 2019):
++
++| Clause | Implementation |
++|--------|----------------|
++| §3.3, Table 3-2, Tables 3-3 to 3-6 | Partial safety factor γm, and standard deviation of the sizing accuracy |
++| Table 3-7, Table 3-8 | Partial safety factor γd and fractile value εd, including the polynomial curve fits |
++| Table 3-10 | Usage factor ξ for longitudinal stress |
++| §3.7.2.1 | Acceptance criteria on defect depth (85% of t) |
++| §3.7.3.1 – §3.7.3.3 | Pressure resistance, maximum allowable defect length, maximum acceptable defect depth |
++| §3.7.4 | Longitudinal defect with superimposed longitudinal compressive stress |
++| §3.8.2 | Interacting defects (approximation, see limitations below) |
++| §2.6, Figure 2-3 | Temperature de-rating of SMTS and SMYS |
++| §2.9.2 | Corrosion rate and remaining life estimation |
++
++The test suite pins the implementation to the standard where the standard publishes
++numbers: the calibrated values of Tables 3-4 to 3-7, the maximum acceptable depths of
++Table 3-11, and the worked examples of Appendix A (Example A.1).
++
++## Known limitations
++
++- **Interacting defects are approximated.** DNVGL-RP-F101 §3.8.2 requires a projection
++  line procedure assessing all combinations of adjacent defects. This tool merges a
++  single pair using the combined length and length-weighted depth of §3.8.2 Steps 7-8.
++  Circumferential projection (`Z = 360√(t/D)` degrees) is not implemented, and the
++  assessment is limited to two defects — a third is rejected with an error rather than
++  silently ignored.
++- **Maximum allowable length curves** are sampled up to `max(1000 mm, 3 × the largest
++  defect length)`; defects longer than the upper bound are not represented.
++- **Temperature de-rating** follows Figure 2-3, which is defined for temperatures above
++  50 °C. Assessments outside 50-200 °C are refused rather than extrapolated.
++- **Measurement method and depth units are coupled.** Entering depth as a fraction of
++  *t* selects relative sizing accuracy; entering mm selects absolute.
++- Part B (allowable stress approach, Sec.4), Appendix C (detailed absolute measurement
++  accuracies) and Appendix D (long axial internal corrosion defects) are not implemented.
++
++## Project Structure
++### Logic Flow
++```mermaid
++---
++title: Logic Flow
++---
++flowchart 
++    subgraph Frontend
++        A[Input Parameters] --> B[Click on Analyse]
++        K
++        L
++    end
++    subgraph Backend
++        B --> C[Validate Inputs]
++        C --Inputs Validated--> D
++        C --Inputs Invalid--> L[Display Error]
++        subgraph Processing
++        D(Prepare all inputs) --> E1(Create Pipe)
++        D --> E2("Create Defect (s)") --> E1
++        D --> E3(Create Environment) --> E1
++        D --> E4(Create Loading) --> E1
++        E1 --> F(Calculate Pressure Resistance\nCalculate Effective Pressure)
++        F --> G(Calculate Maximum Allowable Defect Depth)
++        G -- Time-Shifted Defect Data Provided --> H(Calculate Corrosion Rate\nEstimate Remaining Life)
++        end
++        subgraph Generate Output
++            G -- Time-Shifted Defect Data Not Provided --> I(Generate Plots)
++            H --> I(Generate Plots)
++            I --> J(Generate Results)
++        end
++    end
++    J --> K[Display Results]
++```
++### Class Structure
++```mermaid
++---
++title: Example Pipe
++---
++classDiagram
++    class Pipe{
++        +dict config
++        +Defect defect
++        +list~Defect~ defects
++        +Environment environment
++        +Loading loading
++        +Properties properties
++        +PipeDimensions pipe_dimensions
++        +MaterialProperties material_properties
++        +DesignLimits design_limits
++        +Factors factors
++        +add_defect(defect: Defect)
++        +add_loading(axial_load: float, bending_load: float, combined_stress: float)
++        +set_environment(environment: Environment)
++        +calculate_pressure_resistance()
++        +calculate_effective_pressure()
++        +calculate_maximum_allowable_defect_depth()
++        +estimate_remaining_life()
++        +calculate_corrosion_rate()
++        
++    }
++    class Defect{
++        +float length
++        +float width
++        +float depth
++        +float relative_depth
++        +float relative_depth_with_uncertainty
++        +list~Defect~ defects
++        +float length_correction_factor
++        +float pressure_resistance
++        +float measurement_timestamp
++        +float position
++    }
++    Pipe <-- Defect
++    class PipeDimensions{
++        +float outside_diameter
++        +float wall_thickness
++    }
++    PipeDimensions --> Pipe
++    class MaterialProperties{
++        +float alpha_u
++        +float temperature
++        +float smts
++        +float smys
++        +float f_u_temp
++        +float f_y_temp
++    }
++    MaterialProperties --> Pipe
++    class DesignLimits{
++        +float design_pressure
++        +float design_temperature
++        +float incidental_to_design_pressure_ratio
++    }
++    Pipe <-- DesignLimits
++    class Environment{
++        +float seawater_density
++        +float containment_density
++        +float elevation_reference
++        +float elevation
++        +float external_pressure
++        +float incidental_pressure
++    }
++    Pipe <-- Environment
++    class Loading{
++        +float usage_factor
++        +float axial_stress
++        +float bending_stress
++        +float loading_stress
++    }
++    Loading --> Pipe
++    class Properties{
++        +float pressure_resistance
++        +float effective_pressure
++        +DataFrame maximum_allowable_defect_depth
++        +float remaining_life
++    }
++    Properties --> Pipe
++    class Factors{
++        +str safety_class
++        +str inspection_method
++        +float measurement_accuracy
++        +float confidence_level
++        +float wall_thickness
++        +float standard_deviation
++        +float gamma_m
++        +float gamma_d
++        +float epsilon_d
++        +float xi
++    }
++    Factors --> Pipe
++    Factors --> Defect
++    
++```
+diff --git a/page.py b/page.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..834c3330dd73af5ea6229173a0ffb290d234bd9c
+--- /dev/null
++++ b/page.py
+@@ -0,0 +1,128 @@
++"""The page of the pipeline corrosion assessment, with the pipe and the defect on the left.
++
++The Assessment tab runs ``assess`` on one defect and shows the verdict beside two benchmarks. The Defect list tab runs ``screen`` on a CSV list of defects. The Worked examples tab runs ``appendix_a``.
++"""
++
++import perdlit as pl
++
++import corrosion_assessment as ca
++from workflow import appendix_a, assess, screen
++
++D = ca.Inputs()
++
++
++def run_line(run: pl.Run, idle: str) -> None:
++    """The state of a run in words."""
++    if run.state == "running":
++        pl.caption("Running.")
++    elif run.state == "error":
++        pl.markdown(f"**The run failed.** `{run.error}`")
++    elif run.state == "done" and run.started_at and run.finished_at:
++        pl.caption(f"Finished in {run.finished_at - run.started_at:.1f} s.")
++    elif run.state == "detached":
++        pl.caption("The page restarted during this run. Run it again for its results.")
++    else:
++        pl.caption(idle)
++
++
++# --------------------------------------------------------------------- sidebar
++with pl.sidebar:
++    pl.header("Pipe")
++    pipe = {
++        "outside_diameter_mm": pl.number_input("Outside diameter (mm)", 10.0, 5000.0, D.outside_diameter_mm, 0.1, key="diameter"),
++        "wall_thickness_mm": pl.number_input("Wall thickness (mm)", 1.0, 200.0, D.wall_thickness_mm, 0.1, key="thickness"),
++        "smts_mpa": pl.number_input("SMTS (MPa)", 100.0, 1500.0, D.smts_mpa, 0.1, key="smts"),
++        "smys_mpa": pl.number_input("SMYS (MPa), for the B31G benchmark only", 0.0, 1500.0, D.smys_mpa, 0.1, key="smys"),
++        "design_pressure_bar": pl.number_input("Design pressure (bar)", 1.0, 2000.0, D.design_pressure_bar, 1.0, key="pressure"),
++        "design_temperature_c": pl.number_input("Design temperature (°C)", 51.0, 199.0, D.design_temperature_c, 1.0, key="temperature", help="The de-rating of Section 2.6 covers 50 to 200 °C."),
++        "incidental_ratio": pl.number_input("Incidental to design pressure ratio", 1.0, 1.5, D.incidental_ratio, 0.01, key="ratio"),
++        "safety_class": pl.selectbox("Safety class", list(ca.SAFETY_CLASSES), 1, key="safety_class"),
++    }
++    pl.header("Inspection")
++    pipe["accuracy_type"] = pl.radio("Sizing accuracy", list(ca.ACCURACY_TYPES), 0, key="accuracy_type", horizontal=True, help="Relative is a fraction of t, absolute is in mm.")
++    pipe["accuracy"] = pl.number_input("Accuracy (fraction of t, or mm)", 0.001, 10.0, D.accuracy, 0.01, key="accuracy")
++    pipe["confidence_level"] = pl.number_input("Confidence level", 0.5, 0.99, D.confidence_level, 0.01, key="confidence")
++    pl.header("Location")
++    pipe["defect_elevation_m"] = pl.number_input("Defect elevation (m)", -5000.0, 5000.0, D.defect_elevation_m, 1.0, key="elevation", help="Negative below sea level.")
++    pipe["reference_elevation_m"] = pl.number_input("Reference elevation of the design pressure (m)", -5000.0, 5000.0, D.reference_elevation_m, 1.0, key="reference")
++    pipe["seawater_density"] = pl.number_input("Seawater density (kg/m³)", 0.0, 1100.0, D.seawater_density, 1.0, key="seawater")
++    pipe["content_density"] = pl.number_input("Content density (kg/m³)", 0.0, 1500.0, D.content_density, 1.0, key="content")
++    pl.header("Defect")
++    defect = {
++        "defect_length_mm": pl.number_input("Length (mm)", 1.0, 20000.0, D.defect_length_mm, 1.0, key="length"),
++        "defect_depth_fraction": pl.number_input("Depth (fraction of t)", 0.01, 0.85, D.defect_depth_fraction, 0.01, key="depth"),
++        "defect_width_mm": pl.number_input("Width (mm), needed with a stress", 0.0, 20000.0, 0.0, 1.0, key="width"),
++        "compressive_stress_mpa": pl.number_input("Longitudinal compressive stress (MPa)", 0.0, 1000.0, 0.0, 1.0, key="stress", help="Zero for internal pressure alone. A positive value applies Section 3.7.4."),
++    }
++    extra = pl.radio("Additional data", ["None", "Neighbouring defect", "Earlier inspection"], 0, key="extra")
++    if extra == "Neighbouring defect":
++        defect["second_length_mm"] = pl.number_input("Second defect length (mm)", 1.0, 20000.0, 100.0, 1.0, key="second_length")
++        defect["second_depth_fraction"] = pl.number_input("Second defect depth (fraction of t)", 0.01, 0.85, 0.30, 0.01, key="second_depth")
++        defect["separation_mm"] = pl.number_input("Axial gap between the defects (mm)", 0.0, 20000.0, 150.0, 1.0, key="gap")
++    elif extra == "Earlier inspection":
++        defect["earlier_length_mm"] = pl.number_input("Earlier length (mm)", 1.0, 20000.0, 180.0, 1.0, key="earlier_length")
++        defect["earlier_depth_fraction"] = pl.number_input("Earlier depth (fraction of t)", 0.01, 0.85, 0.20, 0.01, key="earlier_depth")
++        defect["years_between"] = pl.number_input("Years between the inspections", 0.1, 100.0, 5.0, 0.1, key="years")
++
++# ------------------------------------------------------------------------ page
++pl.title("Pipeline corrosion assessment")
++pl.markdown(
++    "Pressure resistance, allowable defect depth and remaining life of a corroded pipeline after DNV-RP-F101 (2019), Part A, with partial safety factors. "
++    "The defaults are the first worked example of Appendix A of the standard. The results support an engineer's assessment and do not replace it."
++)
++
++one, many, examples = pl.tabs(["Assessment", "Defect list", "Worked examples"], key="tabs")
++
++with one:
++    run = pl.button("Assess the defect", callable=assess, kwargs={**pipe, **defect}, key="assess")
++    run_line(run, "An assessment takes about one second.")
++    a, b, c, d = pl.columns(4)
++    a.metric("Pressure resistance (bar)", run, field=2, fmt=".1f", where=[(0, "value"), (1, "pressure_resistance_bar")])
++    b.metric("Effective pressure (bar)", run, field=2, fmt=".1f", where=[(0, "value"), (1, "effective_pressure_bar")])
++    c.metric("Utilisation", run, field=2, fmt=".2f", where=[(0, "value"), (1, "utilisation")])
++    d.metric("Allowable depth (t)", run, field=2, fmt=".3f", where=[(0, "value"), (1, "allowable_depth_fraction")])
++    if run.state == "done" and run.outputs:
++        verdict = run.last[1]
++        pl.markdown(f"**The defect is {verdict}** under Part A of DNV-RP-F101. {('Interacting defects were combined. ' if run.last[4] else '')}")
++    pl.subheader("Benchmarks")
++    e, f, g = pl.columns(3)
++    e.metric("RP-F101 resistance (bar)", run, field=2, fmt=".1f", where=[(0, "value"), (1, "pressure_resistance_bar")])
++    f.metric("Same equation, no safety factors (bar)", run, field=2, fmt=".1f", where=[(0, "value"), (1, "unfactored_capacity_bar")])
++    g.metric("Modified B31G failure pressure (bar)", run, field=2, fmt=".1f", where=[(0, "value"), (1, "b31g_failure_pressure_bar")])
++    pl.caption(
++        "The two benchmarks estimate the burst pressure without partial safety factors, the first with the RP-F101 equation and the specified tensile strength, the second with the simpler Modified B31G method and the specified yield strength. "
++        "The factored resistance should lie well below both. A resistance close to a benchmark points to an input error."
++    )
++    if extra == "Earlier inspection":
++        pl.subheader("Remaining life")
++        h, i = pl.columns(2)
++        h.metric("Corrosion rate (t per year)", run, field=2, fmt=".4f", where=[(0, "value"), (1, "corrosion_rate_per_year")])
++        i.metric("Remaining life (years)", run, field=2, fmt=".1f", where=[(0, "value"), (1, "remaining_life_years")])
++        pl.caption("The defect grows linearly in depth and length at the rates between the two inspections, after Section 2.9.2. NaN means that no failure is predicted within the allowable curve.")
++    pl.subheader("Allowable defect depth")
++    marks = [(defect["defect_length_mm"], "defect")]
++    pl.line_chart(run, x=2, y=3, where=(0, "curve"), labels=["Defect length (mm)", "Allowable depth (fraction of t)"], legend=["Allowable depth"], x_marks=marks, key="curve")
++    pl.caption("A defect of a given length is acceptable while its measured depth stays below the curve. The dashed line marks the length of the defect.")
++    pl.subheader("Factors")
++    pl.feed(run, fields=[1, 2, 4], labels=["Quantity", "Value", "Unit"], where=(0, "value"), height=300, key="values", empty="The factors appear after the assessment.")
++
++with many:
++    pl.markdown("Screen many single defects of one pipe, for example from an in-line inspection. The pipe, inspection and location inputs of the sidebar apply. Interaction between the defects is not assessed.")
++    uploaded = pl.file_uploader("Defect list (CSV)", type=["csv"], key="upload", help="Columns length_mm and depth_fraction, one defect per row. Without a file a synthetic list of eight defects is used.")
++    table = uploaded.read().decode("utf-8", errors="replace") if uploaded is not None else ""
++    listed = pl.button("Screen the defects", callable=screen, kwargs={"table": table, **pipe}, key="screen")
++    run_line(listed, "Screening takes under one second for 5000 defects.")
++    pl.feed(
++        listed,
++        fields=[0, 1, 2, 3, 4, 5, 6],
++        labels=["Row", "Length (mm)", "Depth (t)", "Resistance (bar)", "Utilisation", "B31G (bar)", "Verdict"],
++        height=360,
++        key="screened",
++        empty="The verdicts appear after the screening.",
++    )
++
++with examples:
++    pl.markdown("The worked examples of Appendix A of DNVGL-RP-F101 (2019), repeated with this code. The published numbers are rounded to 0.1 bar, and the standard rounds the standard deviation of the sizing accuracy, so differences of a few tenths of a bar are expected.")
++    worked = pl.button("Repeat the worked examples", callable=appendix_a, key="examples")
++    run_line(worked, "The examples take about one second.")
++    pl.feed(worked, fields=[0, 1, 2, 3, 4], labels=["Example", "Quantity", "Published (bar)", "Reproduced (bar)", "Difference (bar)"], height=240, key="worked", empty="The comparison appears after the run.")
+diff --git a/perd.toml b/perd.toml
+new file mode 100644
+index 0000000000000000000000000000000000000000..27d34a44a46c4a9c7b8a87a65ba5e65bb49dfb3c
+--- /dev/null
++++ b/perd.toml
+@@ -0,0 +1,16 @@
++# PERD's build and Store settings for this workflow.
++# Guide: https://perd.app/docs/workflows/publishing/#compute-class-perdtoml
++
++[compute]
++# small is 2 vCPU and 8 GiB. The assessment is a closed-form calculation without
++# training. Measured on one core, the main operation assess takes 0.4 to 0.8 s with
++# the allowable depth curve, the screening of 5000 defects takes 0.5 s, and the
++# worker peaks near 150 MB.
++class = "small"
++
++[workflow]
++summary = "Pressure resistance, allowable defect depth and remaining life of corroded pipelines after DNV-RP-F101 Part A, checked against the worked examples of the standard and benchmarked with Modified B31G."
++tags = ["pipeline", "corrosion", "integrity", "dnv-rp-f101", "b31g", "remaining-life", "inline-inspection"]
++category = "Pipelines"
++license = "MIT"
++homepage = "https://github.com/Mechtanium/perd-corrosion-analyser"
+diff --git a/pytest.ini b/pytest.ini
+new file mode 100644
+index 0000000000000000000000000000000000000000..8980691769ad61dac3bf6a3d266b0175ab3be43e
+--- /dev/null
++++ b/pytest.ini
+@@ -0,0 +1,3 @@
++# Takes precedence over the pytest settings in pyproject.toml, which need pytest-cov.
++[pytest]
++testpaths = tests
+diff --git a/requirements.txt b/requirements.txt
+new file mode 100644
+index 0000000000000000000000000000000000000000..b357583d9142a1b19771ba22bcce3855c1c7454a
+--- /dev/null
++++ b/requirements.txt
+@@ -0,0 +1,7 @@
++# The workflow's own Python dependencies. The build installs perd-worker itself.
++# The original Dash application needs the further packages in pyproject.toml.
++numpy==2.4.1
++scipy==1.18.1
++pandas==3.1.2
++sympy==1.14.0
++loguru==0.8.0
+diff --git a/tests/conftest.py b/tests/conftest.py
+index 49a4f94acaee7885c296e7dca2e7a5dbd081eff5..8982b6e723c8f9c8eb6cfa4a95bdec6838e8abcf 100644
+--- a/tests/conftest.py
++++ b/tests/conftest.py
+@@ -1,24 +1,5 @@
+-import json
+-from os import path
++import sys
++from pathlib import Path
+ 
+-import pytest
+-
+-from src.utils.models import Parameter
+-
+-FIXTURE_PATH = path.join(path.dirname(__file__), 'fixtures')
+-
+-
+-@pytest.fixture
+-def example_a_1():
+-    with open(path.join(FIXTURE_PATH, 'example_a_1.json'), 'r') as file:
+-        example_a_1 = json.load(file)
+-    return example_a_1
+-
+-
+-@pytest.fixture
+-def example_a_1_parameterised():
+-    with open(path.join(FIXTURE_PATH, 'example_a_1.json'), 'r') as file:
+-        example_a_1 = json.load(file)
+-        for key, value in example_a_1.items():
+-            example_a_1[key] = Parameter(**value)
+-    return example_a_1
++# The workflow and the page import as top-level modules, as on PERD.
++sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+diff --git a/tests/test_corrosion_assessment.py b/tests/test_corrosion_assessment.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..f68f0620f4b2f2a55c2b605b31a828f882a026be
+--- /dev/null
++++ b/tests/test_corrosion_assessment.py
+@@ -0,0 +1,106 @@
++"""Tests of the assessment interface against the worked examples of DNVGL-RP-F101 (2019) and two benchmarks."""
++
++import dataclasses
++import math
++
++import pytest
++
++import corrosion_assessment as ca
++
++
++@pytest.mark.parametrize("example", ca.appendix_a_examples(), ids=lambda e: e.name)
++def test_the_worked_examples_of_appendix_a_are_reproduced(example):
++    result = ca.assess(example.inputs)
++    assert result.pressure_resistance_bar == pytest.approx(example.published_resistance_bar, abs=0.25)
++    if example.published_effective_bar is not None:
++        assert result.effective_pressure_bar == pytest.approx(example.published_effective_bar, abs=0.01)
++    # Example 3 is not acceptable in the standard, Examples 1 and 2 are
++    assert result.acceptable is (not example.compressive_stress)
++
++
++def test_the_default_case_is_example_1_with_the_stated_accuracy():
++    result = ca.assess(ca.Inputs())
++    assert result.standard_deviation == pytest.approx(0.0780, abs=1e-4)
++    assert result.gamma_m == 0.85
++    assert result.pressure_resistance_bar == pytest.approx(171.72, abs=0.01)
++    assert result.effective_pressure_bar == pytest.approx(157.50, abs=0.01)
++    assert result.acceptable and result.utilisation == pytest.approx(157.50 / 171.72, abs=1e-3)
++
++
++def test_the_allowable_depth_curve_agrees_with_the_resistance():
++    result = ca.assess(ca.Inputs())
++    lengths = [p[0] for p in result.curve]
++    assert lengths == sorted(lengths) and len(lengths) > 100
++    # A defect at its allowable depth carries the effective pressure, within the resolution of the curve
++    edge = ca.assess(dataclasses.replace(ca.Inputs(), defect_depth_fraction=round(result.allowable_depth_fraction, 3)), curve=False)
++    assert edge.pressure_resistance_bar == pytest.approx(edge.effective_pressure_bar, rel=0.01)
++
++
++def test_the_factored_resistance_lies_below_both_benchmarks():
++    for depth in (0.1, 0.3, 0.5, 0.7):
++        for length in (50.0, 200.0, 1000.0):
++            r = ca.assess(dataclasses.replace(ca.Inputs(), defect_length_mm=length, defect_depth_fraction=depth), curve=False)
++            assert 0 < r.pressure_resistance_bar < min(r.b31g_failure_pressure_bar, r.unfactored_capacity_bar)
++
++
++def test_the_benchmarks_match_hand_calculations():
++    # Intact limit: a vanishing defect gives the hoop stress capacities
++    assert ca.unfactored_capacity(812.8, 19.1, 530.9, 1.0, 1e-9) == pytest.approx(2 * 19.1 * 530.9 / (812.8 - 19.1))
++    assert ca.b31g_modified(812.8, 19.1, 448.2, 1.0, 1e-9) == pytest.approx(2 * 19.1 * (448.2 + 68.95) / 812.8)
++    # Long defects tend to the remaining ligament, 1 - 0.85 d/t
++    long = ca.b31g_modified(812.8, 19.1, 448.2, 1e6, 0.5)
++    assert long == pytest.approx(2 * 19.1 * 517.15 / 812.8 * 0.575, rel=1e-3)
++
++
++def test_an_earlier_inspection_gives_rate_and_remaining_life():
++    result = ca.assess(dataclasses.replace(ca.Inputs(), earlier_length_mm=180.0, earlier_depth_fraction=0.20, years_between=5.0))
++    assert result.corrosion_rate_per_year == pytest.approx(0.01)
++    assert 0 < result.remaining_life_years < (0.85 - 0.25) / 0.01
++    assert result.remaining_life_years == pytest.approx(6.19, abs=0.05)
++    slower = ca.assess(dataclasses.replace(ca.Inputs(), earlier_length_mm=180.0, earlier_depth_fraction=0.20, years_between=10.0))
++    assert slower.remaining_life_years > result.remaining_life_years
++
++
++def test_close_defects_interact_and_distant_ones_do_not():
++    near = ca.assess(dataclasses.replace(ca.Inputs(), second_length_mm=100.0, second_depth_fraction=0.3, separation_mm=150.0), curve=False)
++    assert near.defects_interact and near.combined_length_mm == pytest.approx(450.0)
++    assert near.combined_depth_fraction == pytest.approx((0.25 * 200 + 0.3 * 100) / 450)
++    far = ca.assess(dataclasses.replace(ca.Inputs(), second_length_mm=100.0, second_depth_fraction=0.3, separation_mm=2000.0), curve=False)
++    assert not far.defects_interact
++
++
++@pytest.mark.parametrize(
++    "change, message",
++    [
++        (dict(outside_diameter_mm=-1.0), "outside_diameter_mm"),
++        (dict(wall_thickness_mm=500.0), "half"),
++        (dict(design_temperature_c=20.0), "design_temperature_c"),
++        (dict(safety_class="normal"), "safety_class"),
++        (dict(accuracy_type="ultrasonic"), "accuracy_type"),
++        (dict(defect_depth_fraction=0.9), "0.85"),
++        (dict(compressive_stress_mpa=100.0), "defect_width_mm"),
++        (dict(second_length_mm=10.0, second_depth_fraction=0.1, years_between=1.0, earlier_length_mm=1.0, earlier_depth_fraction=0.1), "not both"),
++        (dict(years_between=2.0), "earlier"),
++        (dict(accuracy=float("nan")), "finite"),
++    ],
++)
++def test_bad_inputs_are_refused_with_a_named_fix(change, message):
++    with pytest.raises(ValueError, match=message):
++        ca.assess(dataclasses.replace(ca.Inputs(), **change))
++
++
++def test_the_defect_table_is_read_and_checked():
++    assert ca.read_defects(ca.SAMPLE_DEFECTS)[0] == (50.0, 0.2)
++    assert ca.read_defects(" length_mm , depth_fraction\n10,0.1\n") == [(10.0, 0.1)]
++    with pytest.raises(ValueError, match="no column"):
++        ca.read_defects("a,b\n1,2\n")
++    with pytest.raises(ValueError, match="Line 3"):
++        ca.read_defects("length_mm,depth_fraction\n1,0.1\nx,0.2\n")
++    with pytest.raises(ValueError, match="no rows"):
++        ca.read_defects("length_mm,depth_fraction\n")
++
++
++def test_a_very_long_deep_defect_is_not_acceptable():
++    deep = ca.assess(dataclasses.replace(ca.Inputs(), defect_depth_fraction=0.85, defect_length_mm=5000.0), curve=False)
++    assert not deep.acceptable
++    assert deep.pressure_resistance_bar == 0 and math.isinf(deep.utilisation)
+diff --git a/tests/test_perd_checks.py b/tests/test_perd_checks.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..7d76b5e4b00b1a2a0d9e74994c8056f10ee14892
+--- /dev/null
++++ b/tests/test_perd_checks.py
+@@ -0,0 +1,44 @@
++"""PERD's pre-publish checks, run locally. Copy this file unchanged."""
++
++import tomllib
++from pathlib import Path
++
++from perd_worker.compiler import compile_contract
++
++import workflow
++
++ROOT = Path(__file__).resolve().parents[1]
++
++
++def test_the_operations_compile_as_on_perd():
++    assert workflow.workflow.ops
++    assert compile_contract("rework", workflow.workflow) is not None
++
++
++def test_perd_toml_passes_the_build_schema():
++    data = tomllib.loads((ROOT / "perd.toml").read_text())
++    assert set(data) <= {"compute", "workflow"}
++    assert set(data["compute"]) <= {"class", "disk"}
++    assert data["compute"]["class"] in {"small", "medium", "large", "gpu_t4"}
++    meta = data["workflow"]
++    assert set(meta) <= {"summary", "tags", "category", "license", "homepage"}
++    assert 0 < len(meta["summary"]) <= 500
++    assert len(meta["tags"]) <= 12 and all(len(tag) <= 32 for tag in meta["tags"])
++    assert all(len(meta.get(key, "")) <= 200 for key in ("category", "license", "homepage"))
++
++
++def test_the_requirements_leave_perd_worker_to_the_build():
++    lines = (ROOT / "requirements.txt").read_text().splitlines()
++    assert not any(line.strip().lower().startswith(("perd-worker", "perd_worker")) for line in lines)
++
++
++def test_the_icon_is_within_the_limit():
++    icon = ROOT / "favicon.ico"
++    assert not icon.exists() or icon.stat().st_size <= 256 * 1024
++
++
++def test_the_page_renders_and_runs_an_operation():
++    from perdlit._script import check_page
++
++    summary = check_page("page", "workflow")
++    assert summary["buttons"]
+diff --git a/tests/test_workflow.py b/tests/test_workflow.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..806a194e1244dfcac90faec003390c51b17e90e4
+--- /dev/null
++++ b/tests/test_workflow.py
+@@ -0,0 +1,100 @@
++"""Tests of the PERD operations."""
++
++import asyncio
++import json
++import math
++
++import pytest
++
++import workflow
++
++OPS = workflow.workflow.ops
++
++
++def collect(stream):
++    async def run():
++        return [item async for item in stream]
++
++    return asyncio.run(run())
++
++
++async def _items(rows):
++    for row in rows:
++        yield row
++
++
++def typed(name, rows):
++    types = OPS[name].output_item_types
++    return all(tuple(type(v) for v in row) == types for row in rows)
++
++
++def test_the_operations_are_registered():
++    assert sorted(OPS) == ["appendix_a", "assess", "assess_json", "governing_defect", "screen", "screen_stream"]
++
++
++def test_assess_streams_values_curve_and_a_verdict():
++    rows = collect(workflow.assess())
++    assert typed("assess", rows)
++    values = {row[1]: row[2] for row in rows if row[0] == "value"}
++    assert values["pressure_resistance_bar"] == pytest.approx(171.72, abs=0.01)
++    assert values["effective_pressure_bar"] == pytest.approx(157.50, abs=0.01)
++    assert math.isnan(values["remaining_life_years"])
++    assert sum(row[0] == "curve" for row in rows) > 100
++    assert rows[-1][:2] == ("verdict", "acceptable")
++
++
++def test_assess_with_an_earlier_inspection_streams_the_remaining_life():
++    rows = collect(workflow.assess(earlier_length_mm=180.0, earlier_depth_fraction=0.2, years_between=5.0))
++    life = [row for row in rows if row[:2] == ("verdict", "remaining_life")]
++    assert life and life[0][2] == pytest.approx(6.19, abs=0.05)
++
++
++def test_assess_with_a_compressive_stress_follows_example_3():
++    rows = collect(workflow.assess(outside_diameter_mm=219.0, wall_thickness_mm=14.5, smts_mpa=455.1, design_temperature_c=100.0, incidental_ratio=1.0, accuracy=0.1025242, defect_depth_fraction=0.62, defect_width_mm=100.0, compressive_stress_mpa=200.0))
++    assert rows[-1][1] == "not acceptable" and rows[-1][2] == pytest.approx(34.8, abs=0.25)
++
++
++def test_assess_json_returns_the_same_numbers():
++    out = json.loads(asyncio.run(workflow.assess_json(include_curve=True)))
++    assert out["pressure_resistance_bar"] == pytest.approx(171.72, abs=0.01)
++    assert out["acceptable"] is True and len(out["curve"]) > 100
++    life = json.loads(asyncio.run(workflow.assess_json(earlier_length_mm=180.0, earlier_depth_fraction=0.2, years_between=5.0)))
++    assert life["remaining_life_years"] == pytest.approx(6.19, abs=0.05) and "curve" not in life
++
++
++def test_appendix_a_reproduces_the_published_numbers():
++    rows = collect(workflow.appendix_a())
++    assert typed("appendix_a", rows) and len(rows) == 5
++    assert all(abs(row[4]) < 0.25 for row in rows)
++
++
++def test_screen_uses_the_sample_and_reports_refusals():
++    rows = collect(workflow.screen())
++    assert typed("screen", rows) and [row[0] for row in rows] == list(range(1, 9))
++    assert rows[2][6] == "acceptable" and rows[5][6] == "not acceptable"
++    refused = collect(workflow.screen(table="length_mm,depth_fraction\n100,0.95\n"))
++    assert refused[0][6].startswith("refused") and math.isnan(refused[0][3])
++
++
++def test_the_streaming_operations_agree_with_screen():
++    defects = [(200.0, 0.25), (800.0, 0.5), (100.0, 0.9)]
++    rows = collect(workflow.screen_stream(_items(defects)))
++    assert typed("screen_stream", rows) and [row[6][:7] for row in rows] == ["accepta", "not acc", "refused"]
++    out = json.loads(asyncio.run(workflow.governing_defect(_items(defects))))
++    assert out["defects"] == 3 and out["acceptable"] == 1 and out["refused"] == 1
++    assert out["governing"]["row"] == 2
++
++
++@pytest.mark.parametrize(
++    "call, message",
++    [
++        (lambda: collect(workflow.assess(safety_class="normal")), "safety_class"),
++        (lambda: collect(workflow.assess(defect_depth_fraction=1.2)), "0.85"),
++        (lambda: collect(workflow.screen(table="a,b\n1,2\n")), "no column"),
++        (lambda: asyncio.run(workflow.assess_json(design_temperature_c=20.0)), "design_temperature_c"),
++        (lambda: asyncio.run(workflow.governing_defect(_items([]))), "empty"),
++    ],
++)
++def test_bad_arguments_are_refused(call, message):
++    with pytest.raises(ValueError, match=message):
++        call()
+diff --git a/tests/unittests/conftest.py b/tests/unittests/conftest.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..5badcc32775cc6f96326776662740526f9b8cde1
+--- /dev/null
++++ b/tests/unittests/conftest.py
+@@ -0,0 +1,37 @@
++import importlib.util
++import json
++from os import path
++from pathlib import Path
++
++import pytest
++
++from src.utils.models import Parameter
++
++FIXTURE_PATH = path.join(path.dirname(path.dirname(__file__)), 'fixtures')
++
++# The PERD rework installs only the packages of the assessment. Test modules of the
++# original Dash application that need its development or interface packages are
++# skipped when those packages are missing, and run when they are installed.
++_EXTRAS = {'syrupy': ('snapshot',), 'hypothesis': ('hypothesis',), 'dash': ('dash', 'src.pages', 'layout'),
++           'plotly': ('plotly', 'graphing')}
++_MISSING = [name for name in _EXTRAS if importlib.util.find_spec(name) is None]
++collect_ignore = [
++    test.name for test in Path(__file__).parent.glob('test_*.py')
++    if any(word in test.read_text() for name in _MISSING for word in _EXTRAS[name])
++]
++
++
++@pytest.fixture
++def example_a_1():
++    with open(path.join(FIXTURE_PATH, 'example_a_1.json'), 'r') as file:
++        example_a_1 = json.load(file)
++    return example_a_1
++
++
++@pytest.fixture
++def example_a_1_parameterised():
++    with open(path.join(FIXTURE_PATH, 'example_a_1.json'), 'r') as file:
++        example_a_1 = json.load(file)
++        for key, value in example_a_1.items():
++            example_a_1[key] = Parameter(**value)
++    return example_a_1
+diff --git a/workflow.py b/workflow.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..73f50fff8b29b94051a45d2e13f2c7f2069586e9
+--- /dev/null
++++ b/workflow.py
+@@ -0,0 +1,345 @@
++"""Pipeline corrosion assessment after DNV-RP-F101 as a PERD workflow.
++
++Four operations serve the assessment code of Nicholas Lim's corrosion-analyser.
++
++- ``assess`` streams the results for one defect, a pair of defects or two inspections of one defect, with the allowable depth curve.
++- ``assess_json`` returns the same results as one JSON text, for programs that call the workflow.
++- ``screen`` streams the verdict on a list of defects of one pipe, given as CSV text.
++- ``appendix_a`` streams the worked examples of the standard beside the reproduced numbers.
++
++The method lives in ``corrosion_assessment.py``. Importing this module computes nothing.
++"""
++
++from __future__ import annotations
++
++import asyncio
++import json
++import threading
++from typing import Any, AsyncIterator, Iterator
++
++from perd_worker import WorkflowStreamInput, WorkflowStreamOutput, workflow
++
++
++async def _from_thread(items: Iterator[Any]) -> AsyncIterator[Any]:
++    """Run a blocking iterator in a thread, so the worker stays responsive."""
++    loop = asyncio.get_running_loop()
++    queue: asyncio.Queue[Any] = asyncio.Queue()
++    cancelled = threading.Event()
++    finished = object()
++
++    def work() -> None:
++        try:
++            for item in items:
++                if cancelled.is_set():
++                    return
++                loop.call_soon_threadsafe(queue.put_nowait, item)
++        finally:
++            if not cancelled.is_set():
++                loop.call_soon_threadsafe(queue.put_nowait, finished)
++
++    task = asyncio.ensure_future(asyncio.to_thread(work))
++    try:
++        while (item := await queue.get()) is not finished:
++            yield item
++        await task  # raises the error of the thread, if any
++    finally:
++        cancelled.set()
++
++
++def _inputs(**values: Any):
++    import corrosion_assessment as ca
++
++    inputs = ca.Inputs(**values)
++    inputs.check()
++    return inputs
++
++
++def _number(value: float | None) -> float:
++    return float("nan") if value is None else float(value)
++
++
++def _assessment_rows(inputs) -> Iterator[tuple]:
++    import corrosion_assessment as ca
++
++    yield "status", "Assessing the defect and computing the allowable depth curve", 0.0, 0.0, ""
++    result = ca.assess(inputs)
++    verdict = "acceptable" if result.acceptable else "not acceptable"
++    values = [
++        ("pressure_resistance_bar", result.pressure_resistance_bar, "bar"),
++        ("effective_pressure_bar", result.effective_pressure_bar, "bar"),
++        ("utilisation", result.utilisation, ""),
++        ("allowable_depth_fraction", _number(result.allowable_depth_fraction), "t"),
++        ("unfactored_capacity_bar", result.unfactored_capacity_bar, "bar"),
++        ("b31g_failure_pressure_bar", _number(result.b31g_failure_pressure_bar), "bar"),
++        ("standard_deviation", result.standard_deviation, "t"),
++        ("gamma_m", result.gamma_m, ""),
++        ("gamma_d", result.gamma_d, ""),
++        ("epsilon_d", result.epsilon_d, ""),
++        ("xi", result.xi, ""),
++        ("f_u_mpa", result.f_u_mpa, "MPa"),
++        ("combined_length_mm", _number(result.combined_length_mm), "mm"),
++        ("combined_depth_fraction", _number(result.combined_depth_fraction), "t"),
++        ("corrosion_rate_per_year", _number(result.corrosion_rate_per_year), "t per year"),
++        ("remaining_life_years", _number(result.remaining_life_years), "years"),
++    ]
++    for name, value, unit in values:
++        yield "value", name, float(value), 0.0, unit
++    for length, depth in result.curve:
++        yield "curve", "allowable", length, depth, ""
++    yield "defect", "measured", inputs.defect_length_mm, inputs.defect_depth_fraction, ""
++    if result.defects_interact:
++        yield "defect", "combined", float(result.combined_length_mm), float(result.combined_depth_fraction), ""
++    if inputs.has_earlier_inspection:
++        life = result.remaining_life_years
++        text = "no failure predicted within the curve" if life is None else f"{life:.1f} years"
++        yield "verdict", "remaining_life", _number(life), 0.0, text
++    yield "verdict", verdict, result.pressure_resistance_bar, result.effective_pressure_bar, "interacting defects combined" if result.defects_interact else ""
++
++
++
++@workflow.output_stream
++async def assess(
++    outside_diameter_mm: float = 812.8,
++    wall_thickness_mm: float = 19.1,
++    smts_mpa: float = 530.9,
++    smys_mpa: float = 448.2,
++    design_pressure_bar: float = 150.0,
++    design_temperature_c: float = 75.0,
++    incidental_ratio: float = 1.1,
++    safety_class: str = "medium",
++    accuracy_type: str = "relative",
++    accuracy: float = 0.10,
++    confidence_level: float = 0.80,
++    defect_length_mm: float = 200.0,
++    defect_depth_fraction: float = 0.25,
++    defect_width_mm: float = 0.0,
++    compressive_stress_mpa: float = 0.0,
++    defect_elevation_m: float = -100.0,
++    reference_elevation_m: float = 30.0,
++    seawater_density: float = 1025.0,
++    content_density: float = 200.0,
++    second_length_mm: float = 0.0,
++    second_depth_fraction: float = 0.0,
++    separation_mm: float = 0.0,
++    earlier_length_mm: float = 0.0,
++    earlier_depth_fraction: float = 0.0,
++    years_between: float = 0.0,
++) -> WorkflowStreamOutput[str, str, float, float, str]:
++    """Assess the pressure resistance and the remaining life of a corroded pipeline after DNV-RP-F101.
++
++    The answers are rows of five fields, and field 0 names their kind.
++
++    - ``("status", message, 0, 0, "")``
++    - ``("value", name, value, 0, unit)``, with NaN for a value that does not apply
++    - ``("curve", "allowable", length in mm, allowable depth as a fraction of t, "")``
++    - ``("defect", "measured" or "combined", length in mm, depth as a fraction of t, "")``
++    - ``("verdict", "remaining_life", years, 0, text)`` with an earlier inspection
++    - ``("verdict", "acceptable" or "not acceptable", resistance in bar, effective pressure in bar, note)`` last
++
++    Lengths are in mm, pressures in bar, the temperature in degrees Celsius, strengths and stress in MPa, densities in kg/m^3 and elevations in m. The defaults are Example 1 of Appendix A of DNVGL-RP-F101 (2019). ``accuracy_type`` is ``"relative"`` with ``accuracy`` as a fraction of the wall thickness, or ``"absolute"`` with ``accuracy`` in mm. A positive ``compressive_stress_mpa`` needs ``defect_width_mm`` and applies Section 3.7.4. A ``second_length_mm`` above zero adds a neighbouring defect at the axial gap ``separation_mm``, assessed with the simplified interaction check of the original code. ``earlier_length_mm``, ``earlier_depth_fraction`` and ``years_between`` describe an earlier inspection of the same defect and give the corrosion rate and the remaining life.
++    """
++    inputs = _inputs(**{name: value for name, value in locals().items()})
++    async for row in _from_thread(_assessment_rows(inputs)):
++        yield row
++
++
++
++@workflow.unary
++async def assess_json(
++    outside_diameter_mm: float = 812.8,
++    wall_thickness_mm: float = 19.1,
++    smts_mpa: float = 530.9,
++    smys_mpa: float = 448.2,
++    design_pressure_bar: float = 150.0,
++    design_temperature_c: float = 75.0,
++    incidental_ratio: float = 1.1,
++    safety_class: str = "medium",
++    accuracy_type: str = "relative",
++    accuracy: float = 0.10,
++    confidence_level: float = 0.80,
++    defect_length_mm: float = 200.0,
++    defect_depth_fraction: float = 0.25,
++    defect_width_mm: float = 0.0,
++    compressive_stress_mpa: float = 0.0,
++    defect_elevation_m: float = -100.0,
++    reference_elevation_m: float = 30.0,
++    seawater_density: float = 1025.0,
++    content_density: float = 200.0,
++    second_length_mm: float = 0.0,
++    second_depth_fraction: float = 0.0,
++    separation_mm: float = 0.0,
++    earlier_length_mm: float = 0.0,
++    earlier_depth_fraction: float = 0.0,
++    years_between: float = 0.0,
++    include_curve: bool = False,
++) -> str:
++    """Assess one defect after DNV-RP-F101 and return the results as JSON text.
++
++    The keys match the value names of ``assess``, plus ``acceptable`` and ``defects_interact``. Values that do not apply are null. With ``include_curve`` the text also holds the allowable depth curve as pairs of length in mm and depth as a fraction of t.
++
++    Lengths are in mm, pressures in bar, the temperature in degrees Celsius, strengths and stress in MPa, densities in kg/m^3 and elevations in m. The defaults are Example 1 of Appendix A of DNVGL-RP-F101 (2019). ``accuracy_type`` is ``"relative"`` with ``accuracy`` as a fraction of the wall thickness, or ``"absolute"`` with ``accuracy`` in mm. A positive ``compressive_stress_mpa`` needs ``defect_width_mm`` and applies Section 3.7.4. A ``second_length_mm`` above zero adds a neighbouring defect at the axial gap ``separation_mm``, assessed with the simplified interaction check of the original code. ``earlier_length_mm``, ``earlier_depth_fraction`` and ``years_between`` describe an earlier inspection of the same defect and give the corrosion rate and the remaining life.
++    """
++    import corrosion_assessment as ca
++
++    values = {name: value for name, value in locals().items() if name not in ("include_curve", "ca")}
++    inputs = _inputs(**values)
++    result = await asyncio.to_thread(ca.assess, inputs)
++    out = result.summary()
++    if out["utilisation"] == float("inf"):
++        out["utilisation"] = None
++    if include_curve:
++        out["curve"] = result.curve
++    return json.dumps(out)
++
++
++
++def _screen_rows(inputs, defects: list[tuple[float, float]]) -> Iterator[tuple]:
++    import dataclasses
++
++    import corrosion_assessment as ca
++
++    for number, (length, depth) in enumerate(defects, 1):
++        try:
++            case = dataclasses.replace(inputs, defect_length_mm=length, defect_depth_fraction=depth)
++            result = ca.assess(case, curve=False)
++        except ValueError as error:
++            yield number, length, depth, float("nan"), float("nan"), float("nan"), f"refused: {error}"
++            continue
++        verdict = "acceptable" if result.acceptable else "not acceptable"
++        yield number, length, depth, result.pressure_resistance_bar, result.utilisation if result.pressure_resistance_bar > 0 else float("nan"), _number(result.b31g_failure_pressure_bar), verdict
++
++
++@workflow.output_stream
++async def screen(
++    table: str = "",
++    outside_diameter_mm: float = 812.8,
++    wall_thickness_mm: float = 19.1,
++    smts_mpa: float = 530.9,
++    smys_mpa: float = 448.2,
++    design_pressure_bar: float = 150.0,
++    design_temperature_c: float = 75.0,
++    incidental_ratio: float = 1.1,
++    safety_class: str = "medium",
++    accuracy_type: str = "relative",
++    accuracy: float = 0.10,
++    confidence_level: float = 0.80,
++    defect_elevation_m: float = -100.0,
++    reference_elevation_m: float = 30.0,
++    seawater_density: float = 1025.0,
++    content_density: float = 200.0,
++) -> WorkflowStreamOutput[int, float, float, float, float, float, str]:
++    """Screen a list of single defects on one pipe after Section 3.7.3 of DNV-RP-F101.
++
++    ``table`` is CSV text with the columns ``length_mm`` and ``depth_fraction``, one defect per row and at most 5000 rows. Empty, it stands for a small synthetic list of eight defects. The defects are assessed one by one, without interaction. The answers are ``(row, length, depth, resistance in bar, utilisation, Modified B31G failure pressure in bar, verdict)``.
++    """
++    import corrosion_assessment as ca
++
++    values = {name: value for name, value in locals().items() if name not in ("table", "ca")}
++    defects = ca.read_defects(table or ca.SAMPLE_DEFECTS)
++    inputs = _inputs(**values)
++    async for row in _from_thread(_screen_rows(inputs, defects)):
++        yield row
++
++
++def _example_rows() -> Iterator[tuple]:
++    import corrosion_assessment as ca
++
++    for example in ca.appendix_a_examples():
++        result = ca.assess(example.inputs, curve=False)
++        yield example.name, "pressure resistance", example.published_resistance_bar, result.pressure_resistance_bar, result.pressure_resistance_bar - example.published_resistance_bar
++        if example.published_effective_bar is not None:
++            yield example.name, "effective pressure", example.published_effective_bar, result.effective_pressure_bar, result.effective_pressure_bar - example.published_effective_bar
++
++
++@workflow.output_stream
++async def appendix_a() -> WorkflowStreamOutput[str, str, float, float, float]:
++    """Repeat the worked examples of Appendix A of DNVGL-RP-F101 (2019) and compare with the published numbers.
++
++    The answers are ``(example, quantity, published in bar, reproduced in bar, difference in bar)``.
++    """
++    async for row in _from_thread(_example_rows()):
++        yield row
++
++
++async def _screen_items(defects: AsyncIterator[tuple[float, float]], inputs) -> AsyncIterator[tuple]:
++    number = 0
++    async for item in defects:
++        number += 1
++        if number > 100000:
++            raise ValueError("The defect stream holds more than 100000 defects. Split it into smaller streams.")
++        length, depth = item
++        rows = await asyncio.to_thread(lambda: list(_screen_rows(inputs, [(float(length), float(depth))])))
++        _, *rest = rows[0]
++        yield (number, *rest)
++
++
++@workflow.bi_di
++async def screen_stream(
++    defects: WorkflowStreamInput[float, float],
++    outside_diameter_mm: float = 812.8,
++    wall_thickness_mm: float = 19.1,
++    smts_mpa: float = 530.9,
++    smys_mpa: float = 448.2,
++    design_pressure_bar: float = 150.0,
++    design_temperature_c: float = 75.0,
++    incidental_ratio: float = 1.1,
++    safety_class: str = "medium",
++    accuracy_type: str = "relative",
++    accuracy: float = 0.10,
++    confidence_level: float = 0.80,
++    defect_elevation_m: float = -100.0,
++    reference_elevation_m: float = 30.0,
++    seawater_density: float = 1025.0,
++    content_density: float = 200.0,
++) -> WorkflowStreamOutput[int, float, float, float, float, float, str]:
++    """Screen a stream of single defects on one pipe, answering each defect as it arrives.
++
++    The items of ``defects`` are ``(length in mm, depth as a fraction of t)``. The pipe arguments are those of ``screen``, and so are the answers.
++    """
++    inputs = _inputs(**{name: value for name, value in locals().items() if name != "defects"})
++    async for row in _screen_items(defects, inputs):
++        yield row
++
++
++@workflow.input_stream
++async def governing_defect(
++    defects: WorkflowStreamInput[float, float],
++    outside_diameter_mm: float = 812.8,
++    wall_thickness_mm: float = 19.1,
++    smts_mpa: float = 530.9,
++    smys_mpa: float = 448.2,
++    design_pressure_bar: float = 150.0,
++    design_temperature_c: float = 75.0,
++    incidental_ratio: float = 1.1,
++    safety_class: str = "medium",
++    accuracy_type: str = "relative",
++    accuracy: float = 0.10,
++    confidence_level: float = 0.80,
++    defect_elevation_m: float = -100.0,
++    reference_elevation_m: float = 30.0,
++    seawater_density: float = 1025.0,
++    content_density: float = 200.0,
++) -> str:
++    """Find the governing defect of a stream of single defects on one pipe.
++
++    The items of ``defects`` are ``(length in mm, depth as a fraction of t)``, and the pipe arguments are those of ``screen``. The answer is JSON text with the number of defects, the number of acceptable and refused defects, and the row, length, depth, resistance and utilisation of the defect with the highest utilisation.
++    """
++    inputs = _inputs(**{name: value for name, value in locals().items() if name != "defects"})
++    count = accepted = refused = 0
++    worst = None
++    async for number, length, depth, resistance, utilisation, _, verdict in _screen_items(defects, inputs):
++        count += 1
++        if verdict.startswith("refused"):
++            refused += 1
++            continue
++        accepted += verdict == "acceptable"
++        score = utilisation if utilisation == utilisation else float("inf")
++        if worst is None or score > worst[0]:
++            worst = (score, number, length, depth, resistance)
++    if count == 0:
++        raise ValueError("The defect stream was empty. Send at least one (length, depth) item.")
++    answer = {"defects": count, "acceptable": accepted, "refused": refused, "governing": None}
++    if worst is not None:
++        score, number, length, depth, resistance = worst
++        answer["governing"] = {"row": number, "length_mm": length, "depth_fraction": depth, "pressure_resistance_bar": resistance, "utilisation": None if score == float("inf") else score}
++    return json.dumps(answer)
