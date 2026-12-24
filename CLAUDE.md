@@ -53,13 +53,36 @@ Move a README or a `requirements.txt` of the original out of the way with `git m
 ### Operations
 
 - Use the four decorators `@workflow.unary`, `@workflow.input_stream`, `@workflow.output_stream` and `@workflow.bi_di`. Annotate all parameters and the result.
-- Arguments and results are `float`, `int`, `str`, `bool` or `bytes`. Streams carry tuples of them, as in `WorkflowStreamOutput[int, float]`. Pass a table as CSV text in a `str`, a file as `bytes` and a nested structure as JSON text.
+- Arguments and results are `float`, `int`, `str`, `bool` or `bytes`, and an argument can also be a file of the user's, `WorkflowData`. Streams carry tuples of the plain types, as in `WorkflowStreamOutput[int, float]`. Pass a nested structure as JSON text.
 - Parameter names do not start with an underscore. There are no `*args` and no `**kwargs`.
 - Importing `workflow.py` must not train, download or read data. Import heavy packages inside the functions that need them, because the page imports `workflow.py` too.
 - Workspaces have no internet access at run time. Everything must come with the repository, the requirements or the call.
 - Run long computations in a thread and stream their progress, so the worker stays responsive.
 - Check the arguments, and raise `ValueError` with a message that names the problem and the fix.
-- Offer a small bundled or synthetic example, so a first run needs no upload.
+
+### The user's own data
+
+Users keep their files in PERD's file manager, which takes JSON alone. A page asks for a file with a button, and the workflow reads the one file that its user picks there.
+
+- Ask with `data = pl.get_data("Rate history", type="production-data", key="history", help="...")`. The result is `None` until the user picks a file. `pl.file_uploader` is gone, and a page that calls it fails the publish.
+- Pass the file on with `args=[data]` and `disabled=data is None` on the button. An operation with an input stream receives the records as its items, made of the `fields` that `pl.get_data` was given, in their order. Any other operation takes a parameter of the type `WorkflowData`, from `perd_worker`, and reads it with `data.records()`, `data.batches(256, fields=[...], shuffle=True, seed=epoch)` or `data.open()`.
+- Read a large file in batches, epoch after epoch, and never as a whole into memory or onto the disk.
+- Use a type with shared fields if one fits, so that the users' files work here as well. `production-data` has `well`, `date` or `days`, and any of `oil_rate`, `water_rate`, `gas_rate`, `water_injection`, `gas_injection`, `bhp` and `thp`. `energy-profile` has `time` or `hours`, and any of `demand`, `pv`, `wind`, `ev`, `import_price`, `export_price` and `temperature`. A file may lack all fields but the well and the time, and values may be `None`, so check for those that the method needs.
+- These two types arrive in oilfield units, that is, stb/d, Mscf/d, psi, kW and °F, regardless of the units in the user's file. Pass `units="metric"` to `pl.get_data` for Sm³/d, bar and °C, and convert further in the workflow if the method needs it. `data.unit("oil_rate")` names the unit for a label.
+- Other data has the type `json`, or `reservoir-data` for a reservoir model. Expect a list of flat records, such as `[{"depth_ft": 8412.5, "porosity": 0.21}]`, and document the fields and their units in the README and in the button's `help`. If the original reads CSV, ship `tools/to_json.py`, which makes such a file from a table, and name it in the README.
+- A method that reads CSV text can keep its reader. Take `user_files.py`, `tools/to_json.py` and their tests from [Mechtanium/perd-drillopt-mse](https://github.com/Mechtanium/perd-drillopt-mse), give the operation the parameter `data: WorkflowData = None` beside its `table`, and begin with `table = await asyncio.to_thread(table_of, table, data)`. For well logs in LAS files, [Mechtanium/perd-well-log-toolkit](https://github.com/Mechtanium/perd-well-log-toolkit) has `las_files.py` as well.
+- Check the records, and say on the page which one is wrong and why.
+- Offer a small bundled or synthetic example as well, so a first run needs no file.
+- Save a trained model with `workflow.save_model("name", model, metadata={...})`, and read one with `data = pl.get_data("Model", type="model")` and `data.restore(model)` in the operation. PyTorch modules, Keras models and trees of JAX or NumPy arrays work. The file holds numbers and no code, so build the model in the workflow's code first. Never pickle, and never ask for a `.pt` file.
+- Let long trainings go on after a stop. Save with `workflow.save_checkpoint("name", model=model, optimizer=optimizer, epoch=epoch)` every few minutes, take `resume: WorkflowData = None` as a parameter, and start from `saved = resume.restore(model=model, optimizer=optimizer)` and `saved["epoch"] + 1`. A run keeps its newest two.
+- Save the page's settings with `pl.save_state("Save", lambda: settings, name="...")`, where `settings` is a `pydantic.BaseModel`, and open them with `pl.get_data("Open", type="state")` and `data.state(Settings)`. Only this workflow can open them. Pin `pydantic` in `requirements.txt`.
+- Lay out a result, the page that a run leaves in the project's Results. Put `@workflow.result(operation, title="...", columns=12)` above a function `report(run)` below the operation, import `perdlit as pl` inside it, and place one display per cell, as in `with pl.cell(1, 1, width=8, height=5): pl.line_chart(run, x=0, y=1, labels=["epoch", "loss"])`. Columns and rows count from 1, and a later cell lies above an earlier one. The displays read the run's outputs as on the page, and `run.outputs` and `run.params` give the rest. Text, metrics, line and bar charts, tables, feeds, pictures as data URIs and progress bars work, while inputs, buttons, maps and 3-D views do not. The build tries the layout without outputs, so handle an empty `run.outputs`. Show the benchmark there as well.
+- Save any other file with `with workflow.save("table.csv") as f:`. All of these appear in the user's file manager. Saving needs a workspace with a disk, so stream the essential results as well.
+- Test with `WorkflowData.from_records([...])`, which needs no workspace.
+
+### The disk
+
+A worker's files are read-only, and `/tmp` is in memory and counts against the machine's memory. Write nothing next to the code, and put the large files of a running job in `workflow.scratch`. Only a program that needs real files, such as a simulator, declares a disk of its own with `disk = "4GiB"` under `[compute]` in `perd.toml`, sized by a measurement.
 
 ### The page
 

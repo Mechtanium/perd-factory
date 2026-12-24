@@ -80,7 +80,7 @@ jobs:
         with:
           persist-credentials: false
       - run: git fetch -q --depth 1 origin "$SHA"
-      - run: python3 -m venv "$RUNNER_TEMP/venv" && "$RUNNER_TEMP/venv/bin/pip" install -q perd==0.9.0
+      - run: python3 -m venv "$RUNNER_TEMP/venv" && "$RUNNER_TEMP/venv/bin/pip" install -q perd==0.10.0
       - id: publish
         env:
           FORK_TOKEN: ${{ secrets.FORK_TOKEN }}
