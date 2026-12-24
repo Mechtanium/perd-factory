@@ -1,0 +1,1870 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..ffcd977e83b94a609d3b78c5657f25a93510c6bf
+--- /dev/null
++++ b/CHANGELOG.md
+@@ -0,0 +1,8 @@
++# Changelog
++
++## 0.1.0
++
++- First version as a PERD workflow, ported from the ML Observability Pipeline by Adar.
++- The pump simulator, the eight features, the gradient boosting classifier and the PSI drift monitor follow the original code, without its MQTT, InfluxDB, Grafana and AWS layers.
++- The classifier trains anew on the first call, and the stored pickle of the original is never loaded.
++- A logistic regression and a vibration threshold stand beside the classifier as benchmarks on held-out pumps.
+diff --git a/README.md b/README.md
+index ba5a1f932a8dbd83b20c6ccc03885b218293a67b..7777445cca606194773c48cf0d54361a69077c0a 100644
+--- a/README.md
++++ b/README.md
+@@ -1,259 +1,86 @@
+-<div align="center">
++# Pump condition monitor
+ 
+-# ML Observability Pipeline
++This [PERD](https://perd.app) workflow estimates the probability that an industrial pump fails within 48 hours and watches its sensors for drift. It adapts the [ML Observability Pipeline](https://github.com/AdarGit008/ml-observability-pipeline) by Adar, a monitoring system for a simulated fleet of pumps. The workflow keeps the method of the original and leaves out its MQTT broker, InfluxDB, Grafana and AWS layers. The original README is in [docs/UPSTREAM_README.md](docs/UPSTREAM_README.md), and the original code keeps its folders.
+ 
+-### Real-time failure scoring & drift detection for a fleet of industrial pumps
++## Method
+ 
+-**One shared scoring core. Two runtimes — a $0 local stack and an ephemeral AWS deployment.**
++A simulator produces readings every two seconds of four sensors, the vibration amplitude, the bearing temperature, the motor current and the shaft speed. A hidden degradation between 0 and 1 drives them, and a pump moves from HEALTHY through DEGRADING and FAILING to FAILED. The sensor model of the original reads
+ 
+-[![CI](https://github.com/AdarGit008/ml-observability-pipeline/actions/workflows/ci.yml/badge.svg)](https://github.com/AdarGit008/ml-observability-pipeline/actions/workflows/ci.yml)
+-[![Tests](https://img.shields.io/badge/tests-454_passing-brightgreen.svg)](#testing)
+-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+-[![Python](https://img.shields.io/badge/python-3.11_|_3.12-blue.svg)](#quickstart--local-mode-0)
+-[![Local cost](https://img.shields.io/badge/local_cost-%240-success.svg)](#cost)
+-[![Architecture Decision Records](https://img.shields.io/badge/ADRs-18-7F77DD.svg)](docs/adr)
++$$v = 0.3 + 2.5 d + \varepsilon_v, \quad T = T_a + 0.02 n + 15 d + \varepsilon_T, \quad I = 4.0 + 1.2 d + \varepsilon_I, \quad n = 1800 (1 - d) + \varepsilon_n$$
+ 
+-<img src="docs/diagrams/01-overview.svg" alt="Architecture overview — one shared scoring core, two runtimes" width="840">
++where:
+ 
+-</div>
++- $v$ is the vibration amplitude,
++- $T$ is the bearing temperature and $T_a$ the ambient temperature, in degrees Celsius,
++- $I$ is the motor current in amperes,
++- $n$ is the shaft speed in rpm,
++- $d$ is the degradation,
++- $\varepsilon$ are Gaussian noise terms, with a speed noise that grows with $d$.
+ 
+----
++A gradient boosting classifier (scikit-learn `HistGradientBoostingClassifier`, depth 5, 100 iterations) reads eight features, the four latest readings and the mean and standard deviation of the vibration and the bearing temperature over the last five minutes. It returns the probability of failure within 48 hours. The training fleet runs pumps from health to failure with a DEGRADING state stretched to 48 hours, and the first pumps of the fleet are held out for the scores.
+ 
+-## What this is
++The Population Stability Index (PSI) compares the last hour of each raw signal with a reference from 15 healthy pumps, in ten equal-frequency bins with one added reading per bin. Values below 0.10 are stable, values from 0.10 to 0.25 call for attention and values above 0.25 mark a significant shift. Pumps with fewer than 150 readings stay in a warm-up state. A fleet value pools the last hour of all pumps.
+ 
+-A production-shaped MLOps pipeline that monitors a **simulated fleet of ~15 industrial pumps**. It
+-streams telemetry over MQTT, scores each pump's probability of failure with a gradient-boosted model,
+-and watches for **data/model drift** before it quietly degrades predictions.
++## Operations
+ 
+-The same scoring and drift logic runs in two places:
++| Operation | Purpose | Answers |
++| --- | --- | --- |
++| `train` | Simulates a fleet to failure, trains the classifier and scores it with two benchmarks on held-out pumps | A stream of pumps, scores and the probability trace of one held-out pump |
++| `simulate` | Writes demo-paced telemetry for a fleet under one of four scenarios | CSV text |
++| `monitor` | Scores the latest failure probability and the PSI of each pump in a telemetry table | A stream with one row per pump and one row for the fleet |
++| `watch` | Scores a live stream of readings, one answer per reading | A stream of probabilities and drift states |
+ 
+-- **Local mode** — Docker Compose (Mosquitto + InfluxDB + Grafana). Always-on, **$0**.
+-- **AWS mode** — IoT Core → Lambda → DynamoDB + S3, visualized in Grafana. Spun up for a demo, then torn down.
++The page runs `monitor`, `train` and `simulate`. A first run needs no upload, because the default fleet comes from the simulator with the scenario "real failure of pump P-07".
+ 
+-A `shared/` package is the **single source of truth** for feature engineering, scoring, and PSI drift, so
+-both runtimes are guaranteed to behave identically (enforced by a test, [ADR&nbsp;0005](docs/adr/0005-shared-mode-parity-package-and-subscriber-topology.md)).
++## Input data
+ 
+-Three built-in scenarios demonstrate the system end to end: **seasonal drift**, **fleet expansion**, and a **real failure**.
++`monitor` accepts a CSV table with the columns `pump_id`, `vibration_amp`, `bearing_temp`, `motor_current` and `rpm`, one reading every two seconds per pump, with the rows of each pump in time order. Other columns, such as a tick or a time stamp, are ignored. The classifier was trained on simulated pumps with a setpoint of 1800 rpm and an ambient temperature of 22 °C, so its probabilities have no meaning for real pumps with other operating points.
+ 
+-> **Why it's built this way.** Every choice is bounded by three hard constraints — **$0 lifetime AWS cost**
+-> (credits + teardown, no legacy free tier), **a single PC** (no spare hardware), and **strict mode parity**
+-> (local and cloud share one scoring brain). Those constraints, not the happy path, are where the
+-> engineering lives. Decisions are written down as [18 ADRs](docs/adr).
++The four scenarios follow the simulator of the original.
+ 
+----
++| Scenario | Effect |
++| --- | --- |
++| `real_failure` | Pump P-07 enters DEGRADING at tick 30, FAILING at tick 90 and FAILED at tick 150 |
++| `seasonal_drift` | The ambient temperature swings by 8 °C on a sine wave of 180 ticks |
++| `fleet_expansion` | Three pumps join at tick 60 and their degradation climbs to 0.20 |
++| `healthy` | All pumps stay healthy |
+ 
+-## Highlights
++## Accuracy
+ 
+-| | |
+-|---|---|
+-| **One scoring brain, two runtimes** | `shared/{features,score,drift}.py` is a locked parity contract; a structural test forbids vendoring it into either runtime. |
+-| **Real drift detection** | Population Stability Index (PSI) over raw signals, with a **warm-up gate** ([ADR&nbsp;0017](docs/adr/0017-psi-warmup-gate.md)) so cold starts don't false-alarm. |
+-| **Fleet-wide drift** | A pooled, plant-wide PSI Lambda on a 5-minute EventBridge schedule ([ADR&nbsp;0018](docs/adr/0018-fleet-psi-eventbridge-lambda.md)). |
+-| **Edge-triggered alerts** | SNS fires once on a threshold *crossing*, not every breached message ([ADR&nbsp;0012](docs/adr/0012-edge-triggered-sns-alerts.md)). |
+-| **Hot + cold paths** | Hot: score → DynamoDB. Cold: batch → Parquet → S3 + Glue catalog ([ADR&nbsp;0015](docs/adr/0015-cold-path-batcher-watermark-pyarrow-cadence.md)). |
+-| **Infrastructure as code** | The entire AWS side is Terraform — IoT Things, Lambdas, DynamoDB, S3/Glue, EventBridge, SNS. |
+-| **Tested & reviewed** | **454 passing tests**; every change goes through a recorded, scripted code review ([ADR&nbsp;0011](docs/adr/0011-multi-provider-review-cascade.md)). |
++The scores cover the six held-out pumps of a fleet of 30, about 45,000 samples. Ranges span the seeds 0 to 4, which change the simulated fleet and the classifier together.
+ 
+----
++| Model | ROC AUC | Accuracy at 0.5 | Average precision |
++| --- | --- | --- | --- |
++| Gradient boosting (the original model) | 0.9979 to 0.9980 | 0.994 to 0.995 | 0.9975 to 0.9981 |
++| Logistic regression on the same features (benchmark) | 0.9978 to 0.9980 | 0.992 to 0.994 | 0.9974 to 0.9980 |
++| Five-minute mean vibration above a threshold (benchmark) | 0.9967 to 0.9974 | 0.991 to 0.993 | 0.9963 to 0.9974 |
++| Published result of the original | about 0.997 | | |
+ 
+-## Quickstart — local mode ($0)
++The original training script, run here unchanged for the seeds 0 to 4, gives 0.9978 to 0.9982. The gradient boosting classifier does not beat a logistic regression on ROC AUC, and a single threshold on the mean vibration comes within 0.002 of it. The task is easy by construction. The label covers the 48 hours before a failure, and the stretched DEGRADING state covers the same 48 hours, so a positive label coincides with a rising degradation that all four sensors show. The high score therefore says that the classifier learns the simulator and says nothing about real pumps.
+ 
+-**Prerequisites:** Docker (Compose v2) and Python 3.11+.
++## Behaviour under drift
+ 
+-```bash
+-# 1. Bring up local infra — broker + InfluxDB + Grafana (all Docker, $0)
+-docker compose up -d
+-
+-# 2. Create your local configs from the checked-in examples
+-cp simulator/config.example.yaml      simulator/config.yaml
+-cp local_runtime/config.example.yaml  local_runtime/config.yaml
+-
+-# 3. Install Python deps (a venv is recommended)
+-python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
+-pip install -r requirements.txt
+-
+-# 4. Tell the runtime which InfluxDB token to use (see docker-compose.yml)
+-export INFLUX_TOKEN=ml-obs-local-token              # PowerShell: $env:INFLUX_TOKEN = "ml-obs-local-token"
+-
+-# 5. Start the simulated fleet, then the scorer
+-python -m simulator &        # publishes telemetry for 15 pumps
+-python -m local_runtime       # subscribes, scores, writes to InfluxDB
+-```
+-
+-Then open the dashboards at **http://localhost:3000** (anonymous admin — no login).
+-You should see scored rows land within a few seconds. Tear down with `docker compose down`.
+-
+----
+-
+-## How it works
+-
+-The simulator is the single data source; everything downstream calls the same `shared/` core. The local
+-and AWS runtimes are mirror images — only the transport and storage differ.
+-
+-<div align="center">
+-<img src="docs/diagrams/02-components.svg" alt="Component catalog by layer" width="860">
+-</div>
+-
+-In AWS mode, telemetry fans out into four color-coded paths — a real-time hot path, a batched cold
+-path, fleet-wide drift, and visualization:
+-
+-<div align="center">
+-<img src="docs/diagrams/04-data-flow.svg" alt="AWS-mode data flow: hot, cold, fleet-drift and visualization paths" width="860">
+-</div>
+-
+----
+-
+-## Design principles
+-
+-- **One scoring brain.** Local and AWS modes import the same `shared/` code; a structural test fails the build if either side forks it ([ADR&nbsp;0005](docs/adr/0005-shared-mode-parity-package-and-subscriber-topology.md)).
+-- **$0 by construction.** Local mode is pure Docker; AWS mode is apply &rarr; demo &rarr; destroy on credits, torn down after every run &mdash; no standing cloud cost.
+-- **Verification is non-negotiable.** 454 tests run on every push, and every change ships with evidence and a recorded review ([ADR&nbsp;0011](docs/adr/0011-multi-provider-review-cascade.md)).
+-- **The *why* is written down.** 18 ADRs document the reasoning behind each non-obvious choice &mdash; not just the outcome.
+-- **AWS-specific on purpose.** Service choices favor AWS-differentiated primitives (IoT Core, DynamoDB, Glue) over generic cloud analogues.
+-
+----
+-
+-## AWS mode (ephemeral demos)
+-
+-AWS mode is **apply → demo → destroy**, never left standing. The full sequence — pre-flight, build,
+-apply, simulate, observe, teardown — is the [AWS demo-day runbook](docs/runbooks/aws-demo-day.md).
+-
+-<details>
+-<summary><b>The short version</b></summary>
+-
+-```powershell
+-# Build the four Lambda bundles (repo root)
+-.\scripts\build_lambda.ps1; .\scripts\build_adapter.ps1; .\scripts\build_batcher.ps1; .\scripts\build_fleet_psi.ps1
+-
+-# Apply (region eu-central-1)
+-cd infra
+-cp terraform.tfvars.example terraform.tfvars   # set alert_email
+-terraform init
+-terraform apply                                # review the plan, then approve
+-
+-# Run a demo against IoT Core, watch Grafana via the adapter Function URL, then ALWAYS:
+-terraform destroy                              # or: bash scripts/aws_teardown.sh
+-```
+-
+-Provisions IoT Core (mTLS Things + rule), `lambda_scorer`, `lambda_s3_batcher`, `lambda_fleet_psi`,
+-the `dashboards_adapter` Function URL, DynamoDB, S3 + Glue catalog, EventBridge schedules, and SNS.
+-</details>
+-
+-### Cost
++The classifier never saw a change of the ambient temperature during training. Under the seasonal scenario some healthy pumps reach failure probabilities near 0.8, while the PSI of the bearing temperature rises above 3 and marks the drift as significant. The drift monitor exists for this situation. A significant PSI means that the probabilities of the affected pumps should not be trusted.
+ 
+-Local mode is genuinely **$0** — it never touches AWS. AWS mode runs on **on-demand billing covered by
+-account credits**: a full demo runs well under **$0.20** — measured around **$0.01** in practice (IoT Core inside the 12-month free tier;
+-DynamoDB on-demand per [ADR&nbsp;0013](docs/adr/0013-dynamodb-on-demand-billing.md); S3/Glue/EventBridge are noise). Teardown after every demo keeps standing cost at zero.
++In the fleet expansion scenario the new pumps reach their higher vibration through a degradation of 0.20, as in the original simulator. The classifier therefore reads them as degrading pumps with probabilities near 1, while the PSI flags them as a shift from the healthy reference.
+ 
+----
++## Differences from the original
+ 
+-## Repository map
++- **Infrastructure.** The MQTT simulator, the local runtime with InfluxDB and Grafana, the AWS Lambdas, DynamoDB, S3 and the Terraform code stay in their folders but play no part in the workflow.
++- **Stored model.** The original ships its classifier as a joblib pickle in `model/artifacts/model.pkl`. The workflow never loads it, because a pickle can run code on loading. It trains the classifier anew on the first call, in a few seconds, and keeps it in memory.
++- **Simulation.** The simulator runs on numpy arrays instead of a loop over ticks, which makes the training fleet about 20 times faster. The degradation paths, the sensor model, the labels and the features match the original, and tests compare them with the original code. The random numbers come from numpy, so single readings differ from the original while their distributions agree.
++- **Benchmarks.** A logistic regression and a vibration threshold stand beside the classifier.
+ 
+-**Telemetry source**
+-
+-| Path | What lives here |
+-|------|-----------------|
+-| [`simulator/`](simulator) | Async pump-fleet simulator — telemetry over MQTT, three drift scenarios. |
+-
+-**Shared scoring core**
+-
+-| Path | What lives here |
+-|------|-----------------|
+-| [`shared/`](shared) | **The parity core**: `features`, `score`, `drift` — shared by both runtimes ([ADR&nbsp;0005](docs/adr/0005-shared-mode-parity-package-and-subscriber-topology.md)). |
+-| [`model/`](model) | Training pipeline + committed model artifacts (held-out AUC ≈ 0.997). |
+-
+-**Local mode ($0)**
+-
+-| Path | What lives here |
+-|------|-----------------|
+-| [`local_runtime/`](local_runtime) | Local-mode consumer: subscribe → score → InfluxDB. |
+-| [`dashboards/`](dashboards), [`grafana/`](grafana) | Grafana dashboards + provisioning-as-code (serves local + AWS). |
+-
+-**AWS mode (ephemeral)**
+-
+-| Path | What lives here |
+-|------|-----------------|
+-| [`lambda_scorer/`](lambda_scorer) | Hot path: score per message → DynamoDB, edge-triggered SNS alert. |
+-| [`lambda_s3_batcher/`](lambda_s3_batcher) | Cold path: DynamoDB → Parquet → S3 (Glue table). |
+-| [`lambda_fleet_psi/`](lambda_fleet_psi) | Pooled, plant-wide drift Lambda on an EventBridge schedule. |
+-| [`dashboards_adapter/`](dashboards_adapter) | Function URL that feeds Grafana via the Infinity datasource. |
+-| [`infra/`](infra) | Terraform for the entire AWS deployment. |
+-
+-**Docs & tooling**
+-
+-| Path | What lives here |
+-|------|-----------------|
+-| [`docs/`](docs) | [ADRs](docs/adr), [diagrams](docs/diagrams), [runbooks](docs/runbooks), session logs. |
+-| [`scripts/`](scripts) | Lambda build scripts + the code-review tooling. |
+-
+----
+-
+-## Testing
++## Local tests
+ 
+ ```bash
+-pip install -r requirements.txt -r requirements-dev.txt
+-python -m pytest
++python -m venv .venv && source .venv/bin/activate
++pip install "perd-worker[page]" pytest -r requirements.txt
++pytest
+ ```
+ 
+-**454 passing tests** (one extra runs only on Python 3.12+). They are pure unit tests — AWS is faked with
+-[`moto`](https://github.com/getmoto/moto) and `monkeypatch`, so **no Docker, AWS account, or network is
+-required**. A fresh clone passes out of the box because the model artifacts are committed. The same
+-command runs in [CI](.github/workflows/ci.yml) on every push.
+-
+----
+-
+-## Design decisions
+-
+-The repo's defining feature: every non-obvious choice is written down. **18 [Architecture Decision Records](docs/adr)** capture the *why*, grouped by area.
+-
+-**Simulator & telemetry**
+-
+-| ADR | Decision |
+-|-----|----------|
+-| [0002](docs/adr/0002-rpm-coupled-to-degradation.md) | Couple RPM to degradation so failure signatures are learnable |
+-| [0003](docs/adr/0003-asyncio-mqtt-per-pump-aiomqtt.md) | Asyncio + aiomqtt, one connection per pump, retry-forever |
+-| [0004](docs/adr/0004-tick-driven-scenario-controller.md) | Tick-driven, fleet-level scenario controller |
+-
+-**Model, drift & mode parity**
+-
+-| ADR | Decision |
+-|-----|----------|
+-| [0005](docs/adr/0005-shared-mode-parity-package-and-subscriber-topology.md) | The shared `features`/`score`/`drift` parity package + subscriber topology |
+-| [0006](docs/adr/0006-model-family-and-feature-engineering.md) | HistGradientBoostingClassifier + training-time degrading-dwell stretch |
+-| [0007](docs/adr/0007-psi-implementation-and-cadence.md) | Real PSI with Laplace smoothing + explicit reference-load semantics |
+-| [0008](docs/adr/0008-operational-reference-source-separation.md) | PSI baseline from demo-paced healthy data, not the training matrix |
+-| [0009](docs/adr/0009-psi-surface-vs-scorer-feature-set.md) | Drift watches 4 raw signals; the scorer uses 8 features |
+-| [0017](docs/adr/0017-psi-warmup-gate.md) | Warm-up gate arms drift alerts only after enough samples |
+-
+-**AWS pipeline & infrastructure**
+-
+-| ADR | Decision |
+-|-----|----------|
+-| [0010](docs/adr/0010-dynamodb-schema-hot-state.md) | DynamoDB schema for hot state |
+-| [0012](docs/adr/0012-edge-triggered-sns-alerts.md) | Edge-triggered SNS alerts + two-attribute alert state |
+-| [0013](docs/adr/0013-dynamodb-on-demand-billing.md) | DynamoDB on-demand billing keeps idle cost at $0 |
+-| [0014](docs/adr/0014-grafana-adapter-api-contract.md) | Grafana adapter contract: Function URL + Infinity datasource |
+-| [0015](docs/adr/0015-cold-path-batcher-watermark-pyarrow-cadence.md) | Cold-path batcher: watermark reads, pyarrow Parquet, 60 s cadence |
+-| [0016](docs/adr/0016-iot-fleet-provisioning-cert-custody.md) | IoT fleet provisioning: Terraform certs + shared thing-variable policy |
+-| [0018](docs/adr/0018-fleet-psi-eventbridge-lambda.md) | Fleet-PSI EventBridge Lambda: pooled plant-wide drift |
+-
+-**Process & tooling**
+-
+-| ADR | Decision |
+-|-----|----------|
+-| [0001](docs/adr/0001-direct-gemini-api-for-reviews.md) | Call the review API directly, bypassing the CLI |
+-| [0011](docs/adr/0011-multi-provider-review-cascade.md) | Multi-provider review cascade with per-response audit provenance |
+-
+----
+-
+-## Tech stack
+-
+-**Python** · scikit-learn (HistGradientBoostingClassifier) · NumPy · PyArrow · aiomqtt/MQTT ·
+-**AWS** IoT Core · Lambda · DynamoDB · S3 + Glue · EventBridge · SNS · **Terraform** ·
+-**Grafana** · InfluxDB · Docker Compose · pytest · moto
+-
+----
++The suite takes about 15 seconds. It includes a test that reproduces the published ROC AUC.
+ 
+-## License
++## Licence and credits
+ 
+-[MIT](LICENSE) © 2026 Adar
++The code is under the MIT licence of the original repository, copyright 2026 Adar, in [LICENSE](LICENSE). The data are synthetic and come from the simulator in the code of the repository, so no data terms apply beyond the licence of the code.
+diff --git a/docs/UPSTREAM_README.md b/docs/UPSTREAM_README.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..ba5a1f932a8dbd83b20c6ccc03885b218293a67b
+--- /dev/null
++++ b/docs/UPSTREAM_README.md
+@@ -0,0 +1,259 @@
++<div align="center">
++
++# ML Observability Pipeline
++
++### Real-time failure scoring & drift detection for a fleet of industrial pumps
++
++**One shared scoring core. Two runtimes — a $0 local stack and an ephemeral AWS deployment.**
++
++[![CI](https://github.com/AdarGit008/ml-observability-pipeline/actions/workflows/ci.yml/badge.svg)](https://github.com/AdarGit008/ml-observability-pipeline/actions/workflows/ci.yml)
++[![Tests](https://img.shields.io/badge/tests-454_passing-brightgreen.svg)](#testing)
++[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
++[![Python](https://img.shields.io/badge/python-3.11_|_3.12-blue.svg)](#quickstart--local-mode-0)
++[![Local cost](https://img.shields.io/badge/local_cost-%240-success.svg)](#cost)
++[![Architecture Decision Records](https://img.shields.io/badge/ADRs-18-7F77DD.svg)](docs/adr)
++
++<img src="docs/diagrams/01-overview.svg" alt="Architecture overview — one shared scoring core, two runtimes" width="840">
++
++</div>
++
++---
++
++## What this is
++
++A production-shaped MLOps pipeline that monitors a **simulated fleet of ~15 industrial pumps**. It
++streams telemetry over MQTT, scores each pump's probability of failure with a gradient-boosted model,
++and watches for **data/model drift** before it quietly degrades predictions.
++
++The same scoring and drift logic runs in two places:
++
++- **Local mode** — Docker Compose (Mosquitto + InfluxDB + Grafana). Always-on, **$0**.
++- **AWS mode** — IoT Core → Lambda → DynamoDB + S3, visualized in Grafana. Spun up for a demo, then torn down.
++
++A `shared/` package is the **single source of truth** for feature engineering, scoring, and PSI drift, so
++both runtimes are guaranteed to behave identically (enforced by a test, [ADR&nbsp;0005](docs/adr/0005-shared-mode-parity-package-and-subscriber-topology.md)).
++
++Three built-in scenarios demonstrate the system end to end: **seasonal drift**, **fleet expansion**, and a **real failure**.
++
++> **Why it's built this way.** Every choice is bounded by three hard constraints — **$0 lifetime AWS cost**
++> (credits + teardown, no legacy free tier), **a single PC** (no spare hardware), and **strict mode parity**
++> (local and cloud share one scoring brain). Those constraints, not the happy path, are where the
++> engineering lives. Decisions are written down as [18 ADRs](docs/adr).
++
++---
++
++## Highlights
++
++| | |
++|---|---|
++| **One scoring brain, two runtimes** | `shared/{features,score,drift}.py` is a locked parity contract; a structural test forbids vendoring it into either runtime. |
++| **Real drift detection** | Population Stability Index (PSI) over raw signals, with a **warm-up gate** ([ADR&nbsp;0017](docs/adr/0017-psi-warmup-gate.md)) so cold starts don't false-alarm. |
++| **Fleet-wide drift** | A pooled, plant-wide PSI Lambda on a 5-minute EventBridge schedule ([ADR&nbsp;0018](docs/adr/0018-fleet-psi-eventbridge-lambda.md)). |
++| **Edge-triggered alerts** | SNS fires once on a threshold *crossing*, not every breached message ([ADR&nbsp;0012](docs/adr/0012-edge-triggered-sns-alerts.md)). |
++| **Hot + cold paths** | Hot: score → DynamoDB. Cold: batch → Parquet → S3 + Glue catalog ([ADR&nbsp;0015](docs/adr/0015-cold-path-batcher-watermark-pyarrow-cadence.md)). |
++| **Infrastructure as code** | The entire AWS side is Terraform — IoT Things, Lambdas, DynamoDB, S3/Glue, EventBridge, SNS. |
++| **Tested & reviewed** | **454 passing tests**; every change goes through a recorded, scripted code review ([ADR&nbsp;0011](docs/adr/0011-multi-provider-review-cascade.md)). |
++
++---
++
++## Quickstart — local mode ($0)
++
++**Prerequisites:** Docker (Compose v2) and Python 3.11+.
++
++```bash
++# 1. Bring up local infra — broker + InfluxDB + Grafana (all Docker, $0)
++docker compose up -d
++
++# 2. Create your local configs from the checked-in examples
++cp simulator/config.example.yaml      simulator/config.yaml
++cp local_runtime/config.example.yaml  local_runtime/config.yaml
++
++# 3. Install Python deps (a venv is recommended)
++python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
++pip install -r requirements.txt
++
++# 4. Tell the runtime which InfluxDB token to use (see docker-compose.yml)
++export INFLUX_TOKEN=ml-obs-local-token              # PowerShell: $env:INFLUX_TOKEN = "ml-obs-local-token"
++
++# 5. Start the simulated fleet, then the scorer
++python -m simulator &        # publishes telemetry for 15 pumps
++python -m local_runtime       # subscribes, scores, writes to InfluxDB
++```
++
++Then open the dashboards at **http://localhost:3000** (anonymous admin — no login).
++You should see scored rows land within a few seconds. Tear down with `docker compose down`.
++
++---
++
++## How it works
++
++The simulator is the single data source; everything downstream calls the same `shared/` core. The local
++and AWS runtimes are mirror images — only the transport and storage differ.
++
++<div align="center">
++<img src="docs/diagrams/02-components.svg" alt="Component catalog by layer" width="860">
++</div>
++
++In AWS mode, telemetry fans out into four color-coded paths — a real-time hot path, a batched cold
++path, fleet-wide drift, and visualization:
++
++<div align="center">
++<img src="docs/diagrams/04-data-flow.svg" alt="AWS-mode data flow: hot, cold, fleet-drift and visualization paths" width="860">
++</div>
++
++---
++
++## Design principles
++
++- **One scoring brain.** Local and AWS modes import the same `shared/` code; a structural test fails the build if either side forks it ([ADR&nbsp;0005](docs/adr/0005-shared-mode-parity-package-and-subscriber-topology.md)).
++- **$0 by construction.** Local mode is pure Docker; AWS mode is apply &rarr; demo &rarr; destroy on credits, torn down after every run &mdash; no standing cloud cost.
++- **Verification is non-negotiable.** 454 tests run on every push, and every change ships with evidence and a recorded review ([ADR&nbsp;0011](docs/adr/0011-multi-provider-review-cascade.md)).
++- **The *why* is written down.** 18 ADRs document the reasoning behind each non-obvious choice &mdash; not just the outcome.
++- **AWS-specific on purpose.** Service choices favor AWS-differentiated primitives (IoT Core, DynamoDB, Glue) over generic cloud analogues.
++
++---
++
++## AWS mode (ephemeral demos)
++
++AWS mode is **apply → demo → destroy**, never left standing. The full sequence — pre-flight, build,
++apply, simulate, observe, teardown — is the [AWS demo-day runbook](docs/runbooks/aws-demo-day.md).
++
++<details>
++<summary><b>The short version</b></summary>
++
++```powershell
++# Build the four Lambda bundles (repo root)
++.\scripts\build_lambda.ps1; .\scripts\build_adapter.ps1; .\scripts\build_batcher.ps1; .\scripts\build_fleet_psi.ps1
++
++# Apply (region eu-central-1)
++cd infra
++cp terraform.tfvars.example terraform.tfvars   # set alert_email
++terraform init
++terraform apply                                # review the plan, then approve
++
++# Run a demo against IoT Core, watch Grafana via the adapter Function URL, then ALWAYS:
++terraform destroy                              # or: bash scripts/aws_teardown.sh
++```
++
++Provisions IoT Core (mTLS Things + rule), `lambda_scorer`, `lambda_s3_batcher`, `lambda_fleet_psi`,
++the `dashboards_adapter` Function URL, DynamoDB, S3 + Glue catalog, EventBridge schedules, and SNS.
++</details>
++
++### Cost
++
++Local mode is genuinely **$0** — it never touches AWS. AWS mode runs on **on-demand billing covered by
++account credits**: a full demo runs well under **$0.20** — measured around **$0.01** in practice (IoT Core inside the 12-month free tier;
++DynamoDB on-demand per [ADR&nbsp;0013](docs/adr/0013-dynamodb-on-demand-billing.md); S3/Glue/EventBridge are noise). Teardown after every demo keeps standing cost at zero.
++
++---
++
++## Repository map
++
++**Telemetry source**
++
++| Path | What lives here |
++|------|-----------------|
++| [`simulator/`](simulator) | Async pump-fleet simulator — telemetry over MQTT, three drift scenarios. |
++
++**Shared scoring core**
++
++| Path | What lives here |
++|------|-----------------|
++| [`shared/`](shared) | **The parity core**: `features`, `score`, `drift` — shared by both runtimes ([ADR&nbsp;0005](docs/adr/0005-shared-mode-parity-package-and-subscriber-topology.md)). |
++| [`model/`](model) | Training pipeline + committed model artifacts (held-out AUC ≈ 0.997). |
++
++**Local mode ($0)**
++
++| Path | What lives here |
++|------|-----------------|
++| [`local_runtime/`](local_runtime) | Local-mode consumer: subscribe → score → InfluxDB. |
++| [`dashboards/`](dashboards), [`grafana/`](grafana) | Grafana dashboards + provisioning-as-code (serves local + AWS). |
++
++**AWS mode (ephemeral)**
++
++| Path | What lives here |
++|------|-----------------|
++| [`lambda_scorer/`](lambda_scorer) | Hot path: score per message → DynamoDB, edge-triggered SNS alert. |
++| [`lambda_s3_batcher/`](lambda_s3_batcher) | Cold path: DynamoDB → Parquet → S3 (Glue table). |
++| [`lambda_fleet_psi/`](lambda_fleet_psi) | Pooled, plant-wide drift Lambda on an EventBridge schedule. |
++| [`dashboards_adapter/`](dashboards_adapter) | Function URL that feeds Grafana via the Infinity datasource. |
++| [`infra/`](infra) | Terraform for the entire AWS deployment. |
++
++**Docs & tooling**
++
++| Path | What lives here |
++|------|-----------------|
++| [`docs/`](docs) | [ADRs](docs/adr), [diagrams](docs/diagrams), [runbooks](docs/runbooks), session logs. |
++| [`scripts/`](scripts) | Lambda build scripts + the code-review tooling. |
++
++---
++
++## Testing
++
++```bash
++pip install -r requirements.txt -r requirements-dev.txt
++python -m pytest
++```
++
++**454 passing tests** (one extra runs only on Python 3.12+). They are pure unit tests — AWS is faked with
++[`moto`](https://github.com/getmoto/moto) and `monkeypatch`, so **no Docker, AWS account, or network is
++required**. A fresh clone passes out of the box because the model artifacts are committed. The same
++command runs in [CI](.github/workflows/ci.yml) on every push.
++
++---
++
++## Design decisions
++
++The repo's defining feature: every non-obvious choice is written down. **18 [Architecture Decision Records](docs/adr)** capture the *why*, grouped by area.
++
++**Simulator & telemetry**
++
++| ADR | Decision |
++|-----|----------|
++| [0002](docs/adr/0002-rpm-coupled-to-degradation.md) | Couple RPM to degradation so failure signatures are learnable |
++| [0003](docs/adr/0003-asyncio-mqtt-per-pump-aiomqtt.md) | Asyncio + aiomqtt, one connection per pump, retry-forever |
++| [0004](docs/adr/0004-tick-driven-scenario-controller.md) | Tick-driven, fleet-level scenario controller |
++
++**Model, drift & mode parity**
++
++| ADR | Decision |
++|-----|----------|
++| [0005](docs/adr/0005-shared-mode-parity-package-and-subscriber-topology.md) | The shared `features`/`score`/`drift` parity package + subscriber topology |
++| [0006](docs/adr/0006-model-family-and-feature-engineering.md) | HistGradientBoostingClassifier + training-time degrading-dwell stretch |
++| [0007](docs/adr/0007-psi-implementation-and-cadence.md) | Real PSI with Laplace smoothing + explicit reference-load semantics |
++| [0008](docs/adr/0008-operational-reference-source-separation.md) | PSI baseline from demo-paced healthy data, not the training matrix |
++| [0009](docs/adr/0009-psi-surface-vs-scorer-feature-set.md) | Drift watches 4 raw signals; the scorer uses 8 features |
++| [0017](docs/adr/0017-psi-warmup-gate.md) | Warm-up gate arms drift alerts only after enough samples |
++
++**AWS pipeline & infrastructure**
++
++| ADR | Decision |
++|-----|----------|
++| [0010](docs/adr/0010-dynamodb-schema-hot-state.md) | DynamoDB schema for hot state |
++| [0012](docs/adr/0012-edge-triggered-sns-alerts.md) | Edge-triggered SNS alerts + two-attribute alert state |
++| [0013](docs/adr/0013-dynamodb-on-demand-billing.md) | DynamoDB on-demand billing keeps idle cost at $0 |
++| [0014](docs/adr/0014-grafana-adapter-api-contract.md) | Grafana adapter contract: Function URL + Infinity datasource |
++| [0015](docs/adr/0015-cold-path-batcher-watermark-pyarrow-cadence.md) | Cold-path batcher: watermark reads, pyarrow Parquet, 60 s cadence |
++| [0016](docs/adr/0016-iot-fleet-provisioning-cert-custody.md) | IoT fleet provisioning: Terraform certs + shared thing-variable policy |
++| [0018](docs/adr/0018-fleet-psi-eventbridge-lambda.md) | Fleet-PSI EventBridge Lambda: pooled plant-wide drift |
++
++**Process & tooling**
++
++| ADR | Decision |
++|-----|----------|
++| [0001](docs/adr/0001-direct-gemini-api-for-reviews.md) | Call the review API directly, bypassing the CLI |
++| [0011](docs/adr/0011-multi-provider-review-cascade.md) | Multi-provider review cascade with per-response audit provenance |
++
++---
++
++## Tech stack
++
++**Python** · scikit-learn (HistGradientBoostingClassifier) · NumPy · PyArrow · aiomqtt/MQTT ·
++**AWS** IoT Core · Lambda · DynamoDB · S3 + Glue · EventBridge · SNS · **Terraform** ·
++**Grafana** · InfluxDB · Docker Compose · pytest · moto
++
++---
++
++## License
++
++[MIT](LICENSE) © 2026 Adar
+diff --git a/docs/UPSTREAM_requirements.txt b/docs/UPSTREAM_requirements.txt
+new file mode 100644
+index 0000000000000000000000000000000000000000..573e6d9968666c8026e6ceff226e4a85f8f37f6a
+--- /dev/null
++++ b/docs/UPSTREAM_requirements.txt
+@@ -0,0 +1,17 @@
++# Runtime dependencies for the ML Observability Pipeline.
++#
++# Kept minimal on purpose. Each new line should be justified in the session
++# log that added it; see DEV_NORMS section 6.2.
++#
++# Dev-only deps (pytest, ruff, mypy, etc.) will land in requirements-dev.txt
++# once we add CI or a dev_workflow session declares them.
++
++PyYAML>=6.0                # simulator/config.py + local_runtime/config.py — config-yaml session 2026-05-25
++aiomqtt>=2.0               # simulator/publisher.py + local_runtime/subscriber.py — mqtt session 2026-05-25; asyncio-native wrapper around paho-mqtt by the same maintainer (see ADR 0003)
++paho-mqtt>=2.0             # transitive dep of aiomqtt; pinned explicitly so cert/QoS knobs we use are visible in this file
++numpy>=1.26                # shared/features.py — pure-numpy rolling mean/std for the 8-feature extractor (mode-parity boundary; see ADR 0005). local_runtime session 2026-05-29.
++influxdb-client[async]>=1.40  # local_runtime/influx_writer.py — official Python client for InfluxDB v2.x with the [async] extra (aiohttp-backed InfluxDBClientAsync). The [async] extra is load-bearing per Gemini Q4 of the 2026-05-29 review. local_runtime session 2026-05-29.
++scikit-learn>=1.4         # shared/score.py — HistGradientBoostingClassifier.predict_proba for the live scorer (real model lands in shared/score via shared.score._load_classifier). model session 2026-06-01.
++joblib>=1.3               # transitive of scikit-learn but pinned explicitly because shared/score.py uses joblib.load directly to read the trained bundle written by model.train.write_artifacts. model session 2026-06-01.
++boto3>=1.34               # lambda_scorer/handler.py (DynamoDB per ADR 0010) + dashboards_adapter/handler.py (BatchGetItem per ADR 0014). NOT bundled in the deploy zips — the Lambda runtime provides it; bundling botocore would blow the 50 MB direct-upload limit (infra session 2026-06-04). Local dev/test dep only.
++pyarrow>=14.0               # lambda_s3_batcher/handler.py — Parquet writer (ADR 0015; no pandas). Bundled for Lambda via scripts/batcher_requirements.txt (pinned ==24.0.0 there); this line covers local tests. cold-path session 2026-06-04.
+diff --git a/page.py b/page.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..4c7b00a93b4f5de47a188d7fedb964761b111904
+--- /dev/null
++++ b/page.py
+@@ -0,0 +1,173 @@
++"""The page of the pump condition monitor, with the fleet and training settings on the left.
++
++The Monitor tab runs ``monitor`` on a simulated or uploaded fleet and lists the failure probability and the drift of each pump. The Training tab runs ``train`` and sets the classifier beside its two benchmarks on held-out pumps.
++"""
++
++import perdlit as pl
++
++import pumpwatch as pw
++from workflow import monitor, simulate, train
++
++SCENARIO_NAMES = {
++    "real_failure": "Real failure of pump P-07",
++    "seasonal_drift": "Seasonal swing of the ambient temperature",
++    "fleet_expansion": "Three new pumps that vibrate more",
++    "healthy": "Healthy fleet",
++}
++
++
++def run_line(run: pl.Run, idle: str) -> None:
++    """The state of a run in words."""
++    if run.state == "running":
++        pl.caption("Running. The results fill in as the answers arrive.")
++    elif run.state == "error":
++        pl.markdown(f"**The run failed.** `{run.error}`")
++    elif run.state == "done" and run.started_at and run.finished_at:
++        pl.caption(f"Finished in {run.finished_at - run.started_at:.1f} s.")
++    elif run.state == "detached":
++        pl.caption("The page restarted during this run. Run it again for its results.")
++    else:
++        pl.caption(idle)
++
++
++# --------------------------------------------------------------------- sidebar
++telemetry, problem = "", None
++with pl.sidebar:
++    pl.header("Fleet telemetry")
++    source = pl.radio("Source", ["Simulated fleet", "Upload CSV"], key="source")
++    scenario = pl.selectbox(
++        "Scenario", list(SCENARIO_NAMES), key="scenario", help="The scenarios of the simulator of the original project."
++    )
++    n_pumps = pl.number_input("Pumps", 1, 99, 15, 1, key="n_pumps")
++    n_ticks = pl.number_input("Ticks of two seconds", 10, 20_000, 1800, 100, key="n_ticks")
++    fleet_seed = pl.number_input("Fleet seed", 0, 100_000, 0, 1, key="fleet_seed")
++    if source == "Upload CSV":
++        uploaded = pl.file_uploader(
++            "Telemetry",
++            type=["csv"],
++            key="upload",
++            help="Columns pump_id, vibration_amp, bearing_temp, motor_current and rpm, one reading every two seconds per pump, in time order.",
++        )
++        if uploaded is not None:
++            telemetry = uploaded.read().decode("utf-8", errors="replace")
++            try:
++                pw.read_fleet(telemetry)
++            except ValueError as error:
++                problem = str(error)
++
++    pl.header("Training")
++    train_pumps = pl.number_input("Training fleet (pumps)", 10, 100, 30, 1, key="train_pumps")
++    test_pumps = pl.number_input("Held-out pumps", 1, 98, 6, 1, key="test_pumps")
++    train_seed = pl.number_input("Training seed", 0, 100_000, 0, 1, key="train_seed")
++
++# ------------------------------------------------------------------------ page
++pl.title("Pump condition monitor")
++pl.markdown(
++    "Failure scoring and drift detection for a fleet of industrial pumps. A gradient boosting classifier reads eight features of the vibration, the bearing temperature, the motor current and the speed, and estimates the **probability of failure within 48 hours**. The **Population Stability Index (PSI)** compares the last hour of readings with a healthy reference. All data are simulated with the physical model of the original project."
++)
++if problem:
++    pl.markdown(f"**The file cannot be used.** {problem}")
++
++monitor_tab, training_tab, data_tab = pl.tabs(["Monitor", "Training and benchmark", "Telemetry"], key="tabs")
++
++with monitor_tab:
++    run = pl.button(
++        "Score the fleet",
++        callable=monitor,
++        kwargs={
++            "telemetry": telemetry,
++            "scenario": scenario,
++            "n_pumps": n_pumps,
++            "n_ticks": n_ticks,
++            "seed": fleet_seed,
++            "train_pumps": train_pumps,
++        },
++        key="monitor",
++        disabled=bool(problem) or (source == "Upload CSV" and not telemetry),
++    )
++    run_line(run, "The first run trains the classifier in about 5 seconds. Later runs take about one second.")
++    a, b, c, d = pl.columns(4)
++    fleet = [(0, "fleet")]
++    a.metric("Mean failure probability", run, field=3, fmt=".3f", where=fleet)
++    b.metric("Fleet PSI, bearing temperature", run, field=5, fmt=".3f", where=fleet)
++    c.metric("Fleet drift status", run, field=8, where=fleet)
++    d.metric("Classifier ROC AUC, held out", run, field=3, fmt=".4f", where=[(0, "progress"), (1, "trained")])
++    pl.caption(
++        "A PSI below 0.10 is stable, between 0.10 and 0.25 it calls for attention, and above 0.25 it marks a significant shift. Pumps with fewer than 150 readings stay in a warm-up state. On held-out pumps a logistic regression scores the same ROC AUC as the classifier, so the Training tab shows the benchmark beside it."
++    )
++    pl.subheader("Failure probability per pump")
++    pl.bar_chart(run, x=1, y=3, where=(0, "pump"), labels=["Pump", "Probability"], height=240)
++    pl.subheader("Pumps")
++    pl.feed(
++        run,
++        fields=[1, 2, 3, 4, 5, 6, 7, 8],
++        labels=["Pump", "Readings", "Probability", "PSI vibration", "PSI bearing temp.", "PSI current", "PSI speed", "Status"],
++        where=(0, "pump"),
++        height=360,
++        key="pumps",
++        empty="The pumps appear after the run.",
++    )
++
++with training_tab:
++    pl.markdown(
++        "The training fleet runs pumps from health to failure, with a degradation that ramps over the 48 hours before the failure. Samples within 48 hours of the failure are positive. The first pumps are held out for the scores, as in the original training script."
++    )
++    fit = pl.button(
++        "Train and score",
++        callable=train,
++        kwargs={"n_pumps": train_pumps, "n_test_pumps": test_pumps, "seed": train_seed},
++        key="train",
++        disabled=test_pumps > train_pumps - 2,
++    )
++    run_line(fit, "Training on 30 pumps takes about 5 seconds.")
++    pl.progress(fit, total=train_pumps, field=1, where=(0, "pump"), text="Pumps simulated")
++    columns = pl.columns(3)
++    for column, name in zip(columns, pw.MODELS):
++        column.metric(f"{name}, ROC AUC", fit, field=3, fmt=".4f", where=[(0, "score"), (2, name)])
++    pl.caption(
++        "The original reports a held-out ROC AUC of about 0.997. The logistic regression and the vibration rule are the benchmarks. The rule raises an alarm when the five-minute mean vibration exceeds a threshold fitted on the training pumps."
++    )
++    pl.feed(
++        fit,
++        fields=[2, 3, 4, 5],
++        labels=["Model", "ROC AUC", "Accuracy at 0.5", "Average precision"],
++        where=(0, "score"),
++        height=150,
++        key="scores",
++        empty="The scores appear after the training.",
++    )
++    pl.subheader("First held-out pump")
++    pl.line_chart(
++        fit,
++        x=3,
++        y=[4, 5],
++        where=(0, "trace"),
++        labels=["Hours relative to failure", "Probability or label"],
++        legend=["Failure probability", "Label"],
++        height=280,
++        key="trace",
++    )
++    pl.feed(
++        fit,
++        fields=[2, 3, 4, 5, 6],
++        labels=["Pump", "Samples", "Positive share", "Healthy hours", "Held out"],
++        where=(0, "pump"),
++        height=220,
++        key="pumps_trained",
++    )
++
++with data_tab:
++    pl.markdown("Simulated telemetry of the fleet in the sidebar, as a CSV file for the Monitor tab or for other tools.")
++    sim = pl.button(
++        "Simulate telemetry",
++        callable=simulate,
++        kwargs={"scenario": scenario, "n_pumps": n_pumps, "n_ticks": n_ticks, "seed": fleet_seed},
++        key="simulate",
++        type="secondary",
++    )
++    run_line(sim, "Simulating one hour of 15 pumps takes under a second.")
++    if sim.state == "done" and isinstance(sim.last, str):
++        pl.download("Download the telemetry", sim.last.encode(), filename=f"pumps_{scenario}.csv", mime="text/csv", key="csv")
++    pl.caption(
++        "Code of the ML Observability Pipeline by Adar, under the MIT licence. The data are synthetic and come from the simulator of the original project."
++    )
+diff --git a/perd.toml b/perd.toml
+new file mode 100644
+index 0000000000000000000000000000000000000000..0323ffcf30bb49070984f2f46136ef92d93ebd53
+--- /dev/null
++++ b/perd.toml
+@@ -0,0 +1,15 @@
++# PERD's build and Store settings for this workflow.
++# Guide: https://perd.app/docs/workflows/publishing/#compute-class-perdtoml
++
++[compute]
++# small is 2 vCPU and 8 GiB. Measured on four cores, the first call of monitor
++# simulates and trains on 30 pumps in about 3.4 s, later calls take under 0.1 s,
++# train takes about 2.5 s, and the worker peaks near 270 MB. A GPU would sit idle.
++class = "small"
++
++[workflow]
++summary = "Failure probability within 48 hours for a simulated fleet of industrial pumps with a gradient boosting classifier, PSI drift detection on the sensors, and benchmarks on held-out pumps."
++tags = ["rotating-equipment", "pumps", "condition-monitoring", "predictive-maintenance", "drift", "gradient-boosting", "synthetic-data"]
++category = "Production"
++license = "MIT"
++homepage = "https://github.com/AdarGit008/ml-observability-pipeline"
+diff --git a/pumpwatch.py b/pumpwatch.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..deac4a67fad3b48b1ccef1ab1435f0c5682ed72f
+--- /dev/null
++++ b/pumpwatch.py
+@@ -0,0 +1,486 @@
++"""Failure scoring and drift detection for a simulated pump fleet.
++
++This module holds the method of the ML Observability Pipeline by Adar, without
++its MQTT, InfluxDB, Grafana and AWS layers. It needs numpy and scikit-learn
++alone and imports without PERD.
++
++The parts follow the original code.
++
++- ``simulate_pump`` and ``simulate_fleet`` reproduce the physical model of
++  ``simulator/pump.py`` and the scenarios of ``simulator/scenario.py``, with
++  numpy arrays in place of a loop over ticks.
++- ``features_at`` reproduces the eight features of ``shared/features.py``.
++- ``training_data`` and ``fit_classifier`` reproduce ``model/train.py``.
++- ``reference_distribution`` and ``psi`` reproduce the Population Stability
++  Index of ``shared/drift.py``.
++
++The sensor model of one tick, with the degradation :math:`d \\in [0, 1]`, reads
++
++.. math::
++
++    \\begin{aligned}
++    n &= s (1 - d) + \\varepsilon_n, & \\varepsilon_n &\\sim N(0, (5 + 15 d)^2) \\\\
++    T &= T_a + 0.02 n + 15 d + \\varepsilon_T, & \\varepsilon_T &\\sim N(0, 0.5^2) \\\\
++    v &= 0.3 + 2.5 d + \\varepsilon_v, & \\varepsilon_v &\\sim N(0, 0.05^2) \\\\
++    I &= 4.0 + 1.2 d + \\varepsilon_I, & \\varepsilon_I &\\sim N(0, 0.1^2)
++    \\end{aligned}
++
++where:
++
++- :math:`n` is the shaft speed in rpm and :math:`s` its setpoint, 1800 rpm,
++- :math:`T` is the bearing temperature and :math:`T_a` the ambient temperature, in degrees Celsius,
++- :math:`v` is the vibration amplitude,
++- :math:`I` is the motor current in amperes.
++"""
++
++from __future__ import annotations
++
++import csv
++import io
++import math
++from dataclasses import dataclass
++from typing import Iterator
++
++import numpy as np
++
++# ----------------------------------------------------------------- constants
++TICK_SECONDS = 2
++WINDOW_TICKS = 150  # five minutes of readings feed the rolling features
++HORIZON_TICKS = 48 * 3600 // TICK_SECONDS  # the label looks 48 hours ahead
++SAMPLE_EVERY_TICKS = 30
++MAX_TICKS_PER_PUMP = 300_000
++MAX_HEALTHY_DWELL = 200_000
++PSI_BINS = 10
++PSI_WINDOW_TICKS = 1800  # one hour of readings feed the PSI
++PSI_MIN_SAMPLES = 150
++PSI_WARNING = 0.10
++PSI_SIGNIFICANT = 0.25
++LAPLACE_ALPHA = 1.0
++REFERENCE_PUMPS = 15
++REFERENCE_TICKS = 1800
++AMBIENT = 22.0
++SETPOINT = 1800.0
++
++SIGNALS = ("vibration_amp", "bearing_temp", "motor_current", "rpm")
++FEATURE_NAMES = SIGNALS + (
++    "vibration_amp_mean_5m",
++    "vibration_amp_std_5m",
++    "bearing_temp_mean_5m",
++    "bearing_temp_std_5m",
++)
++SCENARIOS = ("healthy", "seasonal_drift", "fleet_expansion", "real_failure")
++MODELS = ("Gradient boosting", "Logistic regression", "Vibration mean rule")
++
++
++@dataclass(frozen=True)
++class Stage:
++    """A lifecycle state of a pump, with a linear ramp of the degradation.
++
++    ``rate`` is added to the degradation on each tick, ``ceiling`` caps it and
++    ``dwell`` is the number of ticks in the state.
++    """
++
++    rate: float
++    ceiling: float
++    dwell: int
++
++
++# The demo-paced profiles of simulator/pump.py, for HEALTHY, DEGRADING and FAILING.
++HEALTHY = Stage(0.0, 0.05, 43_200)
++DEGRADING = Stage(0.0015, 0.30, 200)
++FAILING = Stage(0.0040, 0.85, 200)
++
++
++def training_stages(healthy_dwell: int) -> tuple[Stage, Stage, Stage]:
++    """The stretched profiles of the training corpus in ``model/train.py``.
++
++    The DEGRADING state lasts 48 hours, the length of the label horizon, and
++    ramps to the same ceiling of 0.30. The HEALTHY dwell varies per pump.
++    """
++    rate = (DEGRADING.ceiling - HEALTHY.ceiling) / HORIZON_TICKS
++    return (
++        Stage(HEALTHY.rate, HEALTHY.ceiling, healthy_dwell),
++        Stage(rate, DEGRADING.ceiling, HORIZON_TICKS),
++        FAILING,
++    )
++
++
++# ---------------------------------------------------------------- simulation
++def degradation_path(stages: tuple[Stage, ...], start: float = 0.0) -> np.ndarray:
++    """The degradation on each tick of consecutive stages.
++
++    The ramp follows ``Pump._advance_degradation``. The degradation grows by
++    the rate before the reading, and the ceiling of the current state caps it.
++    """
++    parts, level = [], start
++    for stage in stages:
++        steps = level + stage.rate * np.arange(1, stage.dwell + 1)
++        parts.append(np.clip(steps, 0.0, min(stage.ceiling, 1.0)))
++        if stage.dwell:
++            level = float(parts[-1][-1])
++    return np.concatenate(parts)
++
++
++def sensor_readings(
++    degradation: np.ndarray, rng: np.random.Generator, ambient: np.ndarray | float = AMBIENT
++) -> np.ndarray:
++    """Readings for a path of degradation, as columns in the order of ``SIGNALS``."""
++    d = np.asarray(degradation, dtype=np.float64)
++    noise = rng.standard_normal((4, d.size))
++    rpm = SETPOINT * (1.0 - d) + noise[0] * (5.0 + 15.0 * d)
++    temp = ambient + 0.02 * rpm + 15.0 * d + 0.5 * noise[1]
++    vib = 0.3 + 2.5 * d + 0.05 * noise[2]
++    current = 4.0 + 1.2 * d + 0.1 * noise[3]
++    return np.column_stack([vib, temp, current, rpm])
++
++
++def features_at(readings: np.ndarray, ticks: np.ndarray) -> np.ndarray:
++    """The eight features of ``shared/features.py`` at the given ticks.
++
++    The raw signals come from the tick itself. The rolling mean and the
++    population standard deviation of the vibration and the bearing temperature
++    cover the 150 readings up to and including the tick, or fewer at the start.
++    """
++    ticks = np.asarray(ticks, dtype=np.int64)
++    out = np.empty((ticks.size, len(FEATURE_NAMES)))
++    out[:, :4] = readings[ticks]
++    full = ticks >= WINDOW_TICKS - 1
++    if full.any():
++        view = np.lib.stride_tricks.sliding_window_view(readings[:, :2], WINDOW_TICKS, axis=0)
++        windows = view[ticks[full] - WINDOW_TICKS + 1]  # shape (n, 2, 150)
++        out[full, 4] = windows[:, 0].mean(axis=1)
++        out[full, 5] = windows[:, 0].std(axis=1)
++        out[full, 6] = windows[:, 1].mean(axis=1)
++        out[full, 7] = windows[:, 1].std(axis=1)
++    for row in np.flatnonzero(~full):
++        window = readings[: ticks[row] + 1, :2]
++        out[row, 4:] = [window[:, 0].mean(), window[:, 0].std(), window[:, 1].mean(), window[:, 1].std()]
++    return out
++
++
++def latest_features(readings: np.ndarray) -> np.ndarray:
++    """The features of the last reading in a table of readings."""
++    if len(readings) == 0:
++        raise ValueError("A pump needs at least one reading.")
++    return features_at(readings, np.array([len(readings) - 1]))[0]
++
++
++@dataclass
++class PumpSamples:
++    """The labelled samples of one simulated pump."""
++
++    pump_id: str
++    healthy_dwell: int
++    failure_tick: int
++    ticks: np.ndarray
++    X: np.ndarray
++    y: np.ndarray
++
++    @property
++    def hours_to_failure(self) -> np.ndarray:
++        return (self.failure_tick - self.ticks) * TICK_SECONDS / 3600
++
++
++def simulate_pump(pump_id: str, healthy_dwell: int, seed: int) -> PumpSamples:
++    """Run one training pump to failure and label its samples, as ``model/train.py`` does.
++
++    Samples start after the first 150 ticks and repeat every 30 ticks. The
++    failure tick is the last FAILING tick, and a sample is positive when it
++    lies at most 48 hours before it.
++    """
++    stages = training_stages(healthy_dwell)
++    failure_tick = sum(stage.dwell for stage in stages) - 1
++    if failure_tick >= MAX_TICKS_PER_PUMP:
++        raise ValueError(f"A HEALTHY dwell of {healthy_dwell} ticks does not fit in {MAX_TICKS_PER_PUMP} ticks.")
++    rng = np.random.default_rng(seed)
++    readings = sensor_readings(degradation_path(stages), rng)
++    ticks = np.arange(WINDOW_TICKS, failure_tick, SAMPLE_EVERY_TICKS)
++    X = features_at(readings, ticks)
++    y = ((failure_tick - ticks) <= HORIZON_TICKS).astype(np.int64)
++    return PumpSamples(pump_id, healthy_dwell, failure_tick, ticks, X, y)
++
++
++def healthy_dwells(n_pumps: int, rng: np.random.Generator) -> list[int]:
++    """Random HEALTHY dwells between the horizon plus one window and 200,000 ticks."""
++    return [int(d) for d in rng.integers(HORIZON_TICKS + WINDOW_TICKS, MAX_HEALTHY_DWELL, size=n_pumps)]
++
++
++def training_pumps(n_pumps: int, seed: int) -> Iterator[PumpSamples]:
++    """Simulate the training fleet pump by pump, with the seeds of ``model/train.py``."""
++    rng = np.random.default_rng(seed)
++    for index, dwell in enumerate(healthy_dwells(n_pumps, rng)):
++        yield simulate_pump(f"P-{index:02d}", dwell, seed * 10_000 + index)
++
++
++def check_split(n_pumps: int, n_test_pumps: int) -> None:
++    if not 4 <= n_pumps <= 200:
++        raise ValueError(f"n_pumps must lie between 4 and 200, not {n_pumps}.")
++    if not 1 <= n_test_pumps <= n_pumps - 2:
++        raise ValueError(f"n_test_pumps must lie between 1 and {n_pumps - 2} for {n_pumps} pumps, not {n_test_pumps}.")
++
++
++def stack(pumps: list[PumpSamples]) -> tuple[np.ndarray, np.ndarray]:
++    return np.vstack([p.X for p in pumps]), np.concatenate([p.y for p in pumps])
++
++
++# ------------------------------------------------------------------- models
++def fit_classifier(X: np.ndarray, y: np.ndarray, seed: int = 0):
++    """The classifier of ``model/train.py``, without tuning."""
++    from sklearn.ensemble import HistGradientBoostingClassifier
++
++    return HistGradientBoostingClassifier(max_depth=5, max_iter=100, random_state=seed).fit(X, y)
++
++
++def fit_logistic(X: np.ndarray, y: np.ndarray):
++    """A standardised logistic regression on the same eight features, the linear benchmark."""
++    from sklearn.linear_model import LogisticRegression
++    from sklearn.pipeline import make_pipeline
++    from sklearn.preprocessing import StandardScaler
++
++    return make_pipeline(StandardScaler(), LogisticRegression(max_iter=1000)).fit(X, y)
++
++
++@dataclass(frozen=True)
++class VibrationRule:
++    """The simplest benchmark, an alarm when the five-minute mean vibration exceeds a threshold."""
++
++    threshold: float
++
++    @classmethod
++    def fit(cls, X: np.ndarray, y: np.ndarray) -> "VibrationRule":
++        """The threshold with the best accuracy on the training samples."""
++        values = X[:, 4]
++        candidates = np.quantile(values, np.linspace(0.01, 0.99, 197))
++        accuracy = [np.mean((values > c) == y) for c in candidates]
++        return cls(float(candidates[int(np.argmax(accuracy))]))
++
++    def score(self, X: np.ndarray) -> np.ndarray:
++        return X[:, 4]
++
++    def predict(self, X: np.ndarray) -> np.ndarray:
++        return (X[:, 4] > self.threshold).astype(np.int64)
++
++
++@dataclass(frozen=True)
++class Scores:
++    auc: float
++    accuracy: float
++    average_precision: float
++
++
++def evaluate(y: np.ndarray, score: np.ndarray, predicted: np.ndarray) -> Scores:
++    from sklearn.metrics import average_precision_score, roc_auc_score
++
++    return Scores(
++        float(roc_auc_score(y, score)), float(np.mean(predicted == y)), float(average_precision_score(y, score))
++    )
++
++
++@dataclass
++class Trained:
++    """A fitted classifier with its benchmarks and held-out scores."""
++
++    classifier: object
++    logistic: object
++    rule: VibrationRule
++    scores: dict[str, Scores]
++    train_pumps: list[PumpSamples]
++    test_pumps: list[PumpSamples]
++
++    def probability(self, X: np.ndarray) -> np.ndarray:
++        return self.classifier.predict_proba(np.atleast_2d(X))[:, 1]
++
++
++def train(train_pumps: list[PumpSamples], test_pumps: list[PumpSamples], seed: int) -> Trained:
++    """Fit the classifier and the two benchmarks, and score them on the held-out pumps."""
++    X, y = stack(train_pumps)
++    Xt, yt = stack(test_pumps)
++    clf = fit_classifier(X, y, seed)
++    logistic = fit_logistic(X, y)
++    rule = VibrationRule.fit(X, y)
++    scores = {
++        MODELS[0]: evaluate(yt, clf.predict_proba(Xt)[:, 1], clf.predict(Xt)),
++        MODELS[1]: evaluate(yt, logistic.predict_proba(Xt)[:, 1], logistic.predict(Xt)),
++        MODELS[2]: evaluate(yt, rule.score(Xt), rule.predict(Xt)),
++    }
++    return Trained(clf, logistic, rule, scores, train_pumps, test_pumps)
++
++
++def train_fleet(n_pumps: int = 30, n_test_pumps: int = 6, seed: int = 0) -> Trained:
++    """Simulate the fleet, hold out its first pumps and train, as ``python -m model.train`` does."""
++    check_split(n_pumps, n_test_pumps)
++    pumps = list(training_pumps(n_pumps, seed))
++    return train(pumps[n_test_pumps:], pumps[:n_test_pumps], seed)
++
++
++# --------------------------------------------------------------------- drift
++def reference_distribution(seed: int = 0) -> dict[str, dict[str, list]]:
++    """Ten equal-frequency bins per signal from 15 healthy demo-paced pumps over one hour.
++
++    This is the operational reference of ``model/train.py``. Its samples are
++    the raw readings after a warm-up window, at every tick.
++    """
++    rows = []
++    for index in range(REFERENCE_PUMPS):
++        rng = np.random.default_rng(seed * 10_000 + index)
++        path = np.zeros(WINDOW_TICKS + REFERENCE_TICKS)
++        rows.append(sensor_readings(path, rng)[WINDOW_TICKS:])
++    data = np.vstack(rows)
++    reference = {}
++    for column, name in enumerate(SIGNALS):
++        edges = np.quantile(data[:, column], np.linspace(0, 1, PSI_BINS + 1))
++        for j in range(1, len(edges)):
++            if edges[j] <= edges[j - 1]:
++                edges[j] = np.nextafter(edges[j - 1], np.inf)
++        counts, _ = np.histogram(data[:, column], bins=edges)
++        reference[name] = {"bin_edges": edges.tolist(), "bin_counts": counts.tolist()}
++    return reference
++
++
++def psi(values: np.ndarray, reference: dict[str, dict[str, list]]) -> dict[str, float]:
++    """The Population Stability Index of each signal against the reference.
++
++    .. math::
++
++        \\mathrm{PSI} = \\sum_b (a_b - e_b) \\ln \\frac{a_b}{e_b}
++
++    where:
++
++    - :math:`a_b` is the share of the recent readings in bin :math:`b`,
++    - :math:`e_b` is the share of the reference readings in bin :math:`b`.
++
++    Both shares add one reading to each bin, and readings beyond the outer
++    edges count in the outer bins. Values below 0.10 are stable, values
++    between 0.10 and 0.25 call for attention and values above 0.25 mark a
++    significant shift.
++    """
++    values = np.atleast_2d(np.asarray(values, dtype=np.float64))
++    result = {}
++    for column, name in enumerate(SIGNALS):
++        if values.shape[0] == 0:
++            result[name] = 0.0
++            continue
++        edges = np.asarray(reference[name]["bin_edges"])
++        counts, _ = np.histogram(np.clip(values[:, column], edges[0], edges[-1]), bins=edges)
++        actual = (counts + LAPLACE_ALPHA) / (counts + LAPLACE_ALPHA).sum()
++        ref = np.asarray(reference[name]["bin_counts"], dtype=np.float64) + LAPLACE_ALPHA
++        expected = ref / ref.sum()
++        value = float(np.sum((actual - expected) * np.log(actual / expected)))
++        result[name] = value if math.isfinite(value) else 0.0
++    return result
++
++
++def drift_status(values: dict[str, float], samples: int) -> str:
++    """The band of the largest PSI, and ``warming up`` below 150 readings, as in ADR 0017."""
++    if samples < PSI_MIN_SAMPLES:
++        return "warming up"
++    top = max(values.values())
++    return "significant" if top > PSI_SIGNIFICANT else "warning" if top >= PSI_WARNING else "stable"
++
++
++# ----------------------------------------------------------------- the fleet
++def simulate_fleet(scenario: str = "healthy", n_pumps: int = 15, n_ticks: int = 1800, seed: int = 0) -> dict[str, np.ndarray]:
++    """Demo-paced telemetry for a fleet, under one of the four scenarios of ``simulator/scenario.py``.
++
++    - ``healthy`` keeps all pumps healthy.
++    - ``seasonal_drift`` swings the ambient temperature by 8 degrees on a 180-tick sine wave.
++    - ``fleet_expansion`` adds three pumps at tick 60, whose degradation climbs by 0.001 per tick to 0.20.
++    - ``real_failure`` forces pump P-07 into DEGRADING at tick 30, FAILING at tick 90 and FAILED at tick 150.
++
++    The result maps pump IDs to readings, one row per tick in the order of ``SIGNALS``.
++    """
++    if scenario not in SCENARIOS:
++        raise ValueError(f"scenario must be one of {', '.join(SCENARIOS)}, not {scenario!r}.")
++    if not 1 <= n_pumps <= 99:
++        raise ValueError(f"n_pumps must lie between 1 and 99, not {n_pumps}.")
++    if not 10 <= n_ticks <= 20_000:
++        raise ValueError(f"n_ticks must lie between 10 and 20000, not {n_ticks}.")
++    rng = np.random.default_rng(seed)
++    t = np.arange(n_ticks)
++    ambient = AMBIENT + (8.0 * np.sin(2 * np.pi * (t % 180) / 180) if scenario == "seasonal_drift" else 0.0)
++    fleet = {}
++    for index in range(n_pumps):
++        pump_id = f"P-{index:02d}"
++        path = np.zeros(n_ticks)
++        target = "P-07" if n_pumps > 7 else f"P-{n_pumps - 1:02d}"  # the last pump in a small fleet
++        if scenario == "real_failure" and pump_id == target:
++            path = np.ones(n_ticks)
++            path[:150] = degradation_path((Stage(0, 0, 30), Stage(DEGRADING.rate, DEGRADING.ceiling, 60), Stage(FAILING.rate, FAILING.ceiling, 60)))[: min(150, n_ticks)]
++        fleet[pump_id] = sensor_readings(path, rng, ambient)
++    if scenario == "fleet_expansion" and n_ticks > 60:
++        for extra in range(3):
++            pump_id = f"P-{n_pumps + extra:02d}"
++            path = np.minimum(0.001 * np.arange(1, n_ticks - 60 + 1), 0.20)
++            fleet[pump_id] = sensor_readings(path, rng, ambient[60:] if np.ndim(ambient) else ambient)
++    return fleet
++
++
++def fleet_csv(fleet: dict[str, np.ndarray]) -> str:
++    """A fleet as CSV text with the columns pump_id, tick and the four signals."""
++    out = io.StringIO()
++    writer = csv.writer(out, lineterminator="\n")
++    writer.writerow(("pump_id", "tick") + SIGNALS)
++    longest = max(len(readings) for readings in fleet.values())
++    for pump_id, readings in fleet.items():
++        offset = longest - len(readings)  # pumps that join late start later
++        for tick, row in enumerate(readings):
++            writer.writerow([pump_id, tick + offset] + [f"{v:.4f}" for v in row])
++    return out.getvalue()
++
++
++def read_fleet(text: str) -> dict[str, np.ndarray]:
++    """Read telemetry CSV text into readings per pump, in the order of the rows.
++
++    The columns are pump_id and the four signals. Other columns, such as a
++    tick or a time stamp, are ignored. Rows of one pump must be in time order.
++    """
++    reader = csv.DictReader(io.StringIO(text.strip()))
++    if reader.fieldnames is None:
++        raise ValueError("The telemetry table is empty. Give a CSV text with a header row.")
++    header = [name.strip() for name in reader.fieldnames]
++    missing = [name for name in ("pump_id",) + SIGNALS if name not in header]
++    if missing:
++        raise ValueError(f"The telemetry table lacks the columns {', '.join(missing)}. Add them to the header row.")
++    rows: dict[str, list[list[float]]] = {}
++    for number, row in enumerate(reader, start=2):
++        row = {k.strip(): v for k, v in row.items() if k is not None}
++        try:
++            values = [float(row[name]) for name in SIGNALS]
++        except (TypeError, ValueError):
++            raise ValueError(f"Row {number} of the telemetry table has a value that is not a number. Fix or remove it.") from None
++        if not all(math.isfinite(v) for v in values):
++            raise ValueError(f"Row {number} of the telemetry table has a missing or infinite value. Fix or remove it.")
++        rows.setdefault(row["pump_id"].strip(), []).append(values)
++    if not rows:
++        raise ValueError("The telemetry table has no data rows.")
++    if len(rows) > 500:
++        raise ValueError(f"The telemetry table has {len(rows)} pumps, and the limit is 500.")
++    return {pump: np.array(values) for pump, values in rows.items()}
++
++
++@dataclass(frozen=True)
++class PumpReport:
++    pump_id: str
++    readings: int
++    probability: float
++    drift: dict[str, float]
++    status: str
++
++
++def monitor(fleet: dict[str, np.ndarray], trained: Trained, reference: dict) -> tuple[list[PumpReport], PumpReport]:
++    """Score the latest reading of each pump and measure its drift over the last hour.
++
++    The fleet line pools the last hour of all pumps, as the fleet PSI of
++    ``lambda_fleet_psi`` does, and carries the mean failure probability.
++    """
++    reports, pooled = [], []
++    for pump_id, readings in fleet.items():
++        recent = readings[-PSI_WINDOW_TICKS:]
++        values = psi(recent, reference)
++        probability = float(trained.probability(latest_features(readings))[0])
++        reports.append(PumpReport(pump_id, len(readings), probability, values, drift_status(values, len(recent))))
++        pooled.append(recent)
++    data = np.vstack(pooled)
++    values = psi(data, reference)
++    mean = float(np.mean([r.probability for r in reports]))
++    return reports, PumpReport("fleet", len(data), mean, values, drift_status(values, len(data)))
+diff --git a/pytest.ini b/pytest.ini
+new file mode 100644
+index 0000000000000000000000000000000000000000..5ee6477165727539aa0701c22b47da2ceaedeff5
+--- /dev/null
++++ b/pytest.ini
+@@ -0,0 +1,2 @@
++[pytest]
++testpaths = tests
+diff --git a/requirements.txt b/requirements.txt
+index 573e6d9968666c8026e6ceff226e4a85f8f37f6a..0f0589ffd9dbb7d1c3fa8112ca36a5344d3388cc 100644
+--- a/requirements.txt
++++ b/requirements.txt
+@@ -1,17 +1,2 @@
+-# Runtime dependencies for the ML Observability Pipeline.
+-#
+-# Kept minimal on purpose. Each new line should be justified in the session
+-# log that added it; see DEV_NORMS section 6.2.
+-#
+-# Dev-only deps (pytest, ruff, mypy, etc.) will land in requirements-dev.txt
+-# once we add CI or a dev_workflow session declares them.
+-
+-PyYAML>=6.0                # simulator/config.py + local_runtime/config.py — config-yaml session 2026-05-25
+-aiomqtt>=2.0               # simulator/publisher.py + local_runtime/subscriber.py — mqtt session 2026-05-25; asyncio-native wrapper around paho-mqtt by the same maintainer (see ADR 0003)
+-paho-mqtt>=2.0             # transitive dep of aiomqtt; pinned explicitly so cert/QoS knobs we use are visible in this file
+-numpy>=1.26                # shared/features.py — pure-numpy rolling mean/std for the 8-feature extractor (mode-parity boundary; see ADR 0005). local_runtime session 2026-05-29.
+-influxdb-client[async]>=1.40  # local_runtime/influx_writer.py — official Python client for InfluxDB v2.x with the [async] extra (aiohttp-backed InfluxDBClientAsync). The [async] extra is load-bearing per Gemini Q4 of the 2026-05-29 review. local_runtime session 2026-05-29.
+-scikit-learn>=1.4         # shared/score.py — HistGradientBoostingClassifier.predict_proba for the live scorer (real model lands in shared/score via shared.score._load_classifier). model session 2026-06-01.
+-joblib>=1.3               # transitive of scikit-learn but pinned explicitly because shared/score.py uses joblib.load directly to read the trained bundle written by model.train.write_artifacts. model session 2026-06-01.
+-boto3>=1.34               # lambda_scorer/handler.py (DynamoDB per ADR 0010) + dashboards_adapter/handler.py (BatchGetItem per ADR 0014). NOT bundled in the deploy zips — the Lambda runtime provides it; bundling botocore would blow the 50 MB direct-upload limit (infra session 2026-06-04). Local dev/test dep only.
+-pyarrow>=14.0               # lambda_s3_batcher/handler.py — Parquet writer (ADR 0015; no pandas). Bundled for Lambda via scripts/batcher_requirements.txt (pinned ==24.0.0 there); this line covers local tests. cold-path session 2026-06-04.
++numpy==2.4.1
++scikit-learn==1.10.0
+diff --git a/tests/conftest.py b/tests/conftest.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..8982b6e723c8f9c8eb6cfa4a95bdec6838e8abcf
+--- /dev/null
++++ b/tests/conftest.py
+@@ -0,0 +1,5 @@
++import sys
++from pathlib import Path
++
++# The workflow and the page import as top-level modules, as on PERD.
++sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+diff --git a/tests/test_perd_checks.py b/tests/test_perd_checks.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..7d76b5e4b00b1a2a0d9e74994c8056f10ee14892
+--- /dev/null
++++ b/tests/test_perd_checks.py
+@@ -0,0 +1,44 @@
++"""PERD's pre-publish checks, run locally. Copy this file unchanged."""
++
++import tomllib
++from pathlib import Path
++
++from perd_worker.compiler import compile_contract
++
++import workflow
++
++ROOT = Path(__file__).resolve().parents[1]
++
++
++def test_the_operations_compile_as_on_perd():
++    assert workflow.workflow.ops
++    assert compile_contract("rework", workflow.workflow) is not None
++
++
++def test_perd_toml_passes_the_build_schema():
++    data = tomllib.loads((ROOT / "perd.toml").read_text())
++    assert set(data) <= {"compute", "workflow"}
++    assert set(data["compute"]) <= {"class", "disk"}
++    assert data["compute"]["class"] in {"small", "medium", "large", "gpu_t4"}
++    meta = data["workflow"]
++    assert set(meta) <= {"summary", "tags", "category", "license", "homepage"}
++    assert 0 < len(meta["summary"]) <= 500
++    assert len(meta["tags"]) <= 12 and all(len(tag) <= 32 for tag in meta["tags"])
++    assert all(len(meta.get(key, "")) <= 200 for key in ("category", "license", "homepage"))
++
++
++def test_the_requirements_leave_perd_worker_to_the_build():
++    lines = (ROOT / "requirements.txt").read_text().splitlines()
++    assert not any(line.strip().lower().startswith(("perd-worker", "perd_worker")) for line in lines)
++
++
++def test_the_icon_is_within_the_limit():
++    icon = ROOT / "favicon.ico"
++    assert not icon.exists() or icon.stat().st_size <= 256 * 1024
++
++
++def test_the_page_renders_and_runs_an_operation():
++    from perdlit._script import check_page
++
++    summary = check_page("page", "workflow")
++    assert summary["buttons"]
+diff --git a/tests/test_pumpwatch.py b/tests/test_pumpwatch.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..522cde96d3217db2af5f2ca661b6f44e6c8da2fb
+--- /dev/null
++++ b/tests/test_pumpwatch.py
+@@ -0,0 +1,150 @@
++"""Tests of the method, with the original code of the repository as the reference."""
++
++import importlib.util
++import sys
++from pathlib import Path
++
++import numpy as np
++import pytest
++
++import pumpwatch as pw
++
++ROOT = Path(__file__).resolve().parents[1]
++
++
++def original_pump_module():
++    """simulator/pump.py alone, without the MQTT imports of its package."""
++    spec = importlib.util.spec_from_file_location("original_pump", ROOT / "simulator" / "pump.py")
++    module = importlib.util.module_from_spec(spec)
++    sys.modules["original_pump"] = module  # dataclasses look the module up by name
++    spec.loader.exec_module(module)
++    return module
++
++
++def test_degradation_path_matches_the_original_pump():
++    op = original_pump_module()
++    stages = (pw.Stage(0.0, 0.05, 40), pw.Stage(0.004, 0.30, 90), pw.Stage(0.004, 0.85, 200))
++    profiles = {
++        op.PumpState.HEALTHY: op.StateProfile(0.0, 0.05, 40),
++        op.PumpState.DEGRADING: op.StateProfile(0.004, 0.30, 90),
++        op.PumpState.FAILING: op.StateProfile(0.004, 0.85, 200),
++    }
++    pump = op.Pump("P-01", seed=1, profiles=profiles)
++    original = []
++    for _ in range(sum(s.dwell for s in stages)):
++        pump.step()
++        original.append(pump.degradation)
++    assert pump.state is op.PumpState.FAILED
++    # The original records the degradation after the transition of the last tick, which pins it to 1.0.
++    assert np.allclose(pw.degradation_path(stages)[:-1], original[:-1])
++    assert original[-1] == 1.0
++
++
++def test_sensor_noise_matches_the_original_model():
++    op = original_pump_module()
++    for d in (0.0, 0.25, 0.9):
++        pump = op.Pump("P-02", seed=3, initial_degradation=d, profiles={op.PumpState.HEALTHY: op.StateProfile(0.0, 1.0, 10**9)})
++        original = np.array([[r[s] for s in pw.SIGNALS] for r in (pump.step() for _ in range(20_000))])
++        ours = pw.sensor_readings(np.full(20_000, d), np.random.default_rng(3))
++        assert np.allclose(ours.mean(axis=0), original.mean(axis=0), rtol=0.01, atol=0.003)
++        assert np.allclose(ours.std(axis=0), original.std(axis=0), rtol=0.05)
++
++
++def test_features_match_shared_features():
++    from shared.features import FEATURE_NAMES, extract_features
++
++    assert pw.FEATURE_NAMES == FEATURE_NAMES
++    readings = pw.sensor_readings(np.linspace(0, 0.4, 600), np.random.default_rng(0))
++    ticks = np.array([0, 5, 148, 149, 150, 333, 599])
++    ours = pw.features_at(readings, ticks)
++    for row, t in zip(ours, ticks):
++        window = [dict(zip(pw.SIGNALS, r)) for r in readings[max(0, t - 149) : t + 1]]
++        expected = extract_features(window)
++        assert np.allclose(row, [expected[n] for n in FEATURE_NAMES])
++
++
++def test_psi_matches_shared_drift():
++    from shared.drift import compute_psi
++
++    reference = pw.reference_distribution(0)
++    for scenario in pw.SCENARIOS:
++        fleet = pw.simulate_fleet(scenario, n_pumps=9, n_ticks=400, seed=2)
++        readings = np.vstack(list(fleet.values()))
++        expected = compute_psi([dict(zip(pw.SIGNALS, r)) for r in readings], {"features": reference})
++        assert pw.psi(readings, reference) == pytest.approx(expected)
++
++
++def test_reference_has_ten_equal_bins_per_signal():
++    reference = pw.reference_distribution(0)
++    assert set(reference) == set(pw.SIGNALS)
++    for entry in reference.values():
++        assert len(entry["bin_edges"]) == 11 and len(entry["bin_counts"]) == 10
++        assert sum(entry["bin_counts"]) == 15 * 1800
++        assert np.all(np.diff(entry["bin_edges"]) > 0)
++
++
++def test_training_pump_labels_follow_the_48_hour_horizon():
++    pump = pw.simulate_pump("P-00", healthy_dwell=90_000, seed=0)
++    assert pump.failure_tick == 90_000 + pw.HORIZON_TICKS + 200 - 1
++    assert pump.ticks[0] == 150 and np.all(np.diff(pump.ticks) == 30) and pump.ticks[-1] < pump.failure_tick
++    assert np.array_equal(pump.y, (pump.failure_tick - pump.ticks <= pw.HORIZON_TICKS).astype(int))
++    assert 0 < pump.y.mean() < 1
++
++
++def test_the_classifier_reproduces_the_published_auc():
++    """The original reports a held-out ROC AUC of about 0.997 for 30 pumps and seed 0."""
++    trained = pw.train_fleet(30, 6, 0)
++    scores = trained.scores
++    assert scores["Gradient boosting"].auc == pytest.approx(0.9975, abs=0.0015)
++    assert scores["Logistic regression"].auc > 0.99
++    assert scores["Vibration mean rule"].auc > 0.99
++
++
++def test_monitor_flags_the_failing_pump_and_the_drift():
++    trained = pw.train_fleet(12, 3, 0)
++    reference = pw.reference_distribution(0)
++    reports, fleet = pw.monitor(pw.simulate_fleet("real_failure", 15, 1800, 0), trained, reference)
++    by_id = {r.pump_id: r for r in reports}
++    assert by_id["P-07"].probability > 0.9 and by_id["P-07"].status == "significant"
++    healthy = [r for r in reports if r.pump_id != "P-07"]
++    assert max(r.probability for r in healthy) < 0.1
++    assert all(r.status == "stable" for r in healthy)
++    _, seasonal = pw.monitor(pw.simulate_fleet("seasonal_drift", 15, 1800, 0), trained, reference)
++    assert seasonal.drift["bearing_temp"] > pw.PSI_SIGNIFICANT and seasonal.status == "significant"
++    _, healthy_fleet = pw.monitor(pw.simulate_fleet("healthy", 15, 1800, 1), trained, reference)
++    assert healthy_fleet.status == "stable"
++    reports, _ = pw.monitor(pw.simulate_fleet("fleet_expansion", 15, 1800, 0), trained, reference)
++    assert len(reports) == 18 and {r.status for r in reports[-3:]} == {"significant"}
++
++
++def test_fleet_csv_round_trip():
++    fleet = pw.simulate_fleet("fleet_expansion", 3, 100, 0)
++    text = pw.fleet_csv(fleet)
++    back = pw.read_fleet(text)
++    assert list(back) == list(fleet)
++    assert all(np.allclose(back[k], fleet[k], atol=1e-4) for k in fleet)
++    assert text.splitlines()[0] == "pump_id,tick,vibration_amp,bearing_temp,motor_current,rpm"
++
++
++@pytest.mark.parametrize(
++    "text, message",
++    [
++        ("", "empty"),
++        ("pump_id,rpm\nP-01,1800\n", "lacks the columns"),
++        ("pump_id,vibration_amp,bearing_temp,motor_current,rpm\nP-01,0.3,x,4,1800\n", "not a number"),
++        ("pump_id,vibration_amp,bearing_temp,motor_current,rpm\nP-01,0.3,nan,4,1800\n", "missing or infinite"),
++        ("pump_id,vibration_amp,bearing_temp,motor_current,rpm\n", "no data rows"),
++    ],
++)
++def test_read_fleet_names_the_problem(text, message):
++    with pytest.raises(ValueError, match=message):
++        pw.read_fleet(text)
++
++
++def test_simulate_fleet_checks_its_arguments():
++    with pytest.raises(ValueError, match="scenario"):
++        pw.simulate_fleet("flood")
++    with pytest.raises(ValueError, match="n_ticks"):
++        pw.simulate_fleet("healthy", 3, 5)
++    with pytest.raises(ValueError, match="n_test_pumps"):
++        pw.check_split(10, 9)
+diff --git a/tests/test_workflow.py b/tests/test_workflow.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..383e6451e2ef50f3c8e2d7a5e9885619a59616e2
+--- /dev/null
++++ b/tests/test_workflow.py
+@@ -0,0 +1,100 @@
++"""Tests of the operations, called as the PERD worker calls them."""
++
++import asyncio
++
++import pytest
++from perd_worker.compiler import compile_contract
++
++import pumpwatch as pw
++import workflow
++
++
++def collect(stream):
++    async def run():
++        return [item async for item in stream]
++
++    return asyncio.run(run())
++
++
++def check_types(name, rows):
++    types = workflow.workflow.ops[name].output_item_types
++    assert rows and all(tuple(type(v) for v in row) == types for row in rows)
++
++
++def test_the_operations_compile_as_on_perd():
++    assert compile_contract("pump_condition_monitor", workflow.workflow) is not None
++    assert sorted(workflow.workflow.ops) == ["monitor", "simulate", "train", "watch"]
++
++
++def test_train_streams_pumps_scores_and_a_trace():
++    rows = collect(workflow.train(n_pumps=8, n_test_pumps=2, seed=1))
++    check_types("train", rows)
++    kinds = [row[0] for row in rows]
++    assert kinds.count("pump") == 8 and kinds.count("score") == 3 and kinds.count("trace") > 100
++    assert [row[6] for row in rows if row[0] == "pump"] == [1.0, 1.0] + [0.0] * 6
++    scores = {row[2]: row[3] for row in rows if row[0] == "score"}
++    assert set(scores) == set(pw.MODELS) and all(0.9 < auc <= 1 for auc in scores.values())
++    trace = [row for row in rows if row[0] == "trace"]
++    assert all(row[3] < 0 for row in trace) and trace[-1][5] == 1.0
++
++
++def test_train_repeats_itself_for_one_seed():
++    assert collect(workflow.train(n_pumps=5, n_test_pumps=1, seed=4)) == collect(workflow.train(n_pumps=5, n_test_pumps=1, seed=4))
++
++
++def test_simulate_returns_csv_text():
++    text = asyncio.run(workflow.simulate(scenario="healthy", n_pumps=2, n_ticks=20, seed=0))
++    assert isinstance(text, str) and len(text.splitlines()) == 41
++    assert set(pw.read_fleet(text)) == {"P-00", "P-01"}
++
++
++def test_monitor_scores_the_default_example():
++    rows = collect(workflow.monitor(train_pumps=10))
++    check_types("monitor", rows)
++    pumps = {row[1]: row for row in rows if row[0] == "pump"}
++    assert len(pumps) == 15 and [row[0] for row in rows][-1] == "fleet"
++    assert pumps["P-07"][3] > 0.9 and pumps["P-07"][8] == "significant"
++    assert pumps["P-00"][3] < 0.1 and pumps["P-00"][8] == "stable"
++
++
++def test_monitor_reads_an_uploaded_table():
++    text = pw.fleet_csv(pw.simulate_fleet("healthy", 2, 100, 3))
++    rows = collect(workflow.monitor(telemetry=text, train_pumps=10))
++    pumps = [row for row in rows if row[0] == "pump"]
++    assert [row[1] for row in pumps] == ["P-00", "P-01"]
++    assert all(row[2] == 100 and row[8] == "warming up" for row in pumps)
++
++
++def test_watch_answers_each_reading():
++    fleet = pw.simulate_fleet("real_failure", 8, 200, 0)
++
++    async def readings():
++        for tick in range(200):
++            for pump_id in ("P-00", "P-07"):
++                yield (pump_id, *map(float, fleet[pump_id][tick]))
++
++    async def run():
++        return [row async for row in workflow.watch(readings(), train_pumps=10)]
++
++    rows = asyncio.run(run())
++    check_types("watch", rows)
++    assert len(rows) == 400
++    last = {row[0]: row for row in rows[-2:]}
++    assert last["P-07"][1] == 200 and last["P-07"][2] > 0.9 and last["P-07"][4] == "significant"
++    assert last["P-00"][2] < 0.1 and last["P-00"][4] == "stable"
++    assert rows[0][4] == "warming up"
++
++
++@pytest.mark.parametrize(
++    "call, message",
++    [
++        (lambda: collect(workflow.train(n_pumps=2)), "n_pumps"),
++        (lambda: collect(workflow.train(n_pumps=10, n_test_pumps=9)), "n_test_pumps"),
++        (lambda: collect(workflow.monitor(train_pumps=5)), "train_pumps"),
++        (lambda: collect(workflow.monitor(telemetry="a,b\n1,2\n", train_pumps=10)), "lacks the columns"),
++        (lambda: asyncio.run(workflow.simulate(scenario="flood")), "scenario"),
++    ],
++)
++def test_operations_reject_bad_arguments(call, message):
++    with pytest.raises(ValueError, match=message):
++        call()
+diff --git a/workflow.py b/workflow.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..5ce47b49a7f64c106339fc2c72bf9f1e4f7b86a2
+--- /dev/null
++++ b/workflow.py
+@@ -0,0 +1,196 @@
++"""Pump condition monitoring as a PERD workflow.
++
++Four operations serve the method of the ML Observability Pipeline by Adar.
++
++- ``train`` simulates a fleet of pumps to failure, trains the gradient boosting classifier and scores it with two benchmarks on held-out pumps.
++- ``simulate`` writes demo-paced telemetry for a fleet under one of four scenarios, as CSV text.
++- ``monitor`` scores the latest failure probability of each pump in a telemetry table and measures the drift of its sensors.
++- ``watch`` does the same for a live stream of readings, one answer per reading.
++
++The method lives in ``pumpwatch.py``. Importing this module trains nothing and reads no data.
++"""
++
++from __future__ import annotations
++
++import asyncio
++import functools
++import math
++import threading
++from collections import deque
++from typing import Any, AsyncIterator, Iterator
++
++from perd_worker import WorkflowStreamInput, WorkflowStreamOutput, workflow
++
++TRACE_POINTS = 300
++
++
++def _check(name: str, value: float, low: float, high: float) -> None:
++    if not (isinstance(value, (int, float)) and math.isfinite(value) and low <= value <= high):
++        raise ValueError(f"{name} must lie between {low} and {high}, not {value}.")
++
++
++async def _from_thread(items: Iterator[Any]) -> AsyncIterator[Any]:
++    """Run a blocking iterator in a thread, so the worker stays responsive.
++
++    The thread stops at its next item after the caller cancels the job.
++    """
++    loop = asyncio.get_running_loop()
++    queue: asyncio.Queue[Any] = asyncio.Queue()
++    cancelled = threading.Event()
++    finished = object()
++
++    def work() -> None:
++        try:
++            for item in items:
++                if cancelled.is_set():
++                    return
++                loop.call_soon_threadsafe(queue.put_nowait, item)
++        finally:
++            if not cancelled.is_set():
++                loop.call_soon_threadsafe(queue.put_nowait, finished)
++
++    task = asyncio.ensure_future(asyncio.to_thread(work))
++    try:
++        while (item := await queue.get()) is not finished:
++            yield item
++        await task  # raises the error of the thread, if any
++    finally:
++        cancelled.set()
++
++
++@functools.lru_cache(maxsize=4)
++def _trained(n_pumps: int, seed: int):
++    """The classifier for a training fleet, kept in memory between calls."""
++    import pumpwatch as pw
++
++    return pw.train_fleet(n_pumps, max(1, n_pumps // 5), seed)
++
++
++@functools.lru_cache(maxsize=4)
++def _reference(seed: int) -> dict:
++    import pumpwatch as pw
++
++    return pw.reference_distribution(seed)
++
++
++def _train_rows(n_pumps: int, n_test_pumps: int, seed: int) -> Iterator[tuple]:
++    import numpy as np
++
++    import pumpwatch as pw
++
++    pumps = []
++    for index, pump in enumerate(pw.training_pumps(n_pumps, seed)):
++        pumps.append(pump)
++        dwell_hours = pump.healthy_dwell * pw.TICK_SECONDS / 3600
++        test = 1.0 if index < n_test_pumps else 0.0
++        yield "pump", index + 1, pump.pump_id, float(len(pump.y)), float(pump.y.mean()), dwell_hours, test
++    trained = pw.train(pumps[n_test_pumps:], pumps[:n_test_pumps], seed)
++    for rank, name in enumerate(pw.MODELS, 1):
++        s = trained.scores[name]
++        yield "score", rank, name, s.auc, s.accuracy, s.average_precision, 0.0
++    first = trained.test_pumps[0]
++    keep = np.unique(np.linspace(0, len(first.y) - 1, TRACE_POINTS).astype(int))
++    probability = trained.probability(first.X[keep])
++    hours = first.hours_to_failure[keep]
++    for i, k in enumerate(keep):
++        yield "trace", int(k), first.pump_id, float(-hours[i]), float(probability[i]), float(first.y[k]), float(first.X[k, 4])
++
++
++@workflow.output_stream
++async def train(
++    n_pumps: int = 30, n_test_pumps: int = 6, seed: int = 0
++) -> WorkflowStreamOutput[str, int, str, float, float, float, float]:
++    """Simulate a fleet to failure, train the classifier and score it on held-out pumps.
++
++    The first ``n_test_pumps`` pumps are held out, as in the original training script. The answers are rows of seven fields, and field 0 names their kind.
++
++    - ``("pump", number, pump ID, samples, positive share, healthy hours, 1 if held out else 0)``
++    - ``("score", rank, model, ROC AUC, accuracy, average precision, 0)`` for the classifier and the two benchmarks
++    - ``("trace", sample, pump ID, hours relative to failure, probability, label, five-minute mean vibration)`` for the first held-out pump
++    """
++    _check("n_pumps", n_pumps, 4, 200)
++    _check("seed", seed, 0, 100_000)
++    import pumpwatch as pw
++
++    pw.check_split(n_pumps, n_test_pumps)
++    async for row in _from_thread(_train_rows(n_pumps, n_test_pumps, seed)):
++        yield row
++
++
++@workflow.unary
++async def simulate(scenario: str = "real_failure", n_pumps: int = 15, n_ticks: int = 1800, seed: int = 0) -> str:
++    """Telemetry of a demo-paced fleet as CSV text, with the columns pump_id, tick and the four signals.
++
++    ``scenario`` is ``healthy``, ``seasonal_drift``, ``fleet_expansion`` or ``real_failure``. A tick lasts two seconds, so 1800 ticks cover one hour.
++    """
++    import pumpwatch as pw
++
++    _check("seed", seed, 0, 100_000)
++    fleet = await asyncio.to_thread(pw.simulate_fleet, scenario, n_pumps, n_ticks, seed)
++    return pw.fleet_csv(fleet)
++
++
++def _monitor_rows(telemetry: str, scenario: str, n_pumps: int, n_ticks: int, seed: int, train_pumps: int) -> Iterator[tuple]:
++    import pumpwatch as pw
++
++    fleet = pw.read_fleet(telemetry) if telemetry.strip() else pw.simulate_fleet(scenario, n_pumps, n_ticks, seed)
++    yield "progress", "training", 0, 0.0, 0.0, 0.0, 0.0, 0.0, "The classifier trains on a simulated fleet."
++    trained = _trained(train_pumps, 0)
++    auc = trained.scores[pw.MODELS[0]].auc
++    yield "progress", "trained", train_pumps, auc, 0.0, 0.0, 0.0, 0.0, "Held-out ROC AUC of the classifier."
++    reports, fleet_line = pw.monitor(fleet, trained, _reference(0))
++    for r in reports + [fleet_line]:
++        kind = "fleet" if r is fleet_line else "pump"
++        yield kind, r.pump_id, r.readings, r.probability, *(r.drift[s] for s in pw.SIGNALS), r.status
++
++
++@workflow.output_stream
++async def monitor(
++    telemetry: str = "",
++    scenario: str = "real_failure",
++    n_pumps: int = 15,
++    n_ticks: int = 1800,
++    seed: int = 0,
++    train_pumps: int = 30,
++) -> WorkflowStreamOutput[str, str, int, float, float, float, float, float, str]:
++    """Score the failure probability of each pump and measure the drift of its sensors.
++
++    ``telemetry`` is CSV text with the columns pump_id, vibration_amp, bearing_temp, motor_current and rpm, with the rows of each pump in time order and one reading every two seconds. Empty, it stands for a simulated fleet under ``scenario`` with ``n_pumps``, ``n_ticks`` and ``seed``. The classifier trains on ``train_pumps`` simulated pumps with seed 0, and stays in memory for later calls.
++
++    The probability belongs to the latest reading of a pump. The PSI compares the last hour of readings with a healthy reference, and the fleet row pools all pumps. The answers are ``(kind, pump ID, readings, probability, PSI of vibration, bearing temperature, motor current and speed, status)``, where kind is ``progress``, ``pump`` or ``fleet``.
++    """
++    _check("train_pumps", train_pumps, 10, 100)
++    _check("seed", seed, 0, 100_000)
++    if len(telemetry) > 50_000_000:
++        raise ValueError("The telemetry table is larger than 50 MB. Send the last hour of readings only.")
++    async for row in _from_thread(_monitor_rows(telemetry, scenario, n_pumps, n_ticks, seed, train_pumps)):
++        yield row
++
++
++@workflow.bi_di
++async def watch(
++    readings: WorkflowStreamInput[str, float, float, float, float], train_pumps: int = 30
++) -> WorkflowStreamOutput[str, int, float, float, str]:
++    """Score a live stream of readings, as the local runtime of the original does.
++
++    The input items are ``(pump ID, vibration amplitude, bearing temperature, motor current, speed in rpm)``, one every two seconds per pump. The answers are ``(pump ID, readings so far, failure probability, largest PSI over the last hour, drift status)``, one per reading.
++    """
++    _check("train_pumps", train_pumps, 10, 100)
++    import numpy as np
++
++    import pumpwatch as pw
++
++    trained = await asyncio.to_thread(_trained, train_pumps, 0)
++    reference = await asyncio.to_thread(_reference, 0)
++    windows: dict[str, deque] = {}
++    counts: dict[str, int] = {}
++    async for pump_id, *values in readings:
++        if not all(math.isfinite(v) for v in values):
++            raise ValueError(f"A reading of pump {pump_id} is missing or infinite. Send finite numbers only.")
++        window = windows.setdefault(pump_id, deque(maxlen=pw.PSI_WINDOW_TICKS))
++        window.append(values)
++        counts[pump_id] = counts.get(pump_id, 0) + 1
++        data = np.array(window)
++        probability = float(trained.probability(pw.latest_features(data[-pw.WINDOW_TICKS :]))[0])
++        drift = pw.psi(data, reference)
++        yield pump_id, counts[pump_id], probability, max(drift.values()), pw.drift_status(drift, len(data))
