@@ -1,0 +1,1352 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..b46308f3db3491b7ae07656a578fc920d0201cf7
+--- /dev/null
++++ b/CHANGELOG.md
+@@ -0,0 +1,8 @@
++# Changelog
++
++## 0.1.0
++
++- First version as a PERD workflow, built on the spare-parts demand forecast of Himanshu Surana.
++- Three operations run the backtest with the drift check, compute reorder points for the next lead time and return the synthetic demand table.
++- Uploaded weekly demand tables in CSV text replace the synthetic data when given.
++- The seed of the synthetic data and the service level of the stocking rule are arguments, and the backtest streams its progress window by window.
+diff --git a/README.md b/README.md
+index 7d6f5fc4136a88597d9458e2712de0ff64e2d637..dd8fcaadbdac992530390e2a80921cc45f4a9174 100644
+--- a/README.md
++++ b/README.md
+@@ -1,82 +1,90 @@
+-# Spare-parts demand forecasting
+-
+-Forecasting how many units of each spare part a service center will need over the part's supplier lead time, and checking whether the resulting stock would cover it. Everything here runs on **synthetic** data. I have built similar forecasting systems in production. This repo shows the method on invented data.
+-
+-- [METHOD.md](METHOD.md): the problem, approach, how it runs in production, and how it is evaluated.
+-- `parts_demand.py`: the method end to end. It generates intermittent demand per center and part, trains one gradient-boosted model across all series, backtests it against Croston-SBA and a 52-week average, and checks each center for drift.
+-
+-## Run it
+-
+-Needs Python 3.12 or newer (tested on 3.12).
+-
+-```
+-python3 -m venv .venv && . .venv/bin/activate
+-pip install -r requirements.txt
+-python parts_demand.py              # about a minute on a laptop
+-python parts_demand.py --no-change  # the same world without the injected change
+-python test_parts_demand.py         # checks: PSI, Croston-SBA, stock rule, equal stock, no look-ahead, drift
+-```
+-
+-## Results on synthetic data
+-
+-These numbers come from invented data. The run is seeded, so you get the same output.
+-
+-```
+-SYNTHETIC data: 720 center x part series, 208 weeks, lead times 2-8 weeks
+-Center x part weeks with zero demand: 82%
+-
+-Backtest on 8 matched windows, stock at the Poisson 95% quantile:
+-     method   mae   bias  fill_rate  cycle_service  avg_stock
+-      model 1.719 -0.119      0.871          0.878      4.614
+-croston_sba 1.760 -0.195      0.841          0.853      4.319
+-    avg_52w 1.767 -0.165      0.842          0.852      4.392
+-
+-Lowest MAE by window: model 6, avg_52w 2 (of 8).
+-Model closer than both baselines on 2259 / 5760 series-windows.
+-
+-Bias by window:
+- cutoff_week  model  croston_sba  avg_52w
+-         171 -0.040       -0.071   -0.044
+-         175 -0.153       -0.166   -0.148
+-         179 -0.275       -0.282   -0.258
+-         183 -0.287       -0.290   -0.264
+-         187 -0.108       -0.199   -0.174
+-         191 -0.045       -0.194   -0.158
+-         195 -0.002       -0.162   -0.126
+-         199 -0.009       -0.156   -0.114
+-
+-At equal stock (baselines scaled with hindsight to the model's average stock):
+-     method  scale  fill_rate  cycle_service  avg_stock
+-      model  1.000      0.871          0.878      4.614
+-croston_sba  1.097      0.860          0.868      4.614
+-    avg_52w  1.067      0.855          0.862      4.615
+-
+-Drift per center, reference period vs last 13 weeks:
+- center  fleet_change  share_ref  share_now psi_demand        flagged_by  changed (synthetic truth)
+-      0         0.520      0.155      0.282     0.1203 fleet, share, psi                       True
+-      1         0.481      0.165      0.313     0.1322 fleet, share, psi                       True
+-      2         0.538      0.084      0.190     0.0999      fleet, share                       True
+-      3         0.000      0.162      0.162     0.0002                 -                      False
+-      4         0.000      0.122      0.138     0.0073                 -                      False
+-      5         0.000      0.485      0.500     0.0022                 -                      False
+-      6         0.000      0.193      0.212     0.0025                 -                      False
+-      7         0.500      0.168      0.299     0.0979      fleet, share                       True
+-      8         0.000      0.158      0.168     0.0011                 -                      False
+-      9         0.000      0.149      0.149     0.0000                 -                      False
+-     10         0.000      0.126      0.136     0.0012                 -                      False
+-     11         0.000      0.154      0.151     0.0032                 -                      False
+-
+-Demand PSI with all centers pooled: 0.015 (stable).
+-```
+-
+-What I read from it:
+-
+-- Demand is intermittent. 82% of center and part weeks have none, and 59% of the weeks that do have demand need more than one unit (up to 25).
+-- The model has the lowest error. Its MAE is 2.3% below Croston-SBA's, and it has the lowest MAE in 6 of 8 windows, though it is closer than both baselines on only 39% of series-windows.
+-- Most of its fill-rate lead is extra stock. As run, it fills 87.1% of demand against 84.1% for Croston-SBA, but holds 7% more stock. At equal stock its lead shrinks to 1.1 points (87.1% against 86.0%).
+-- The under-forecast is the injected change. At cutoffs 179 and 183 all three methods sit at -26% to -29% bias, even though the fleet register already shows the larger fleet by 183. The model then recovers to under 1% by cutoff 195, while the baselines stay at -11% to -16%. With `--no-change`, bias is -0.1% to -3.3% for every method, yet cycle service still misses the 95% target by 3.7 to 5.1 points (89.9% to 91.3%), because demand is lumpier than the Poisson rule assumes. The next rule to try is a negative binomial quantile or the empirical lead-time distribution.
+-- Centers 0, 1, 2 and 7 take on older machines from week 180. The fleet register flags all four (+48% to +54%), and so does the share of weeks with demand, which rises by 78% to 127%. Nothing else is flagged, and with `--no-change` nothing is flagged at all. The register only sees machines added or removed. The share of weeks with demand is the signal that would catch the same machines breaking down more often. Demand PSI flags only 2 of the 4, and the other two sit just under 0.1: deciles of a mostly-zero series collapse onto zero. Pooled over all centers it reads 0.015, so check per center.
+-
+-## License
+-
+-MIT. See [LICENSE](LICENSE).
++# Spare-parts demand and stock
++
++This [PERD](https://perd.app) workflow forecasts the demand for spare parts at service centers over the supplier lead time of each part, and it sizes the stock that covers that demand. It adapts the [spare-parts demand forecast](https://github.com/himan2411/spare-parts-demand-forecast) of Himanshu Surana, released under the MIT licence. The original README is in [docs/UPSTREAM_README.md](docs/UPSTREAM_README.md), and the original description of the method stays in [METHOD.md](METHOD.md).
++
++## Method
++
++Demand for a spare part is intermittent. Most weeks see no demand, and a breakdown can need several units at once. The quantity that matters is the total demand over the lead time, because the stock on the shelf must cover it until a reorder arrives.
++
++- One gradient-boosted tree model with Poisson loss learns from all centers and parts at once, so sparse series borrow strength from similar ones.
++- The features describe recent and yearly demand, the share of weeks with demand, the average size of a non-zero week, the weeks since the last demand, the Croston-SBA rate, the lead time and the fleet size from the fleet register. They read only weeks up to the forecast origin.
++- A stocking rule turns the forecast into a reorder point, the Poisson quantile of the forecast at a chosen service level. The same rule applies to all methods.
++- A drift check compares the reference period, weeks 104 to 155, with the last 13 weeks for each center, on the fleet register, the share of weeks with demand and the population stability index of weekly demand.
++
++The reorder point $s$ of a series is the smallest whole number with
++
++$$P(X \le s) \ge q, \quad X \sim \mathrm{Poisson}(\hat{D}),$$
++
++where:
++
++- $\hat{D}$ is the forecast demand over the lead time, in units,
++- $q$ is the service level, 0.95 by default.
++
++## Operations
++
++| Operation | Purpose | Answers |
++| --- | --- | --- |
++| `backtest` | Scores the model, Croston-SBA and the 52-week average on rolling windows, and runs the drift check | A stream of window errors, scores, scores at equal stock and drift rows |
++| `reorder_points` | Forecasts the lead time after the last week and sizes the stock | CSV text with the forecasts and reorder points of the three methods |
++| `example_table` | Returns the synthetic demand table | CSV text in the upload format |
++
++The page runs the three operations, charts the error and bias by window, lists the drift check per center and exports the reorder points as a CSV file.
++
++## Input data
++
++The workflow opens with synthetic data, generated by the code of the original repository. The seed 3 with 12 centers and 60 parts gives exactly the data of the original. Real histories need a CSV file with one row per center, part and week, at least 80 weeks long. The drift check needs at least 169 weeks.
++
++| Column | Content |
++| --- | --- |
++| `center` | Integer label of the service center |
++| `part` | Integer label of the part |
++| `week` | Week number, from 0 without gaps |
++| `lead` | Supplier lead time of the part in weeks, from 1 to 26 |
++| `fleet` | Number of machines that the center serves in that week |
++| `demand` | Units used in that week |
++
++The method takes at most 255 centers, 255 parts and 5,000 series.
++
++## Accuracy on the synthetic data
++
++The backtest uses 8 cutoffs, 4 weeks apart, at the end of 208 weeks. At each cutoff the model trains only on lead times that ended by then, and all methods are scored on the same series and weeks. The hyperparameters are fixed in the code and are not tuned on these windows.
++
++| Forecast, seed 3 | MAE, units | Bias | Fill rate | Cycle service | Average stock, units |
++| --- | --- | --- | --- | --- | --- |
++| Gradient-boosted model | 1.719 | -11.9 % | 0.871 | 0.878 | 4.61 |
++| Croston-SBA | 1.760 | -19.5 % | 0.841 | 0.853 | 4.32 |
++| 52-week average | 1.767 | -16.5 % | 0.842 | 0.852 | 4.39 |
++| Published by the original, model | 1.719 | -11.9 % | 0.871 | 0.878 | 4.61 |
++
++The workflow reproduces the published table to the last digit. The model has an MAE 2.3 % below Croston-SBA and 2.7 % below the 52-week average. The model has no random initial weights, and its result does not depend on its random state. The variation that matters is the synthetic world itself, so the table below repeats the backtest over eight seeds of the data.
++
++| Eight data seeds, 0 to 7 | Range |
++| --- | --- |
++| MAE of the model below Croston-SBA | 0.6 % to 4.2 % |
++| MAE of the model below the 52-week average | 2.6 % to 5.9 % |
++| Fill rate, model | 0.856 to 0.884 |
++| Fill rate, Croston-SBA | 0.820 to 0.850 |
++| Fill rate, Croston-SBA scaled to the stock of the model | 0.848 to 0.876 |
++| Cycle service of the model at a 95 % target | 0.872 to 0.895 |
++
++The model beats both benchmarks on MAE for all eight seeds, but the margin is small. Most of its lead in fill rate is extra stock. With the baselines scaled with hindsight to the same average stock, the lead shrinks to 0.5 to 1.1 points. Without the injected change of fleet, three seeds give an MAE 0.4 % to 1.5 % below Croston-SBA. In all cases the cycle service stays several points below the 95 % target, because the demand is lumpier than the Poisson rule assumes. A negative binomial quantile or the empirical lead-time distribution would be the next rule to try.
++
++## Data terms
++
++All bundled data are synthetic and come from the code of the original repository. They describe no real business. Uploaded files stay within the run of the workflow.
++
++## Differences from the original
++
++- **Seed and size.** The seed, the number of centers and parts and the number of weeks of the synthetic data are arguments. The defaults reproduce the original data.
++- **Service level.** The service level of the stocking rule is an argument, 0.95 by default as in the original.
++- **Uploaded data.** A demand table in CSV text replaces the synthetic data when given, and the original labels of centers and parts are kept.
++- **Reorder points.** A new operation trains on the whole history and forecasts the lead time after the last week, the step that the original describes for production use.
++- **Equal stock.** Where no scale from 0 to 10 matches the stock of the model, the original stops with an error. The workflow reports a scale of -1 for that baseline instead.
++
++## Limits
++
++The evidence comes from synthetic data only. The Poisson stocking rule misses its service target on lumpy demand, and the drift check reads fixed weeks, 104 to 155, as its reference period.
++
++## Credits
++
++Method, code and synthetic data by Himanshu Surana, [himan2411/spare-parts-demand-forecast](https://github.com/himan2411/spare-parts-demand-forecast), MIT licence, copyright 2026 Himanshu Surana. See [LICENSE](LICENSE).
+diff --git a/docs/UPSTREAM_README.md b/docs/UPSTREAM_README.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..7d6f5fc4136a88597d9458e2712de0ff64e2d637
+--- /dev/null
++++ b/docs/UPSTREAM_README.md
+@@ -0,0 +1,82 @@
++# Spare-parts demand forecasting
++
++Forecasting how many units of each spare part a service center will need over the part's supplier lead time, and checking whether the resulting stock would cover it. Everything here runs on **synthetic** data. I have built similar forecasting systems in production. This repo shows the method on invented data.
++
++- [METHOD.md](METHOD.md): the problem, approach, how it runs in production, and how it is evaluated.
++- `parts_demand.py`: the method end to end. It generates intermittent demand per center and part, trains one gradient-boosted model across all series, backtests it against Croston-SBA and a 52-week average, and checks each center for drift.
++
++## Run it
++
++Needs Python 3.12 or newer (tested on 3.12).
++
++```
++python3 -m venv .venv && . .venv/bin/activate
++pip install -r requirements.txt
++python parts_demand.py              # about a minute on a laptop
++python parts_demand.py --no-change  # the same world without the injected change
++python test_parts_demand.py         # checks: PSI, Croston-SBA, stock rule, equal stock, no look-ahead, drift
++```
++
++## Results on synthetic data
++
++These numbers come from invented data. The run is seeded, so you get the same output.
++
++```
++SYNTHETIC data: 720 center x part series, 208 weeks, lead times 2-8 weeks
++Center x part weeks with zero demand: 82%
++
++Backtest on 8 matched windows, stock at the Poisson 95% quantile:
++     method   mae   bias  fill_rate  cycle_service  avg_stock
++      model 1.719 -0.119      0.871          0.878      4.614
++croston_sba 1.760 -0.195      0.841          0.853      4.319
++    avg_52w 1.767 -0.165      0.842          0.852      4.392
++
++Lowest MAE by window: model 6, avg_52w 2 (of 8).
++Model closer than both baselines on 2259 / 5760 series-windows.
++
++Bias by window:
++ cutoff_week  model  croston_sba  avg_52w
++         171 -0.040       -0.071   -0.044
++         175 -0.153       -0.166   -0.148
++         179 -0.275       -0.282   -0.258
++         183 -0.287       -0.290   -0.264
++         187 -0.108       -0.199   -0.174
++         191 -0.045       -0.194   -0.158
++         195 -0.002       -0.162   -0.126
++         199 -0.009       -0.156   -0.114
++
++At equal stock (baselines scaled with hindsight to the model's average stock):
++     method  scale  fill_rate  cycle_service  avg_stock
++      model  1.000      0.871          0.878      4.614
++croston_sba  1.097      0.860          0.868      4.614
++    avg_52w  1.067      0.855          0.862      4.615
++
++Drift per center, reference period vs last 13 weeks:
++ center  fleet_change  share_ref  share_now psi_demand        flagged_by  changed (synthetic truth)
++      0         0.520      0.155      0.282     0.1203 fleet, share, psi                       True
++      1         0.481      0.165      0.313     0.1322 fleet, share, psi                       True
++      2         0.538      0.084      0.190     0.0999      fleet, share                       True
++      3         0.000      0.162      0.162     0.0002                 -                      False
++      4         0.000      0.122      0.138     0.0073                 -                      False
++      5         0.000      0.485      0.500     0.0022                 -                      False
++      6         0.000      0.193      0.212     0.0025                 -                      False
++      7         0.500      0.168      0.299     0.0979      fleet, share                       True
++      8         0.000      0.158      0.168     0.0011                 -                      False
++      9         0.000      0.149      0.149     0.0000                 -                      False
++     10         0.000      0.126      0.136     0.0012                 -                      False
++     11         0.000      0.154      0.151     0.0032                 -                      False
++
++Demand PSI with all centers pooled: 0.015 (stable).
++```
++
++What I read from it:
++
++- Demand is intermittent. 82% of center and part weeks have none, and 59% of the weeks that do have demand need more than one unit (up to 25).
++- The model has the lowest error. Its MAE is 2.3% below Croston-SBA's, and it has the lowest MAE in 6 of 8 windows, though it is closer than both baselines on only 39% of series-windows.
++- Most of its fill-rate lead is extra stock. As run, it fills 87.1% of demand against 84.1% for Croston-SBA, but holds 7% more stock. At equal stock its lead shrinks to 1.1 points (87.1% against 86.0%).
++- The under-forecast is the injected change. At cutoffs 179 and 183 all three methods sit at -26% to -29% bias, even though the fleet register already shows the larger fleet by 183. The model then recovers to under 1% by cutoff 195, while the baselines stay at -11% to -16%. With `--no-change`, bias is -0.1% to -3.3% for every method, yet cycle service still misses the 95% target by 3.7 to 5.1 points (89.9% to 91.3%), because demand is lumpier than the Poisson rule assumes. The next rule to try is a negative binomial quantile or the empirical lead-time distribution.
++- Centers 0, 1, 2 and 7 take on older machines from week 180. The fleet register flags all four (+48% to +54%), and so does the share of weeks with demand, which rises by 78% to 127%. Nothing else is flagged, and with `--no-change` nothing is flagged at all. The register only sees machines added or removed. The share of weeks with demand is the signal that would catch the same machines breaking down more often. Demand PSI flags only 2 of the 4, and the other two sit just under 0.1: deciles of a mostly-zero series collapse onto zero. Pooled over all centers it reads 0.015, so check per center.
++
++## License
++
++MIT. See [LICENSE](LICENSE).
+diff --git a/docs/UPSTREAM_requirements.txt b/docs/UPSTREAM_requirements.txt
+new file mode 100644
+index 0000000000000000000000000000000000000000..19ccee2aca3fd40b02b74e1054056824eefc7165
+--- /dev/null
++++ b/docs/UPSTREAM_requirements.txt
+@@ -0,0 +1,4 @@
++numpy==2.5.4
++pandas==3.1.1
++scikit-learn==1.9.1
++scipy==1.18.1
+diff --git a/page.py b/page.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..5c33672969a8999181bb64c8dd0667ff46e86c9a
+--- /dev/null
++++ b/page.py
+@@ -0,0 +1,212 @@
++"""The page of the spare-parts demand workflow, with the data and settings on the left.
++
++The Backtest tab runs ``backtest`` and sets the model beside Croston-SBA and
++the 52-week average. The Reorder points tab runs ``reorder_points`` for the
++lead time after the last week. The Drift tab shows the check per center.
++"""
++
++import csv
++import io
++
++import perdlit as pl
++
++from workflow import backtest, example_table, reorder_points
++
++NAMES = {"model": "Gradient-boosted model", "croston_sba": "Croston-SBA", "avg_52w": "52-week average"}
++
++
++def run_line(run: pl.Run, idle: str) -> None:
++    """The state of a run in words."""
++    if run.state == "running":
++        pl.caption("Running. The results fill in as the answers arrive.")
++    elif run.state == "error":
++        pl.markdown(f"**The run failed.** `{run.error}`")
++    elif run.state == "done" and run.started_at and run.finished_at:
++        pl.caption(f"Finished in {run.finished_at - run.started_at:.0f} s.")
++    elif run.state == "detached":
++        pl.caption("The page restarted during this run. Run it again for its results.")
++    else:
++        pl.caption(idle)
++
++
++def rows_of(run: pl.Run, kind: str) -> list:
++    return [row for row in run.outputs if isinstance(row, (list, tuple)) and row[0] == kind]
++
++
++# --------------------------------------------------------------------- sidebar
++table, problem = "", None
++with pl.sidebar:
++    pl.header("Demand data")
++    source = pl.radio("Source", ["Synthetic example", "Upload CSV"], key="source")
++    seed, centers, parts, change = 3, 12, 60, True
++    if source == "Upload CSV":
++        uploaded = pl.file_uploader(
++            "Weekly demand",
++            type=["csv"],
++            key="upload",
++            help="Columns center, part, week, lead, fleet and demand, one row per center, part and week.",
++        )
++        if uploaded is not None:
++            table = uploaded.read().decode("utf-8", errors="replace")
++            if not table.strip():
++                problem = "The file is empty."
++        else:
++            problem = "Upload a CSV file to begin."
++    else:
++        seed = pl.number_input("Seed of the synthetic data", 0, 2**31 - 1, 3, 1, key="seed", help="The seed 3 gives the data of the original repository.")
++        centers = pl.number_input("Service centers", 1, 255, 12, 1, key="centers")
++        parts = pl.number_input("Parts", 1, 255, 60, 1, key="parts")
++        change = pl.checkbox("Older machines at a third of the centers from week 180", True, key="change")
++        if centers * parts > 5000:
++            problem = "Centers times parts must stay at or below 5000 series."
++
++    pl.header("Stock and backtest")
++    service = pl.slider("Service level", 0.5, 0.99, 0.95, 0.01, key="service", help="Share of reorder cycles in which the stock should cover the lead-time demand.")
++    windows = pl.number_input("Backtest windows", 1, 26, 8, 1, key="windows", help="Cutoffs 4 weeks apart, at the end of the history.")
++
++common = {"table": table, "seed": seed, "centers": centers, "parts": parts, "change": change}
++
++# ------------------------------------------------------------------------ page
++pl.title("Spare-parts demand and stock")
++pl.markdown(
++    "Forecasts of the demand for spare parts at service centers over the supplier **lead time** of each part, and the stock "
++    "that covers it. One gradient-boosted model with Poisson loss learns from all centers and parts at once. Croston-SBA, "
++    "the standard method for intermittent demand, and a plain 52-week average serve as benchmarks."
++)
++if problem:
++    pl.caption(problem)
++
++backtest_tab, reorder_tab, drift_tab = pl.tabs(["Backtest", "Reorder points", "Drift"], key="tabs")
++
++with backtest_tab:
++    run = pl.button(
++        "Run the backtest",
++        callable=backtest,
++        kwargs={**common, "windows": windows, "service": service},
++        key="backtest",
++        disabled=problem is not None,
++    )
++    run_line(run, "The default backtest trains 8 models and takes about 10 to 20 seconds.")
++    pl.progress(run, total=windows, field=1, where=(0, "window"))
++
++    columns = pl.columns(3)
++    for column, method in zip(columns, NAMES):
++        column.metric(f"MAE, {NAMES[method]}", run, field=2, fmt=".3f", where=[(0, "score"), (8, method)])
++    columns = pl.columns(3)
++    for column, method in zip(columns, NAMES):
++        column.metric(f"Fill rate, {NAMES[method]}", run, field=4, fmt=".3f", where=[(0, "score"), (8, method)])
++    pl.caption(
++        "MAE is the mean absolute error of the lead-time demand in units, over all series and windows. Fill rate is the share of "
++        "demand that the stock would have covered. On the synthetic data of the original, the model has an MAE 2.3 % below "
++        "Croston-SBA, and 0.6 % to 4.2 % below over eight seeds. Most of its lead in fill rate comes from extra stock."
++    )
++
++    pl.subheader("Scores at the chosen service level")
++    pl.feed(
++        run,
++        fields=[8, 2, 3, 4, 5, 6],
++        labels=["Method", "MAE (units)", "Bias", "Fill rate", "Cycle service", "Average stock (units)"],
++        where=(0, "score"),
++        height=170,
++        key="scores",
++        empty="The scores appear after the last window.",
++    )
++    pl.subheader("At equal stock")
++    pl.caption(
++        "The baselines are scaled with hindsight until their average stock matches that of the model. This shows the trade-off "
++        "between stock and fill, not a baseline that one could deploy. A scale of -1 means that no scale from 0 to 10 matches."
++    )
++    pl.feed(
++        run,
++        fields=[8, 2, 3, 4, 5],
++        labels=["Method", "Scale", "Fill rate", "Cycle service", "Average stock (units)"],
++        where=(0, "equal"),
++        height=170,
++        key="equal",
++        empty="The comparison appears after the last window.",
++    )
++    pl.subheader("Error by window")
++    pl.line_chart(
++        run,
++        x=2,
++        y=[3, 4, 5],
++        where=(0, "window"),
++        labels=["Cutoff week", "MAE (units)"],
++        legend=list(NAMES.values()),
++        key="mae_windows",
++    )
++    pl.subheader("Bias by window")
++    pl.line_chart(
++        run,
++        x=2,
++        y=[6, 7],
++        where=(0, "window"),
++        labels=["Cutoff week", "Bias"],
++        legend=["Gradient-boosted model", "Croston-SBA"],
++        key="bias_windows",
++    )
++    wins = rows_of(run, "wins")
++    data = rows_of(run, "data")
++    if data:
++        _, series, weeks, zero, *_ = data[-1]
++        pl.caption(f"{series} series over {weeks:.0f} weeks, {zero:.0%} of the series weeks without demand.")
++    if wins:
++        _, count, closer, lowest, *_ = wins[-1]
++        pl.caption(
++            f"The model has the lowest MAE in {lowest:.0f} of {count} windows, and it is closer than both baselines on "
++            f"{closer:.0%} of the series-windows."
++        )
++
++with reorder_tab:
++    points = pl.button(
++        "Compute reorder points",
++        callable=reorder_points,
++        kwargs={**common, "service": service},
++        key="reorder",
++        disabled=problem is not None,
++    )
++    run_line(points, "Training on the whole history takes a few seconds.")
++    pl.caption(
++        "The model trains on all lead times that end within the history and forecasts the lead time after the last week. "
++        "The reorder point is the Poisson quantile of the forecast at the chosen service level. On the synthetic data, cycle "
++        "service falls 4 to 5 points short of a 95 % target even without a change, because demand is lumpier than the Poisson "
++        "rule assumes."
++    )
++    if points.state == "done" and isinstance(points.result, str):
++        rows = list(csv.DictReader(io.StringIO(points.result)))
++        a, b, c = pl.columns(3)
++        a.metric("Stock, model (units)", sum(int(r["reorder_point_model"]) for r in rows))
++        b.metric("Stock, Croston-SBA (units)", sum(int(r["reorder_point_croston_sba"]) for r in rows))
++        c.metric("Stock, 52-week average (units)", sum(int(r["reorder_point_avg_52w"]) for r in rows))
++        pl.dataframe(rows, height=360)
++        pl.download(
++            "Download the reorder points", points.result.encode(), filename="reorder_points.csv", mime="text/csv", key="points_csv"
++        )
++
++with drift_tab:
++    pl.markdown(
++        "The drift check compares the reference period, weeks 104 to 155, with the last 13 weeks for each center, on three "
++        "signals. These signals are the fleet register, the share of weeks with demand and the population stability index "
++        "(PSI) of weekly demand. It runs with the backtest when the history covers at least 169 weeks."
++    )
++    pl.feed(
++        run,
++        fields=[1, 2, 3, 4, 5, 8, 6],
++        labels=["Center", "Fleet change", "Share of weeks with demand, before", "Share now", "PSI", "Flagged by", "Changed (synthetic truth, -1 unknown)"],
++        where=(0, "drift"),
++        height=360,
++        key="drift",
++        empty="Run the backtest for the drift check.",
++    )
++    pooled = rows_of(run, "pooled")
++    if pooled:
++        pl.caption(f"Demand PSI with all centers pooled is {pooled[-1][2]:.3f} ({pooled[-1][8]}). A change at a few centers is diluted in the pool, so the check runs per center.")
++
++    pl.subheader("Data format")
++    pl.markdown("An uploaded file needs the columns `center`, `part`, `week`, `lead`, `fleet` and `demand`, one row per center, part and week, with weeks from 0 and at least 80 weeks.")
++    sample = pl.button("Make the synthetic table", callable=example_table, kwargs={"seed": seed, "centers": centers, "parts": parts, "change": change}, key="example", type="secondary")
++    run_line(sample, "The table of the default example has 149,760 rows, about 2.3 MB.")
++    if sample.state == "done" and isinstance(sample.result, str):
++        pl.download("Download the synthetic table", sample.result.encode(), filename="spare_parts_demand.csv", mime="text/csv", key="example_csv")
++
++pl.caption("Method and synthetic data by Himanshu Surana, under the MIT licence. All data on this page are synthetic unless a file is uploaded.")
+diff --git a/perd.toml b/perd.toml
+new file mode 100644
+index 0000000000000000000000000000000000000000..8d2ab7a048c204d99f8846b76fd39283f5f9c0bd
+--- /dev/null
++++ b/perd.toml
+@@ -0,0 +1,15 @@
++# PERD's build and Store settings for this workflow.
++# Guide: https://perd.app/docs/workflows/publishing/#compute-class-perdtoml
++
++[compute]
++# small is 2 vCPU and 8 GiB. Measured on two cores, the default backtest of 720
++# series over 8 windows takes about 8 s, the reorder points about 1 s, and the
++# worker peaks near 200 MB. The gradient-boosted trees need no GPU.
++class = "small"
++
++[workflow]
++summary = "Lead-time demand forecasts and reorder points for spare parts at service centers, with a global gradient-boosted model, Croston-SBA and 52-week average benchmarks and a drift check per center, on synthetic or uploaded data."
++tags = ["maintenance", "spare-parts", "inventory", "forecast", "intermittent-demand", "croston", "gradient-boosting"]
++category = "Operations"
++license = "MIT"
++homepage = "https://github.com/Mechtanium/perd-spare-parts-demand"
+diff --git a/requirements.txt b/requirements.txt
+index 19ccee2aca3fd40b02b74e1054056824eefc7165..96518854087cdbbbb086985a154e74b03c308c45 100644
+--- a/requirements.txt
++++ b/requirements.txt
+@@ -1,3 +1,5 @@
++# The workflow's own Python dependencies. The build installs perd-worker
++# itself, so it is not listed here.
+ numpy==2.5.4
+ pandas==3.1.1
+ scikit-learn==1.9.1
+diff --git a/spare_parts.py b/spare_parts.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..14fc2e9e2851905479d7b0d8c99cec4d3eb41cf1
+--- /dev/null
++++ b/spare_parts.py
+@@ -0,0 +1,301 @@
++"""Lead-time demand forecasting and stock sizing for spare parts, importable without PERD.
++
++This module wraps the method of ``parts_demand.py`` by Himanshu Surana. The
++original functions for the features, Croston-SBA, the training rows and the
++drift check are imported unchanged. This module adds a seed for the synthetic
++data, a service level for the stocking rule, a CSV format for real demand
++histories, a backtest that reports its progress window by window, and reorder
++points for the lead time after the last week of the history.
++
++A demand table is CSV text with one row per center, part and week, and these
++columns.
++
++- ``center`` is an integer label of the service center.
++- ``part`` is an integer label of the part.
++- ``week`` counts weeks from 0, without gaps.
++- ``lead`` is the supplier lead time of the part in weeks.
++- ``fleet`` is the number of machines that the center serves in that week.
++- ``demand`` is the number of units used in that week.
++"""
++
++from __future__ import annotations
++
++import io
++from dataclasses import dataclass
++from typing import Callable, Iterator
++
++import numpy as np
++import pandas as pd
++from scipy.stats import poisson
++from sklearn.ensemble import HistGradientBoostingRegressor
++
++import parts_demand as original
++from parts_demand import FEATURES, croston_sba, drift, features, psi, training_rows
++
++METHODS = ["model", "croston_sba", "avg_52w"]
++COLUMNS = ["center", "part", "week", "lead", "fleet", "demand"]
++DEFAULT_SEED = original.SEED
++SERVICE = original.SERVICE
++STEP = original.STEP
++MIN_WEEKS = 80
++MAX_LEAD = 26
++MAX_LEVELS = 255  # native categorical features in scikit-learn take at most 255 levels
++MAX_SERIES = 5000
++
++
++# ---------------------------------------------------------------------- data
++def make_data(seed: int = DEFAULT_SEED, centers: int = 12, parts: int = 60, change: bool = True, weeks: int = original.WEEKS) -> dict:
++    """Synthetic weekly demand per center and part, as in the original ``make_data``.
++
++    The only differences are the arguments ``seed`` and ``weeks``. With the
++    default seed of 3 and 208 weeks, the data equal those of the original.
++    """
++    if not 1 <= centers <= MAX_LEVELS or not 1 <= parts <= MAX_LEVELS:
++        raise ValueError(f"centers and parts must lie between 1 and {MAX_LEVELS}.")
++    if centers * parts > MAX_SERIES:
++        raise ValueError(f"centers times parts must stay at or below {MAX_SERIES} series. Use fewer centers or parts.")
++    if weeks <= original.CHANGE_WEEK and change:
++        raise ValueError(f"The injected change starts in week {original.CHANGE_WEEK}, so weeks must exceed it, or change must be off.")
++    rng = np.random.default_rng(seed)
++    center = np.repeat(np.arange(centers), parts)
++    part = np.tile(np.arange(parts), centers)
++    t = np.arange(weeks)
++    changed = np.zeros(centers, bool)
++    changed[rng.choice(centers, max(1, centers // 3), replace=False)] = change
++    after = changed[center][:, None] & (t >= original.CHANGE_WEEK)
++    fleet = np.round(np.round(rng.lognormal(3.4, 0.4, centers))[center][:, None] * np.where(after, 1.5, 1.0))
++    rate = rng.lognormal(-5.2, 0.8, parts)[part][:, None]
++    extra = rng.lognormal(-0.5, 0.6, parts)[part][:, None]
++    breakdowns = rng.poisson(fleet * rate * np.where(after, 1.5, 1.0))
++    demand = breakdowns + rng.poisson(extra * breakdowns)
++    lead = rng.choice(original.LEAD_TIMES, parts)[part]
++    return {"demand": demand, "fleet": fleet, "center": center, "part": part, "lead": lead, "changed": changed}
++
++
++def to_table(d: dict) -> str:
++    """The data as a demand table in CSV text, one row per center, part and week."""
++    n, weeks = d["demand"].shape
++    frame = pd.DataFrame(
++        {
++            "center": np.repeat(d["center"], weeks),
++            "part": np.repeat(d["part"], weeks),
++            "week": np.tile(np.arange(weeks), n),
++            "lead": np.repeat(d["lead"], weeks),
++            "fleet": d["fleet"].ravel().astype(int),
++            "demand": d["demand"].ravel(),
++        }
++    )
++    return frame.to_csv(index=False)
++
++
++def read_table(text: str) -> dict:
++    """Read a demand table into the arrays of the method, after checks of its content."""
++    if not text.strip():
++        raise ValueError("The demand table is empty. Pass CSV text, or leave it empty for the synthetic example.")
++    try:
++        frame = pd.read_csv(io.StringIO(text))
++    except (ValueError, pd.errors.ParserError) as error:
++        raise ValueError(f"The demand table is not readable CSV text ({error}).") from None
++    frame.columns = [str(c).strip().lower() for c in frame.columns]
++    missing = [c for c in COLUMNS if c not in frame.columns]
++    if missing:
++        raise ValueError(f"The demand table has no column {', '.join(missing)}. It needs the columns {', '.join(COLUMNS)}.")
++    frame = frame[COLUMNS]
++    if frame.isna().any().any():
++        raise ValueError("The demand table has empty or non-numeric cells. Fill them with numbers.")
++    values = frame.to_numpy(dtype=float)
++    if not np.all(values == np.round(values)):
++        raise ValueError("All values of the demand table must be whole numbers.")
++    frame = frame.astype(int)
++    if (frame[["week", "fleet", "demand"]] < 0).any().any():
++        raise ValueError("The columns week, fleet and demand must not hold negative numbers.")
++    if not frame.lead.between(1, MAX_LEAD).all():
++        raise ValueError(f"The lead times must lie between 1 and {MAX_LEAD} weeks.")
++    if frame.duplicated(["center", "part", "week"]).any():
++        raise ValueError("The demand table repeats a center, part and week. Keep one row for each.")
++    series = frame.groupby(["center", "part"])
++    if (series.lead.nunique() > 1).any():
++        raise ValueError("A part has more than one lead time at the same center. Keep one lead time per series.")
++    weeks = int(frame.week.max()) + 1
++    if (series.size() != weeks).any() or frame.week.min() != 0:
++        raise ValueError("All series must cover the same weeks, from week 0 to the last week, without gaps.")
++    if weeks < MIN_WEEKS:
++        raise ValueError(f"The demand table covers {weeks} weeks, and the method needs at least {MIN_WEEKS}.")
++    if (frame.groupby(["center", "week"]).fleet.nunique() > 1).any():
++        raise ValueError("A center has two fleet sizes in the same week. Keep one fleet size per center and week.")
++    centers = np.unique(frame.center)
++    parts = np.unique(frame.part)
++    if len(centers) > MAX_LEVELS or len(parts) > MAX_LEVELS:
++        raise ValueError(f"The method takes at most {MAX_LEVELS} centers and {MAX_LEVELS} parts.")
++    if series.ngroups > MAX_SERIES:
++        raise ValueError(f"The demand table has {series.ngroups} series, and the method takes at most {MAX_SERIES}.")
++    frame = frame.sort_values(["center", "part", "week"])
++    keys = frame.drop_duplicates(["center", "part"])
++    n = len(keys)
++    return {
++        # The model reads centers and parts as categories, numbered from 0.
++        "demand": frame.demand.to_numpy().reshape(n, weeks),
++        "fleet": frame.fleet.to_numpy().reshape(n, weeks).astype(float),
++        "center": np.searchsorted(centers, keys.center.to_numpy()),
++        "part": np.searchsorted(parts, keys.part.to_numpy()),
++        "lead": keys.lead.to_numpy(),
++        "center_label": keys.center.to_numpy(),
++        "part_label": keys.part.to_numpy(),
++    }
++
++
++def load(table: str = "", seed: int = DEFAULT_SEED, centers: int = 12, parts: int = 60, change: bool = True) -> dict:
++    """The demand table if one is given, otherwise the synthetic example."""
++    return read_table(table) if table.strip() else make_data(seed, centers, parts, change)
++
++
++# --------------------------------------------------------------------- method
++def check_service(service: float) -> None:
++    if not 0.5 <= service <= 0.999:
++        raise ValueError(f"The service level must lie between 0.5 and 0.999, not {service}.")
++
++
++def stock(forecast: np.ndarray, service: float = SERVICE) -> np.ndarray:
++    """Units to hold so that lead-time demand is covered in a share ``service`` of the reorder cycles.
++
++    The rule assumes Poisson lead-time demand with the forecast as its mean,
++    and the same rule applies to all methods.
++    """
++    return poisson.ppf(service, np.maximum(forecast, 0.0))
++
++
++def fit(train: pd.DataFrame, seed: int = DEFAULT_SEED) -> HistGradientBoostingRegressor:
++    """The global gradient-boosted model of the original, with Poisson loss and the same settings."""
++    model = HistGradientBoostingRegressor(
++        loss="poisson",
++        max_iter=300,
++        learning_rate=0.05,
++        categorical_features=[0, 1],
++        early_stopping=False,
++        random_state=seed,
++    )
++    return model.fit(train[FEATURES], train["y"])
++
++
++def cutoffs(d: dict, windows: int) -> list[int]:
++    """The backtest cutoffs, 4 weeks apart, with the last lead time inside the history."""
++    if not 1 <= windows <= 26:
++        raise ValueError(f"windows must lie between 1 and 26, not {windows}.")
++    last = d["demand"].shape[1] - 1 - int(d["lead"].max())
++    first = last - STEP * (windows - 1)
++    if first < 52 + int(d["lead"].max()) + STEP:
++        raise ValueError("The history is too short for this many backtest windows. Use fewer windows or a longer history.")
++    return list(range(first, last + 1, STEP))
++
++
++def backtest_windows(d: dict, windows: int = original.WINDOWS, seed: int = DEFAULT_SEED) -> Iterator[pd.DataFrame]:
++    """Rolling-origin backtest, one window at a time, as in the original ``backtest``.
++
++    At each cutoff the model trains only on lead times that ended by then. The
++    yielded frame has one row per series with the actual lead-time demand and
++    the three forecasts.
++    """
++    for cutoff in cutoffs(d, windows):
++        test = features(d, cutoff)
++        yield pd.DataFrame(
++            {
++                "cutoff_week": cutoff,
++                "y": test.y,
++                "model": fit(training_rows(d, cutoff), seed).predict(test[FEATURES]),
++                "croston_sba": test.sba * test.lead,
++                "avg_52w": test.ma52 * test.lead,
++            }
++        )
++
++
++def backtest(d: dict, windows: int = original.WINDOWS, seed: int = DEFAULT_SEED) -> pd.DataFrame:
++    return pd.concat(list(backtest_windows(d, windows, seed)), ignore_index=True)
++
++
++def score(y: np.ndarray, f: np.ndarray, scale: float = 1.0, service: float = SERVICE) -> dict:
++    """Forecast error and the service that the stock of the forecast would reach."""
++    s = stock(f * scale, service)
++    total = max(float(np.sum(y)), 1e-9)
++    return {
++        "mae": float(np.abs(y - f).mean()),
++        "bias": float(np.sum(f) / total - 1),
++        "fill_rate": float(np.minimum(y, s).sum() / total),
++        "cycle_service": float((y <= s).mean()),
++        "avg_stock": float(s.mean()),
++    }
++
++
++def summary(bt: pd.DataFrame, service: float = SERVICE) -> pd.DataFrame:
++    return pd.DataFrame([{"method": m, **score(bt.y, bt[m], service=service)} for m in METHODS])
++
++
++def equal_stock(bt: pd.DataFrame, service: float = SERVICE) -> pd.DataFrame:
++    """Baselines scaled with hindsight to the average stock of the model, as in the original."""
++    target = stock(bt.model, service).mean()
++    rows = [{"method": "model", "scale": 1.0, **score(bt.y, bt.model, service=service)}]
++    for m in METHODS[1:]:
++        lo, hi = 0.0, 10.0
++        for _ in range(40):
++            mid = (lo + hi) / 2
++            lo, hi = (lo, mid) if stock(bt[m] * mid, service).mean() >= target else (mid, hi)
++        matched = abs(stock(bt[m] * hi, service).mean() - target) <= 0.01 * target
++        row = {"method": m, "scale": hi, **score(bt.y, bt[m], hi, service)}
++        if not matched:
++            row = {**row, "scale": float("nan")}
++        rows.append(row)
++    return pd.DataFrame(rows).drop(columns=["mae", "bias"])
++
++
++def drift_table(d: dict) -> pd.DataFrame:
++    """The drift check per center of the original, with the original center labels."""
++    out = drift(d)
++    if "center_label" in d:
++        labels = dict(zip(d["center"], d["center_label"]))
++        out["center"] = out.center.map(labels)
++    return out
++
++
++def pooled_psi(d: dict) -> float:
++    return psi(d["demand"][:, original.REF].ravel(), d["demand"][:, -original.RECENT :].ravel())
++
++
++@dataclass
++class ReorderPoints:
++    table: pd.DataFrame
++    training_rows: int
++
++
++def reorder_points(d: dict, service: float = SERVICE, seed: int = DEFAULT_SEED, progress: Callable[[str], None] | None = None) -> ReorderPoints:
++    """Forecasts of demand over the next lead time after the last week, and the stock that covers it.
++
++    The model trains on all lead times that end within the history, then
++    forecasts from the last week. Croston-SBA and the 52-week average stand
++    beside it as benchmarks.
++    """
++    check_service(service)
++    weeks = d["demand"].shape[1]
++    last = weeks - 1
++    if progress:
++        progress("features")
++    train = training_rows(d, last)
++    if progress:
++        progress("training")
++    model = fit(train, seed)
++    test = features(d, last)
++    forecast = np.maximum(model.predict(test[FEATURES]), 0.0)
++    sba = test.sba.to_numpy() * test.lead.to_numpy()
++    avg = test.ma52.to_numpy() * test.lead.to_numpy()
++    table = pd.DataFrame(
++        {
++            "center": d.get("center_label", d["center"]),
++            "part": d.get("part_label", d["part"]),
++            "lead_weeks": d["lead"],
++            "forecast_model": np.round(forecast, 3),
++            "reorder_point_model": stock(forecast, service).astype(int),
++            "forecast_croston_sba": np.round(sba, 3),
++            "reorder_point_croston_sba": stock(sba, service).astype(int),
++            "forecast_avg_52w": np.round(avg, 3),
++            "reorder_point_avg_52w": stock(avg, service).astype(int),
++        }
++    )
++    return ReorderPoints(table, len(train))
+diff --git a/tests/conftest.py b/tests/conftest.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..8982b6e723c8f9c8eb6cfa4a95bdec6838e8abcf
+--- /dev/null
++++ b/tests/conftest.py
+@@ -0,0 +1,5 @@
++import sys
++from pathlib import Path
++
++# The workflow and the page import as top-level modules, as on PERD.
++sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+diff --git a/tests/test_perd_checks.py b/tests/test_perd_checks.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..7d76b5e4b00b1a2a0d9e74994c8056f10ee14892
+--- /dev/null
++++ b/tests/test_perd_checks.py
+@@ -0,0 +1,44 @@
++"""PERD's pre-publish checks, run locally. Copy this file unchanged."""
++
++import tomllib
++from pathlib import Path
++
++from perd_worker.compiler import compile_contract
++
++import workflow
++
++ROOT = Path(__file__).resolve().parents[1]
++
++
++def test_the_operations_compile_as_on_perd():
++    assert workflow.workflow.ops
++    assert compile_contract("rework", workflow.workflow) is not None
++
++
++def test_perd_toml_passes_the_build_schema():
++    data = tomllib.loads((ROOT / "perd.toml").read_text())
++    assert set(data) <= {"compute", "workflow"}
++    assert set(data["compute"]) <= {"class", "disk"}
++    assert data["compute"]["class"] in {"small", "medium", "large", "gpu_t4"}
++    meta = data["workflow"]
++    assert set(meta) <= {"summary", "tags", "category", "license", "homepage"}
++    assert 0 < len(meta["summary"]) <= 500
++    assert len(meta["tags"]) <= 12 and all(len(tag) <= 32 for tag in meta["tags"])
++    assert all(len(meta.get(key, "")) <= 200 for key in ("category", "license", "homepage"))
++
++
++def test_the_requirements_leave_perd_worker_to_the_build():
++    lines = (ROOT / "requirements.txt").read_text().splitlines()
++    assert not any(line.strip().lower().startswith(("perd-worker", "perd_worker")) for line in lines)
++
++
++def test_the_icon_is_within_the_limit():
++    icon = ROOT / "favicon.ico"
++    assert not icon.exists() or icon.stat().st_size <= 256 * 1024
++
++
++def test_the_page_renders_and_runs_an_operation():
++    from perdlit._script import check_page
++
++    summary = check_page("page", "workflow")
++    assert summary["buttons"]
+diff --git a/tests/test_spare_parts.py b/tests/test_spare_parts.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..6fdfd0f0ab66d742c91107257f772236514e9804
+--- /dev/null
++++ b/tests/test_spare_parts.py
+@@ -0,0 +1,115 @@
++"""Tests of the method in spare_parts.py against the original parts_demand.py."""
++
++import numpy as np
++import pandas as pd
++import pytest
++
++import parts_demand as original
++import spare_parts as sp
++
++
++def test_the_default_data_equal_the_original():
++    a, b = original.make_data(), sp.make_data()
++    assert all(np.array_equal(a[key], b[key]) for key in a)
++    c, d = original.make_data(change=False), sp.make_data(change=False)
++    assert all(np.array_equal(c[key], d[key]) for key in c)
++
++
++def test_the_seed_changes_the_data():
++    assert not np.array_equal(sp.make_data(1)["demand"], sp.make_data(2)["demand"])
++
++
++def test_the_backtest_matches_the_original_on_a_small_world():
++    d = original.make_data(centers=3, parts=10)
++    want = original.backtest(d, windows=2)
++    got = sp.backtest(d, windows=2)
++    pd.testing.assert_frame_equal(want, got)
++
++
++def test_the_published_result_is_reproduced():
++    """The README of the original reports an MAE of 1.719 for the model and 1.760 for Croston-SBA."""
++    bt = sp.backtest(sp.make_data())
++    table = sp.summary(bt).set_index("method").round(3)
++    assert table.loc["model", "mae"] == 1.719
++    assert table.loc["croston_sba", "mae"] == 1.760
++    assert table.loc["avg_52w", "mae"] == 1.767
++    assert table.loc["model", "fill_rate"] == 0.871
++    assert table.loc["croston_sba", "avg_stock"] == 4.319
++
++
++def test_the_table_round_trip_keeps_the_data():
++    d = sp.make_data(5, centers=2, parts=4)
++    back = sp.read_table(sp.to_table(d))
++    for key in ("demand", "fleet", "center", "part", "lead"):
++        assert np.array_equal(d[key], back[key]), key
++
++
++def test_labels_of_an_uploaded_table_are_kept():
++    d = sp.make_data(5, centers=2, parts=3)
++    frame = pd.read_csv(__import__("io").StringIO(sp.to_table(d)))
++    frame["center"] = frame.center * 10 + 100
++    frame["part"] = frame.part + 7000
++    back = sp.read_table(frame.to_csv(index=False))
++    assert back["center"].tolist() == d["center"].tolist()
++    assert sorted(set(back["center_label"])) == [100, 110]
++    assert sorted(set(back["part_label"])) == [7000, 7001, 7002]
++    out = sp.reorder_points(back, seed=3).table
++    assert set(out.center) == {100, 110} and set(out.part) == {7000, 7001, 7002}
++
++
++def frame_of(d):
++    return pd.read_csv(__import__("io").StringIO(sp.to_table(d)))
++
++
++@pytest.mark.parametrize(
++    "change, message",
++    [
++        (lambda f: f.drop(columns="fleet"), "no column fleet"),
++        (lambda f: f.assign(demand=f.demand.astype(float) + 0.5), "whole numbers"),
++        (lambda f: f.assign(demand=-f.demand - 1), "negative"),
++        (lambda f: f.assign(lead=0), "lead times"),
++        (lambda f: pd.concat([f, f.iloc[:1]]), "repeats"),
++        (lambda f: f[f.week != 50], "without gaps"),
++        (lambda f: f[f.week < 60], "at least 80"),
++    ],
++)
++def test_bad_tables_are_refused(change, message):
++    text = change(frame_of(sp.make_data(1, centers=2, parts=3))).to_csv(index=False)
++    with pytest.raises(ValueError, match=message):
++        sp.read_table(text)
++
++
++def test_an_empty_table_is_refused():
++    with pytest.raises(ValueError, match="empty"):
++        sp.read_table("  ")
++
++
++def test_the_stock_rule_follows_the_service_level():
++    assert sp.stock(np.array([0.0, 2.0])).tolist() == [0, 5]
++    assert sp.stock(np.array([2.0]), 0.5)[0] == 2
++    with pytest.raises(ValueError, match="service level"):
++        sp.check_service(1.0)
++
++
++def test_reorder_points_use_only_lead_times_inside_the_history():
++    d = sp.make_data(1, centers=2, parts=5)
++    out = sp.reorder_points(d)
++    assert len(out.table) == 10
++    assert (out.table.reorder_point_model >= 0).all()
++    assert out.table.reorder_point_model.tolist() == sp.stock(out.table.forecast_model.to_numpy()).astype(int).tolist()
++    rows = sp.training_rows(d, d["demand"].shape[1] - 1)
++    assert rows.end.max() <= d["demand"].shape[1] - 1 and out.training_rows == len(rows)
++
++
++def test_too_many_windows_are_refused():
++    d = sp.make_data(1, centers=2, parts=3, change=False, weeks=120)
++    assert len(sp.cutoffs(d, 8)) == 8
++    with pytest.raises(ValueError, match="fewer windows"):
++        sp.cutoffs(d, 26)
++
++
++def test_the_drift_check_finds_the_changed_centers():
++    d = sp.make_data()
++    flagged = sp.drift_table(d).flagged_by != "-"
++    assert (flagged == d["changed"]).all()
++    assert sp.pooled_psi(d) < 0.1
+diff --git a/tests/test_workflow.py b/tests/test_workflow.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..f6af7fd75a0b6587e6101965b7d63d5c93f87be2
+--- /dev/null
++++ b/tests/test_workflow.py
+@@ -0,0 +1,123 @@
++"""Tests of the operations in workflow.py."""
++
++import asyncio
++import csv
++import io
++
++import pytest
++
++import parts_demand as original
++import spare_parts as sp
++import workflow
++from perdlit._runs import Run, RunTable
++from perdlit._script import ScriptRunner
++from perdlit._context import Session
++
++SMALL = dict(centers=3, parts=10, windows=2)
++SHORT = sp.to_table(sp.make_data(1, centers=2, parts=3, change=False, weeks=120))
++
++
++def collect(stream):
++    async def run():
++        return [item async for item in stream]
++
++    return asyncio.run(run())
++
++
++def test_the_operations_are_registered():
++    assert sorted(workflow.workflow.ops) == ["backtest", "example_table", "reorder_points"]
++
++
++def test_backtest_streams_all_kinds_with_the_declared_types():
++    rows = collect(workflow.backtest(**SMALL))
++    types = workflow.workflow.ops["backtest"].output_item_types
++    assert all(tuple(type(v) for v in row) == types for row in rows)
++    kinds = [row[0] for row in rows]
++    assert kinds[0] == "data" and kinds.count("window") == 2
++    assert kinds.count("score") == 3 and kinds.count("equal") == 3
++    assert kinds.count("drift") == 3 and kinds[-1] == "pooled"
++    assert [row[1] for row in rows if row[0] == "window"] == [1, 2]
++    scores = {row[8]: row for row in rows if row[0] == "score"}
++    assert set(scores) == {"model", "croston_sba", "avg_52w"}
++    assert all(0 <= row[4] <= 1 and 0 <= row[5] <= 1 for row in scores.values())
++
++
++def test_backtest_matches_the_original_scores():
++    d = original.make_data(centers=3, parts=10)
++    bt = original.backtest(d, windows=2)
++    want = original.summary(bt).set_index("method")
++    rows = collect(workflow.backtest(**SMALL))
++    for row in rows:
++        if row[0] == "score":
++            assert row[2] == pytest.approx(want.loc[row[8], "mae"])
++            assert row[4] == pytest.approx(want.loc[row[8], "fill_rate"])
++
++
++def test_an_uploaded_table_gives_the_same_scores_as_the_synthetic_data():
++    table = asyncio.run(workflow.example_table(centers=3, parts=10))
++    a = [r for r in collect(workflow.backtest(**SMALL)) if r[0] == "score"]
++    b = [r for r in collect(workflow.backtest(table=table, windows=2)) if r[0] == "score"]
++    assert a == b
++
++
++def test_reorder_points_return_one_row_per_series():
++    text = asyncio.run(workflow.reorder_points(centers=2, parts=5, service=0.9))
++    rows = list(csv.DictReader(io.StringIO(text)))
++    assert len(rows) == 10
++    assert all(int(r["reorder_point_model"]) >= 0 for r in rows)
++
++
++@pytest.mark.parametrize(
++    "call, message",
++    [
++        (lambda: collect(workflow.backtest(windows=0)), "windows"),
++        (lambda: collect(workflow.backtest(service=1.2)), "service level"),
++        (lambda: collect(workflow.backtest(centers=100, parts=100)), "5000"),
++        (lambda: collect(workflow.backtest(table="a,b\n1,2")), "no column"),
++        (lambda: collect(workflow.backtest(table=SHORT, windows=26)), "fewer windows"),
++        (lambda: asyncio.run(workflow.reorder_points(seed=-1)), "seed"),
++        (lambda: asyncio.run(workflow.example_table(parts=0)), "parts"),
++    ],
++)
++def test_bad_arguments_are_refused(call, message):
++    with pytest.raises(ValueError, match=message):
++        call()
++
++
++def test_an_error_in_the_thread_reaches_the_caller():
++    def failing():
++        yield 1
++        raise ValueError("broken")
++
++    with pytest.raises(ValueError, match="broken"):
++        collect(workflow._from_thread(failing()))
++
++
++def test_the_page_draws_finished_runs():
++    """The page renders with finished runs of all three buttons, as after real clicks."""
++    rows = collect(workflow.backtest(**SMALL))
++    table = RunTable()
++    table.add(Run(id="r1", button_id="k_backtest", label="Run the backtest", state="done", outputs=rows, started_at=0.0, finished_at=9.0))
++    points = asyncio.run(workflow.reorder_points(centers=3, parts=10))
++    table.add(Run(id="r2", button_id="k_reorder", label="Compute reorder points", state="done", result=points, started_at=0.0, finished_at=1.0))
++    sample = asyncio.run(workflow.example_table(centers=2, parts=2))
++    table.add(Run(id="r3", button_id="k_example", label="Make the synthetic table", state="done", result=sample, started_at=0.0, finished_at=1.0))
++    ctx = ScriptRunner("page").run(Session(id="test"), table)
++    tree = ctx.tree()
++
++    def walk(node):
++        yield node
++        for child in node.get("children", []) or []:
++            yield from walk(child)
++
++    elements = [e for region in tree.values() if isinstance(region, dict) for e in walk(region)]
++    assert not [e for e in elements if e.get("type") == "error"]
++    assert sum(e.get("type") == "download" for e in elements) == 2
++    assert any(e.get("type") == "dataframe" for e in elements)
++
++
++def test_a_short_history_skips_the_drift_check():
++    rows = collect(workflow.backtest(table=SHORT, windows=2))
++    kinds = {row[0] for row in rows}
++    assert "score" in kinds and "drift" not in kinds and "pooled" not in kinds
++    assert rows[0][8] == "uploaded"
+diff --git a/workflow.py b/workflow.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..545f7e69822d60cd56ed75365c6ea8bde4e5d73a
+--- /dev/null
++++ b/workflow.py
+@@ -0,0 +1,190 @@
++"""Spare-parts demand forecasting as a PERD workflow.
++
++Three operations serve the method of Himanshu Surana's spare-parts demand
++forecast. ``backtest`` scores a global gradient-boosted model against
++Croston-SBA and a 52-week average on rolling windows and checks each center
++for drift. ``reorder_points`` forecasts the demand over the next lead time and
++sizes the stock. ``example_table`` returns the synthetic demand table as CSV
++text. The method itself lives in ``spare_parts.py``.
++"""
++
++from __future__ import annotations
++
++import asyncio
++import math
++import threading
++from typing import Any, AsyncIterator, Iterator
++
++from perd_worker import WorkflowStreamOutput, workflow
++
++DEFAULT_SEED = 3
++
++
++def _check(name: str, value: float, low: float, high: float) -> None:
++    if not (math.isfinite(value) and low <= value <= high):
++        raise ValueError(f"{name} must lie between {low} and {high}, not {value}.")
++
++
++def _check_example(seed: int, centers: int, parts: int) -> None:
++    _check("seed", seed, 0, 2**31 - 1)
++    _check("centers", centers, 1, 255)
++    _check("parts", parts, 1, 255)
++    if centers * parts > 5000:
++        raise ValueError(f"centers times parts is {centers * parts}, and the limit is 5000 series. Use fewer centers or parts.")
++
++
++async def _from_thread(items: Iterator[Any]) -> AsyncIterator[Any]:
++    """Run a blocking iterator in a thread, so the worker stays responsive.
++
++    The thread stops at its next item after the caller cancels the job.
++    """
++    loop = asyncio.get_running_loop()
++    queue: asyncio.Queue[Any] = asyncio.Queue()
++    cancelled = threading.Event()
++    finished = object()
++
++    def work() -> None:
++        try:
++            for item in items:
++                if cancelled.is_set():
++                    return
++                loop.call_soon_threadsafe(queue.put_nowait, item)
++        finally:
++            if not cancelled.is_set():
++                loop.call_soon_threadsafe(queue.put_nowait, finished)
++
++    task = asyncio.ensure_future(asyncio.to_thread(work))
++    try:
++        while (item := await queue.get()) is not finished:
++            yield item
++        await task  # raises the error of the thread, if any
++    finally:
++        cancelled.set()
++
++
++def _plain(row: tuple) -> tuple:
++    """A row of plain Python values, with -1 in place of a missing number."""
++    numbers = [float(v) if math.isfinite(float(v)) else -1.0 for v in row[2:8]]
++    return (str(row[0]), int(row[1]), *numbers, str(row[8]))
++
++
++def _backtest_rows(d: dict, windows: int, service: float, source: str) -> Iterator[tuple]:
++    import numpy as np
++    import pandas as pd
++
++    import spare_parts as sp
++
++    n, weeks = d["demand"].shape
++    zero = float((d["demand"] == 0).mean())
++    yield "data", n, float(weeks), zero, float(len(np.unique(d["center"]))), float(len(np.unique(d["part"]))), 0.0, 0.0, source
++    frames = []
++    for number, frame in enumerate(sp.backtest_windows(d, windows, DEFAULT_SEED), 1):
++        frames.append(frame)
++        mae = {m: float(np.abs(frame.y - frame[m]).mean()) for m in sp.METHODS}
++        total = max(float(frame.y.sum()), 1e-9)
++        bias = {m: float(frame[m].sum() / total - 1) for m in sp.METHODS}
++        yield (
++            "window", number, float(frame.cutoff_week.iloc[0]),
++            mae["model"], mae["croston_sba"], mae["avg_52w"],
++            bias["model"], bias["croston_sba"], "",
++        )
++    bt = pd.concat(frames, ignore_index=True)
++    for rank, row in enumerate(sp.summary(bt, service).itertuples(), 1):
++        yield "score", rank, row.mae, row.bias, row.fill_rate, row.cycle_service, row.avg_stock, 0.0, row.method
++    err = bt[sp.METHODS].sub(bt.y, axis=0).abs()
++    closer = float((err.model < err[["croston_sba", "avg_52w"]].min(axis=1)).mean())
++    lowest = err.groupby(bt.cutoff_week).mean().idxmin(axis=1)
++    yield "wins", len(lowest), closer, float((lowest == "model").sum()), 0.0, 0.0, 0.0, 0.0, ""
++    for rank, row in enumerate(sp.equal_stock(bt, service).itertuples(), 1):
++        yield "equal", rank, float(row.scale), row.fill_rate, row.cycle_service, row.avg_stock, 0.0, 0.0, row.method
++    if weeks - sp.original.RECENT >= sp.original.REF.stop:
++        changed = d.get("changed")
++        for index, row in enumerate(sp.drift_table(d).itertuples()):
++            truth = float(changed[index]) if changed is not None else -1.0
++            yield "drift", int(row.center), row.fleet_change, row.share_ref, row.share_now, row.psi_demand, truth, 0.0, row.flagged_by
++        yield "pooled", 0, sp.pooled_psi(d), 0.0, 0.0, 0.0, 0.0, 0.0, sp.original.level(sp.pooled_psi(d))
++
++
++@workflow.output_stream
++async def backtest(
++    table: str = "",
++    seed: int = DEFAULT_SEED,
++    centers: int = 12,
++    parts: int = 60,
++    change: bool = True,
++    windows: int = 8,
++    service: float = 0.95,
++) -> WorkflowStreamOutput[str, int, float, float, float, float, float, float, str]:
++    """Backtest the global model against Croston-SBA and a 52-week average on rolling windows.
++
++    ``table`` is a demand table in CSV text with the columns center, part,
++    week, lead, fleet and demand, one row per center, part and week. Empty, it
++    stands for synthetic data from ``seed``, ``centers``, ``parts`` and
++    ``change``, where ``change`` gives a third of the centers older machines
++    from week 180. The seed 3 reproduces the data of the original. The model
++    trains at each cutoff only on lead times that ended by then. Stock is the
++    Poisson quantile at ``service`` of the forecast lead-time demand.
++
++    The answers are rows of nine fields, and field 0 names their kind.
++
++    - ``("data", series, weeks, zero share, centers, parts, 0, 0, source)``
++    - ``("window", number, cutoff week, MAE model, MAE Croston-SBA, MAE 52-week average, bias model, bias Croston-SBA, "")``
++    - ``("score", rank, MAE, bias, fill rate, cycle service, average stock, 0, method)``
++    - ``("wins", windows, share of series-windows where the model is closest, windows where the model has the lowest MAE, 0, 0, 0, 0, "")``
++    - ``("equal", rank, scale, fill rate, cycle service, average stock, 0, 0, method)``, with baselines scaled with hindsight to the stock of the model, and a scale of -1 where no scale from 0 to 10 matches it
++    - ``("drift", center, fleet change, share of weeks with demand before, share now, PSI, synthetic truth or -1, 0, flags)``
++    - ``("pooled", 0, PSI over all centers, 0, 0, 0, 0, 0, level)``
++    """
++    import spare_parts as sp
++
++    _check("windows", windows, 1, 26)
++    sp.check_service(service)
++    if not table.strip():
++        _check_example(seed, centers, parts)
++    d = await asyncio.to_thread(sp.load, table, seed, centers, parts, change)
++    sp.cutoffs(d, windows)  # refuses a short history before the stream starts
++    source = "uploaded" if table.strip() else "synthetic"
++    async for row in _from_thread(_backtest_rows(d, windows, service, source)):
++        yield _plain(row)
++
++
++@workflow.unary
++async def reorder_points(
++    table: str = "",
++    seed: int = DEFAULT_SEED,
++    centers: int = 12,
++    parts: int = 60,
++    change: bool = True,
++    service: float = 0.95,
++) -> str:
++    """Forecast the demand over the next lead time after the last week and size the stock.
++
++    The arguments match those of ``backtest``. The model trains on all lead
++    times that end within the history. The answer is CSV text with one row per
++    center and part, holding the lead time, the forecasts of the model, of
++    Croston-SBA and of the 52-week average, and the reorder point of each, as
++    the Poisson quantile at ``service``.
++    """
++    import spare_parts as sp
++
++    sp.check_service(service)
++    if not table.strip():
++        _check_example(seed, centers, parts)
++
++    def work() -> str:
++        d = sp.load(table, seed, centers, parts, change)
++        return sp.reorder_points(d, service, DEFAULT_SEED).table.to_csv(index=False)
++
++    return await asyncio.to_thread(work)
++
++
++@workflow.unary
++async def example_table(seed: int = DEFAULT_SEED, centers: int = 12, parts: int = 60, change: bool = True) -> str:
++    """The synthetic demand table as CSV text, in the format that ``backtest`` and ``reorder_points`` read.
++
++    The seed 3 with 12 centers and 60 parts gives the data of the original.
++    """
++    import spare_parts as sp
++
++    _check_example(seed, centers, parts)
++    return await asyncio.to_thread(lambda: sp.to_table(sp.make_data(seed, centers, parts, change)))
