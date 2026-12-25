@@ -1,0 +1,1754 @@
+diff --git a/.gitignore b/.gitignore
+index cb2e71bb5edd475030e6c60e7888b1ba84544732..a5678c4edbac8b7647539bb38343a7a08e759acb 100755
+--- a/.gitignore
++++ b/.gitignore
+@@ -2,4 +2,4 @@
+ venv
+ .pytest*
+ */__pycache__/*
+-*egg-info
+\ No newline at end of file
++*egg-info__pycache__/
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..5739dbc2346f77f97c8b58ebbddeec7404ec64bc
+--- /dev/null
++++ b/CHANGELOG.md
+@@ -0,0 +1,10 @@
++# Changelog
++
++## 0.1.0
++
++- First version as a PERD workflow, ported from PandaNGas by Pablo Puerto (IntegrCiTy) at commit dd16c9f.
++- Small fixes let the original package run on pandas 3, and two pinned property methods of thermo reproduce the reference values of its tests.
++- The gas properties use absolute pressure by default. An option restores the gauge pressure of the original.
++- The pressure drop is odd in the flow and the friction factor is continuous between laminar and turbulent flow.
++- The solver works on scaled unknowns, starts from a spanning-tree solution, checks its residual and can repeat itself from random starts.
++- A spanning-tree benchmark stands beside the pressures, and a design comparison reports the load capacity of several pipe diameters.
+diff --git a/README.md b/README.md
+old mode 100755
+new mode 100644
+index 198d800c86623ac283662f28af98061679035b4e..c5185325b4c61d593082ac71b251576ddd8674ae
+--- a/README.md
++++ b/README.md
+@@ -1,75 +1,73 @@
+-# PandaNGas
++# Gas Network Simulator
+ 
++This workflow computes the steady pressures and flows in a natural gas distribution network and compares network designs. It is a port of [PandaNGas](https://github.com/IntegrCiTy/PandaNGas) by Pablo Puerto (IntegrCiTy, Mines Albi), a network design and simulation tool in the style of pandapower, released under the Apache License 2.0. The original README is kept in `docs/UPSTREAM_README.md` and the original package in `pandangas/`.
+ 
+-## Getting Started
++## Method
+ 
+-These instructions will get you a copy of the project up and running on your local machine for development and testing purposes.
+-See deployment for notes on how to deploy the project on a live system.
++A network has buses on nominal pressure levels (HP 5 bar, MP 1 bar, BP+ 0.1 bar and BP 25 mbar, all gauge), pipes between buses of one level, loads in kW, feeders and pressure-reducing stations between levels. The levels are solved one by one from the lowest pressure upwards, so the flow through a station becomes a load on the level above it. On one level the unknowns are the bus pressures $p$ and the pipe mass flows $\dot m$, with the equations
+ 
+-### Prerequisites
++$$A \dot m = w, \qquad p_i - p_j = \Delta p(\dot m_{ij}), \qquad p_s = p_{\text{set},s}$$
+ 
+-```
+-Python >= 3.5 (https://www.python.org/downloads/)
++where:
+ 
+-```
++- $A$ is the oriented incidence matrix of the level,
++- $w$ holds the withdrawals of the buses, the load power divided by the lower heating value of 38.1 MJ/kg at load buses and zero at plain buses,
++- $\Delta p$ is the Darcy-Weisbach pressure drop of a pipe with the Clamond solution of the Colebrook equation,
++- $s$ runs over the buses fed by a feeder or a station, held at their set pressure.
+ 
+-### Installing
++The gas is methane, with its density and viscosity from the thermo package at the nominal pressure of the level and the ground temperature. A design is feasible when the loads keep their minimum pressure (2200 Pa gauge by default), the pipe velocities stay at or below 2 m/s and the feeders and stations stay within their power limits. These limits come from PandaNGas.
+ 
+-Install git (if not already done) (More info on [git](https://git-scm.com/book/en/v2/Getting-Started-Installing-Git))
++## Operations
+ 
+-If you’re on a Debian-based distribution like Ubuntu, try apt-get:
++| Operation | Kind | Purpose |
++| --- | --- | --- |
++| `example_network` | unary | A bundled synthetic network as JSON text |
++| `simulate_network` | output stream | Pressures, flows, velocities and source loadings, beside the spanning-tree benchmark |
++| `compare_designs` | output stream | One row per pipe diameter, with the pressure margin, the top velocity, the load capacity and the pipe volume |
+ 
+-```
+-$ sudo apt-get install git-all
+-```
++The network is JSON text with the keys `buses`, `pipes`, `loads`, `feeders` and `stations`, in the format that `example_network` returns. Pressures are gauge pressures in Pa. An empty network stands for the bundled district. The capacity of a design is the largest common factor on all loads that keeps the design feasible, found by bisection.
+ 
+-Install virtualenv (if not already done) (More info on [virtualenv](https://virtualenv.pypa.io/en/stable/installation/))
++## Evidence
+ 
+-```
+-$ pip install virtualenv
+-```
++**Reproduction.** PandaNGas publishes its reference values in its tests. The original code no longer runs with current pandas, and current thermo releases choose other property methods by default, which move the results by about 1 %. After small fixes for pandas and with the viscosity method `DIPPR_PERRY_8E` and the Peng-Robinson density pinned, all 22 original tests pass. The original procedure, available as the option "Reproduce PandaNGas exactly", gives these values.
+ 
+-Create a Python 3.5 virtual env
++| Quantity | Published | Reproduced |
++| --- | --- | --- |
++| BP pressure at BUS2 | 1962.7 Pa | 1962.7 Pa |
++| BP pressure at BUS3 | 1827.8 Pa | 1827.8 Pa |
++| MP pressures at BUS1, BUS2, BUS3 | 89968.3, 89949.1, 89945.3 Pa | 89968.3, 89949.1, 89945.3 Pa |
++| Pressure drop of one pipe, 0.005 kg/s over 100 m | 61.8 Pa | 61.8 Pa |
++| BP gas density | 0.017 kg/m³ | 0.017 kg/m³ |
+ 
+-```
+-$ virtualenv -p python3 ict
+-```
++**A correction of the physics.** PandaNGas evaluates the gas density at the gauge pressure of a level as if it were absolute. At 25 mbar gauge this gives 0.017 kg/m³ instead of 0.709 kg/m³, so the gas is about 42 times too light and the pressure drops and velocities come out far too high. In the reference network the original predicts 9.8 m/s and a pressure of 1827.8 Pa at BUS3, below the minimum of 2200 Pa. With absolute pressure the velocity is 0.24 m/s and the pressure 2483.9 Pa. Absolute pressure is the default of this workflow, and the original behaviour stays available as an option.
+ 
+-Activate the created virtual env (ict)
++**Held-out data.** The method has no fitted parameters and uses no measured data, so there is nothing to hold out. The evidence comes from the reproduction above and from the checks below.
+ 
+-```
+-$ source link/to/ict/bin/activate
+-```
++**A simple benchmark.** The simplest sensible method cuts the loops of a level with a breadth-first spanning tree from the sources, so the mass balance alone fixes the flows, and then marches pipe by pipe from the set pressures. On a radial network it equals the full solution to within $10^{-6}$ Pa, which the tests check. On the bundled district, with two loops and 370 kW of load, the full solution leaves the weakest load N9 at 2374.0 Pa, a margin of 174 Pa, while the tree benchmark predicts 2155.7 Pa and would call the design infeasible. The largest gap between the two is 218 Pa. The loops therefore matter, and the page shows both values side by side.
+ 
+-Install dependencies
++**Several starts.** The method is deterministic and has no random weights. In their place, the solver repeats itself from random starting flows, including reversed ones. On the bundled networks the pressures of three to five starts agree to within $10^{-11}$ Pa, and the scaled residual stays below $10^{-12}$.
+ 
+-```
+-$ pip install -r requirements.txt
+-```
+-
+-## Running the tests
+-
+-Pytest (https://docs.pytest.org/en/latest/) is used in this project.
+-To run tests just run `pytest` with command line in the dedicated environment in the root forlder of this package.
+-
+-### Break down into end to end tests
++**Design comparison.** For the district with all BP pipes of one diameter, 50 mm and 63 mm pipes leave N9 below its minimum pressure (margins of $-1204$ Pa and $-142$ Pa, capacities of 0.46 and 0.80). 80 mm is the smallest feasible diameter, with a margin of 174 Pa and a capacity of 1.29. Larger BP pipes raise the capacity only to 1.43, because the 80 mm MP pipe to the station then reaches 2 m/s first.
+ 
++## Limitations
+ 
+-## Built With
++- The model covers surface distribution networks only, with steady isothermal flow and a constant density per level, taken at the nominal level pressure rather than the local pressure. This suits low-pressure networks with small pressure drops and is crude for long high-pressure lines.
++- The gas is pure methane, without composition, and the heating value is fixed at 38.1 MJ/kg.
++- A bus can carry one load, one feeder or one side of one station.
++- Without `roughness_m`, the roughness of a pipe comes from the nearest entry for its material in the tables of the fluids package, as in PandaNGas. For "steel" this gives 1 mm, the roughness of an old and corroded pipe. New steel is closer to 0.05 mm and polyethylene to 0.007 mm.
++- The friction factor blends linearly between the laminar value below a Reynolds number of 2000 and the turbulent value above 4000. PandaNGas switches abruptly at 2040, which stalls the solver for some networks.
+ 
+-* [Pandas](https://pandas.pydata.org/) - data structures and data analysis tools
+-* [Networkx](https://networkx.github.io/) - manipulation of graph and network
++## Data
+ 
+-## Authors
++The networks are synthetic. The reference network comes from the code of the PandaNGas tests, and the district was invented for this workflow. No measured data are included. The property data come from the thermo, chemicals and fluids packages under their own MIT licences.
+ 
+-* **Pablo Puerto** - *Initial work*
++## Licence and credit
+ 
+-## License
++PandaNGas was written by Pablo Puerto for the IntegrCiTy project and is released under the Apache License 2.0, kept unchanged in `LICENSE`. The files `gasnet.py`, `workflow.py`, `page.py` and the new tests are additions of this port under the same licence. The changes to the files of the original are listed in `CHANGELOG.md`.
+ 
+-You should have received a copy of the Apache License Version 2.0 along with this program.
+-If not, see http://www.apache.org/licenses/LICENSE-2.0.
+-
+-## Acknowledgments
+-
+-* TO DO ...
++## Running the tests
+ 
++```
++pip install -r requirements.txt perd-worker[page] pytest
++pytest tests
++```
+diff --git a/docs/UPSTREAM_README.md b/docs/UPSTREAM_README.md
+new file mode 100755
+index 0000000000000000000000000000000000000000..198d800c86623ac283662f28af98061679035b4e
+--- /dev/null
++++ b/docs/UPSTREAM_README.md
+@@ -0,0 +1,75 @@
++# PandaNGas
++
++
++## Getting Started
++
++These instructions will get you a copy of the project up and running on your local machine for development and testing purposes.
++See deployment for notes on how to deploy the project on a live system.
++
++### Prerequisites
++
++```
++Python >= 3.5 (https://www.python.org/downloads/)
++
++```
++
++### Installing
++
++Install git (if not already done) (More info on [git](https://git-scm.com/book/en/v2/Getting-Started-Installing-Git))
++
++If you’re on a Debian-based distribution like Ubuntu, try apt-get:
++
++```
++$ sudo apt-get install git-all
++```
++
++Install virtualenv (if not already done) (More info on [virtualenv](https://virtualenv.pypa.io/en/stable/installation/))
++
++```
++$ pip install virtualenv
++```
++
++Create a Python 3.5 virtual env
++
++```
++$ virtualenv -p python3 ict
++```
++
++Activate the created virtual env (ict)
++
++```
++$ source link/to/ict/bin/activate
++```
++
++Install dependencies
++
++```
++$ pip install -r requirements.txt
++```
++
++## Running the tests
++
++Pytest (https://docs.pytest.org/en/latest/) is used in this project.
++To run tests just run `pytest` with command line in the dedicated environment in the root forlder of this package.
++
++### Break down into end to end tests
++
++
++## Built With
++
++* [Pandas](https://pandas.pydata.org/) - data structures and data analysis tools
++* [Networkx](https://networkx.github.io/) - manipulation of graph and network
++
++## Authors
++
++* **Pablo Puerto** - *Initial work*
++
++## License
++
++You should have received a copy of the Apache License Version 2.0 along with this program.
++If not, see http://www.apache.org/licenses/LICENSE-2.0.
++
++## Acknowledgments
++
++* TO DO ...
++
+diff --git a/docs/upstream_requirements.txt b/docs/upstream_requirements.txt
+new file mode 100755
+index 0000000000000000000000000000000000000000..d3628cdc0f11cabf177f8e1d694dc6c53f53b027
+--- /dev/null
++++ b/docs/upstream_requirements.txt
+@@ -0,0 +1,2 @@
++# The next line will install dependencies from "setup.py" and the package itself.
++.
+diff --git a/gasnet.py b/gasnet.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..f6b78c5e3ab701882b7ec5bf978c2857bd7c860e
+--- /dev/null
++++ b/gasnet.py
+@@ -0,0 +1,604 @@
++"""Steady-state pressures and flows in a natural gas distribution network.
++
++The method comes from PandaNGas by Pablo Puerto (IntegrCiTy, Apache-2.0). A
++network has buses on nominal pressure levels, pipes between buses of one
++level, loads, feeders and pressure-reducing stations between levels. The
++levels are solved one by one, from the lowest pressure upwards, so the flow
++through a station becomes a load on the level above it.
++
++On one level the unknowns are the bus pressures :math:`p` and the pipe mass
++flows :math:`\dot m`, with the equations
++
++.. math::
++
++    A \dot m = w, \qquad p_i - p_j = \Delta p(\dot m_{ij}), \qquad p_s = p_{\mathrm{set},s}
++
++where:
++
++- :math:`A` is the oriented incidence matrix of the level, with :math:`+1` at the end and :math:`-1` at the start of a pipe,
++- :math:`w` holds the withdrawals of the buses, the load power divided by the lower heating value at load buses and zero at plain buses,
++- :math:`\Delta p` is the Darcy-Weisbach pressure drop with the Clamond friction factor,
++- :math:`s` runs over the buses fed by a feeder or a station, held at their set pressure.
++
++``scipy.optimize.root`` solves the system. The module runs without PERD.
++"""
++
++from __future__ import annotations
++
++import copy
++import json
++import math
++from dataclasses import dataclass, field
++
++import networkx as nx
++import numpy as np
++
++P_ATM = 101325.0  # Pa, added to gauge pressures for the gas properties
++LEVELS = {"HP": 5.0e5, "MP": 1.0e5, "BP+": 0.1e5, "BP": 0.025e5}  # Pa, gauge
++LHV = 38.1e3  # kJ/kg, lower heating value of the gas, as in PandaNGas
++V_MAX = 2.0  # m/s, velocity limit of PandaNGas
++MIN_P_PA = 0.022e5  # Pa, default minimum pressure of a load
++MAX_ITEMS = 2000
++
++
++# ------------------------------------------------------------------ examples
++def _reference() -> dict:
++    """The network of the PandaNGas tests, with an MP feeder, a station and a BP loop."""
++    return {
++        "buses": [
++            {"name": "BUSF", "level": "MP"},
++            {"name": "BUS0", "level": "MP"},
++            {"name": "BUS1", "level": "BP"},
++            {"name": "BUS2", "level": "BP"},
++            {"name": "BUS3", "level": "BP"},
++        ],
++        "pipes": [
++            {"name": "PIPE0", "from": "BUSF", "to": "BUS0", "length_m": 100, "diameter_m": 0.05},
++            {"name": "PIPE1", "from": "BUS1", "to": "BUS2", "length_m": 400, "diameter_m": 0.05},
++            {"name": "PIPE2", "from": "BUS1", "to": "BUS3", "length_m": 500, "diameter_m": 0.05},
++            {"name": "PIPE3", "from": "BUS2", "to": "BUS3", "length_m": 500, "diameter_m": 0.05},
++        ],
++        "loads": [
++            {"name": "LOAD2", "bus": "BUS2", "p_kW": 10.0},
++            {"name": "LOAD3", "bus": "BUS3", "p_kW": 15.0},
++        ],
++        "feeders": [{"name": "FEEDER", "bus": "BUSF", "p_lim_kW": 50, "p_Pa": 0.9e5}],
++        "stations": [{"name": "STATION", "high": "BUS0", "low": "BUS1", "p_lim_kW": 50, "p_Pa": 0.025e5}],
++    }
++
++
++def _district() -> dict:
++    """A synthetic street district with two loops and two branches on the BP level."""
++    buses = [{"name": "FEED", "level": "MP"}, {"name": "ST_IN", "level": "MP"}]
++    buses += [{"name": f"N{i}", "level": "BP"} for i in range(1, 11)]
++    d = 0.08
++    pipes = [{"name": "MP1", "from": "FEED", "to": "ST_IN", "length_m": 1200, "diameter_m": 0.08}]
++    links = [
++        ("N1", "N2", 150), ("N2", "N3", 200), ("N3", "N4", 180), ("N1", "N5", 220), ("N2", "N6", 220),
++        ("N3", "N7", 220), ("N4", "N8", 220), ("N5", "N6", 150), ("N6", "N7", 200), ("N7", "N8", 180),
++        ("N8", "N9", 250), ("N5", "N10", 300),
++    ]
++    pipes += [{"name": f"P{k}", "from": a, "to": b, "length_m": l, "diameter_m": d} for k, (a, b, l) in enumerate(links, 1)]
++    demand = {"N2": 30, "N3": 45, "N4": 40, "N5": 25, "N6": 50, "N7": 35, "N8": 45, "N9": 60, "N10": 40}
++    loads = [{"name": f"L_{bus}", "bus": bus, "p_kW": kw} for bus, kw in demand.items()]
++    return {
++        "buses": buses,
++        "pipes": pipes,
++        "loads": loads,
++        "feeders": [{"name": "FEEDER", "bus": "FEED", "p_lim_kW": 1000, "p_Pa": 0.9e5}],
++        "stations": [{"name": "STATION", "high": "ST_IN", "low": "N1", "p_lim_kW": 600, "p_Pa": 0.025e5}],
++    }
++
++
++EXAMPLES = {"district": _district, "reference": _reference}
++
++
++def example(name: str = "district") -> dict:
++    """A bundled synthetic network, as a dictionary in the format of :func:`parse`."""
++    if name not in EXAMPLES:
++        raise ValueError(f"example must be one of {', '.join(EXAMPLES)}, not {name!r}.")
++    return EXAMPLES[name]()
++
++
++# ------------------------------------------------------------------- network
++@dataclass
++class Pipe:
++    name: str
++    start: str
++    end: str
++    length_m: float
++    diameter_m: float
++    material: str = "steel"
++    roughness_m: float = 0.001
++
++
++@dataclass
++class Network:
++    """A checked network. Pressures are gauge pressures in Pa."""
++
++    level: dict[str, str]
++    pipes: list[Pipe]
++    loads: dict[str, tuple[str, float, float]]  # bus: (name, kW, min Pa)
++    feeders: dict[str, tuple[str, float, float]]  # bus: (name, limit kW, set Pa)
++    stations: list[tuple[str, str, str, float, float]]  # (name, high, low, limit kW, set Pa)
++    zone: dict[str, str | None] = field(default_factory=dict)
++
++    def levels(self) -> list[str]:
++        """The levels in use, from the lowest nominal pressure upwards."""
++        return sorted({lv for lv in self.level.values()}, key=LEVELS.get)
++
++    def scaled(self, factor: float) -> "Network":
++        out = copy.deepcopy(self)
++        out.loads = {b: (n, kw * factor, mp) for b, (n, kw, mp) in self.loads.items()}
++        return out
++
++    def with_diameter(self, level: str, diameter_m: float) -> "Network":
++        out = copy.deepcopy(self)
++        for p in out.pipes:
++            if self.level[p.start] == level:
++                p.diameter_m = diameter_m
++        return out
++
++
++def _number(where: str, key: str, value: object, low: float, high: float) -> float:
++    if isinstance(value, bool) or not isinstance(value, (int, float)):
++        raise ValueError(f"{where}: {key} must be a number, not {value!r}.")
++    value = float(value)
++    if not (math.isfinite(value) and low <= value <= high):
++        raise ValueError(f"{where}: {key} must lie between {low:g} and {high:g}, not {value:g}.")
++    return value
++
++
++def _name(where: str, item: dict, key: str = "name") -> str:
++    value = item.get(key)
++    if not isinstance(value, str) or not value.strip():
++        raise ValueError(f"{where} needs a text field {key!r}.")
++    return value
++
++
++def parse(spec: dict | str) -> Network:
++    """Check a network given as a dictionary or as JSON text.
++
++    The keys are ``buses`` (name, level, optional zone), ``pipes`` (name, from,
++    to, length_m, diameter_m, optional material, roughness_m and in_service), ``loads``
++    (name, bus, p_kW, optional min_p_Pa and scaling), ``feeders`` (name, bus,
++    p_lim_kW, p_Pa) and ``stations`` (name, high, low, p_lim_kW, p_Pa).
++    Pressures are gauge pressures in Pa. Without ``roughness_m`` the roughness
++    of a pipe comes from the nearest entry for its material in the tables of
++    the fluids package, as in PandaNGas, which gives 1 mm for steel.
++    """
++    import fluids
++
++    if isinstance(spec, str):
++        try:
++            spec = json.loads(spec)
++        except json.JSONDecodeError as error:
++            raise ValueError(f"The network is not valid JSON ({error}). Start from a bundled example.") from None
++    if not isinstance(spec, dict):
++        raise ValueError("The network must be a JSON object with the keys buses, pipes, loads, feeders and stations.")
++    unknown = set(spec) - {"buses", "pipes", "loads", "feeders", "stations"}
++    if unknown:
++        raise ValueError(f"The network has unknown keys {sorted(unknown)}. Use buses, pipes, loads, feeders and stations.")
++    lists = {}
++    for key in ("buses", "pipes", "loads", "feeders", "stations"):
++        items = spec.get(key, [])
++        if not isinstance(items, list) or not all(isinstance(i, dict) for i in items):
++            raise ValueError(f"{key} must be a list of objects.")
++        if len(items) > MAX_ITEMS:
++            raise ValueError(f"{key} has {len(items)} entries, and the limit is {MAX_ITEMS}.")
++        lists[key] = items
++
++    level, zone = {}, {}
++    for bus in lists["buses"]:
++        name = _name("A bus", bus)
++        if name in level:
++            raise ValueError(f"The bus {name} appears twice. Give the buses distinct names.")
++        if bus.get("level") not in LEVELS:
++            raise ValueError(f"The bus {name} has the level {bus.get('level')!r}. Use one of {', '.join(LEVELS)}.")
++        level[name] = bus["level"]
++        zone[name] = bus.get("zone")
++    if not level:
++        raise ValueError("The network has no buses.")
++
++    def bus_of(where: str, item: dict, key: str) -> str:
++        name = _name(where, item, key)
++        if name not in level:
++            raise ValueError(f"{where} refers to the bus {name}, which does not exist. Add it to buses.")
++        return name
++
++    used = set()
++
++    def unique(kind: str, item: dict) -> str:
++        name = _name(f"A {kind}", item)
++        if (kind, name) in used:
++            raise ValueError(f"The {kind} {name} appears twice. Give them distinct names.")
++        used.add((kind, name))
++        return name
++
++    pipes = []
++    for item in lists["pipes"]:
++        name = unique("pipe", item)
++        where = f"The pipe {name}"
++        a, b = bus_of(where, item, "from"), bus_of(where, item, "to")
++        if a == b:
++            raise ValueError(f"{where} starts and ends at {a}. Connect two different buses.")
++        if level[a] != level[b]:
++            raise ValueError(f"{where} joins the levels {level[a]} and {level[b]}. Join levels with a station.")
++        material = item.get("material", "steel")
++        if not isinstance(material, str) or not 0 < len(material) <= 100:
++            raise ValueError(f"{where} needs a material as a short text, such as steel.")
++        if "roughness_m" in item:
++            roughness = _number(where, "roughness_m", item["roughness_m"], 0.0, 0.01)
++        else:  # the nearest entry of the roughness tables of fluids, as in PandaNGas
++            roughness = float(fluids.material_roughness(material))
++        if item.get("in_service", True) is False:
++            continue
++        pipes.append(
++            Pipe(
++                name, a, b,
++                _number(where, "length_m", item.get("length_m"), 0.1, 1e5),
++                _number(where, "diameter_m", item.get("diameter_m"), 0.005, 2.0),
++                material,
++                roughness,
++            )
++        )
++
++    special: dict[str, str] = {}
++
++    def claim(bus: str, role: str) -> None:
++        if bus in special:
++            raise ValueError(f"The bus {bus} is already the {special[bus]} and cannot also be the {role}. Add a bus and a pipe.")
++        special[bus] = role
++
++    loads = {}
++    for item in lists["loads"]:
++        name = unique("load", item)
++        where = f"The load {name}"
++        bus = bus_of(where, item, "bus")
++        claim(bus, f"bus of the load {name}")
++        kw = _number(where, "p_kW", item.get("p_kW"), 0.0, 1e6) * _number(where, "scaling", item.get("scaling", 1.0), 0.0, 100.0)
++        loads[bus] = (name, kw, _number(where, "min_p_Pa", item.get("min_p_Pa", MIN_P_PA), 0.0, 1e7))
++    feeders = {}
++    for item in lists["feeders"]:
++        name = unique("feeder", item)
++        where = f"The feeder {name}"
++        bus = bus_of(where, item, "bus")
++        claim(bus, f"bus of the feeder {name}")
++        feeders[bus] = (name, _number(where, "p_lim_kW", item.get("p_lim_kW"), 1e-6, 1e7), _number(where, "p_Pa", item.get("p_Pa"), 0.0, 1e7))
++    stations = []
++    for item in lists["stations"]:
++        name = unique("station", item)
++        where = f"The station {name}"
++        high, low = bus_of(where, item, "high"), bus_of(where, item, "low")
++        if LEVELS[level[high]] <= LEVELS[level[low]]:
++            raise ValueError(f"{where} must lead from a higher level to a lower one, not from {level[high]} to {level[low]}.")
++        claim(high, f"inlet of the station {name}")
++        claim(low, f"outlet of the station {name}")
++        stations.append(
++            (name, high, low, _number(where, "p_lim_kW", item.get("p_lim_kW"), 1e-6, 1e7), _number(where, "p_Pa", item.get("p_Pa"), 0.0, 1e7))
++        )
++
++    net = Network(level, pipes, loads, feeders, stations, zone)
++    sources = set(feeders) | {s[2] for s in stations}
++    for lv in net.levels():
++        g = _graph(net, lv).to_undirected()
++        for part in nx.connected_components(g):
++            if not part & sources:
++                buses = ", ".join(sorted(part)[:5])
++                raise ValueError(f"The buses {buses} on level {lv} have no feeder or station. Connect them with a pipe or add a source.")
++    return net
++
++
++def _graph(net: Network, level: str) -> nx.MultiDiGraph:
++    g = nx.MultiDiGraph()
++    g.add_nodes_from(b for b, lv in net.level.items() if lv == level)
++    for k, p in enumerate(net.pipes):
++        if net.level[p.start] == level:
++            g.add_edge(p.start, p.end, key=k, pipe=p)
++    return g
++
++
++# ----------------------------------------------------------------- physics
++def gas_properties(t_k: float, p_abs_pa: float) -> tuple[float, float]:
++    """Density in kg/m³ and viscosity in Pa·s of natural gas, modelled as methane, as in PandaNGas."""
++    from pandangas.simulation import _gas
++
++    gas = _gas(t_k, p_abs_pa)
++    return float(gas.rho), float(gas.mu)
++
++
++RE_LAMINAR = 2000.0
++RE_TURBULENT = 4000.0
++
++
++def friction_factor(re: np.ndarray, rel_roughness: np.ndarray) -> np.ndarray:
++    """Darcy friction factor, continuous across the transition from laminar to turbulent flow.
++
++    The laminar value :math:`64/Re` holds below a Reynolds number of 2000 and
++    the Clamond solution of the Colebrook equation above 4000, with a linear
++    blend in between. PandaNGas switches abruptly at 2040, and the jump of
++    about 50 % in the friction factor stalls the solver.
++    """
++    import fluids.vectorized as fvec
++
++    re = np.maximum(np.asarray(re, dtype=float), 1e-9)
++    eps = np.broadcast_to(rel_roughness, re.shape).astype(float)
++    turbulent = fvec.Clamond(np.maximum(re, RE_TURBULENT), eps)
++    weight = np.clip((re - RE_LAMINAR) / (RE_TURBULENT - RE_LAMINAR), 0.0, 1.0)
++    laminar = 64.0 / np.minimum(re, RE_LAMINAR)
++    return np.where(re <= RE_LAMINAR, 64.0 / re, (1 - weight) * laminar + weight * turbulent)
++
++
++def pressure_drop(m_dot: np.ndarray, length: np.ndarray, diameter: np.ndarray, roughness: np.ndarray, rho: float, mu: float) -> np.ndarray:
++    """Darcy-Weisbach pressure drop in Pa along the flow, odd in the mass flow.
++
++    PandaNGas passes signed flows to the friction factor, which then applies
++    the laminar formula to reverse turbulent flows. This function computes the
++    drop of the magnitude and restores the sign.
++    """
++    m_dot = np.asarray(m_dot, dtype=float)
++    m = np.maximum(np.abs(m_dot), 1e-15)
++    area = math.pi * diameter**2 / 4
++    v = m / area / rho
++    re = rho * v * diameter / mu
++    fd = friction_factor(re, roughness / diameter)
++    return np.sign(m_dot) * fd * length / diameter * rho * v**2 / 2
++
++
++def _upstream_drop(m_dot, length, diameter, roughness, rho, mu):
++    """The pressure drop of PandaNGas, kept for the reproduction of its results."""
++    import fluids.vectorized as fvec
++
++    v = m_dot / (math.pi * diameter**2 / 4) / rho
++    re = fvec.core.Reynolds(v, diameter, rho, mu)
++    k = fvec.K_from_f(fd=fvec.friction_factor(re, eD=roughness / diameter), L=length, D=diameter)
++    return fvec.dP_from_K(k, rho=rho, V=v)
++
++
++@dataclass
++class LevelResult:
++    pressure: dict[str, float]
++    flow: dict[str, float]  # pipe: kg/s from start to end
++    withdrawal: dict[str, float]  # bus: kg/s, negative at sources
++    rho: float
++    residual: float
++    converged: bool
++
++
++def _solve_level(net, level, loads, gas, start=None, upstream=False):
++    """Solve one level for the free bus pressures and the pipe flows.
++
++    The unknowns are scaled by the total demand and by a typical pressure
++    drop, and the explicit tree solution is the default starting point. The
++    withdrawals of the sources follow from the mass balance afterwards.
++    ``start`` multiplies the starting flows, for checks of uniqueness.
++    """
++    from scipy.optimize import root
++
++    rho, mu = gas
++    g = _graph(net, level)
++    nodes = list(g.nodes)
++    edges = [d["pipe"] for _, _, d in g.edges(data=True)]
++    n, m = len(nodes), len(edges)
++    a = np.asarray(nx.incidence_matrix(g, nodelist=nodes, oriented=True).todense()).reshape(n, m)
++    length = np.array([p.length_m for p in edges])
++    diam = np.array([p.diameter_m for p in edges])
++    eps = np.array([p.roughness_m for p in edges])
++    set_p = _set_pressures(net, level)
++    fixed = np.array([b in set_p for b in nodes])
++    free = ~fixed
++    demand = np.array([loads.get(b, 0.0) for b in nodes])
++    p_fixed = np.array([set_p.get(b, 0.0) for b in nodes])
++    drop = _upstream_drop if upstream else pressure_drop
++
++    tree_p, tree_f = _tree(net, level, loads, gas)
++    f0 = np.array([tree_f.get(p.name, 0.0) for p in edges])
++    p0 = np.array([tree_p[b] for b in nodes])
++    q = max(float(demand.sum()), 1e-9)
++    dp_scale = max(float(np.max(np.abs(p0 - p0.max()))) if n else 0.0, 1.0)
++    if upstream:  # the starting point of PandaNGas
++        f0 = np.full(m, 0.002)
++        p0 = np.where(fixed, p_fixed, LEVELS[level])
++    if start is not None:
++        f0 = f0 * start
++        p0 = p0.max() - (p0.max() - p0) * np.abs(start).mean()
++    ref = p_fixed.max() if fixed.any() else 0.0
++
++    def unpack(x):
++        p = p_fixed.copy()
++        p[free] = ref + x[: free.sum()] * dp_scale
++        f = x[free.sum() :] * q
++        return p, f
++
++    def equations(x):
++        p, f = unpack(x)
++        balance = (a @ f)[free] - demand[free]
++        loss = p @ a + drop(f, length, diam, eps, rho, mu)
++        return np.concatenate((balance / q, loss / dp_scale))
++
++    x0 = np.concatenate(((p0[free] - ref) / dp_scale, f0 / q))
++    best = None
++    for method in ("hybr", "lm"):
++        sol = root(equations, x0, method=method, options={"xtol": 1e-12} if method == "hybr" else {"xtol": 1e-14, "ftol": 1e-14})
++        residual = float(np.max(np.abs(equations(sol.x)))) if sol.x.size else 0.0
++        if best is None or residual < best[1]:
++            best = (sol.x, residual)
++        if residual < 1e-8:
++            break
++    x, residual = best
++    p, f = unpack(x)
++    w = a @ f
++    return LevelResult(
++        {b: float(p[i]) for i, b in enumerate(nodes)},
++        {e.name: float(f[j]) for j, e in enumerate(edges)},
++        {b: float(w[i]) for i, b in enumerate(nodes)},
++        rho,
++        residual,
++        bool(residual < 1e-6),
++    ), x
++
++
++def _set_pressures(net: Network, level: str) -> dict[str, float]:
++    set_p = {b: v[2] for b, v in net.feeders.items() if net.level[b] == level}
++    set_p.update({s[2]: s[4] for s in net.stations if net.level[s[2]] == level})
++    return set_p
++
++
++# ------------------------------------------------------------------ results
++@dataclass
++class Result:
++    """Results of one simulation. Pressures are gauge pressures in Pa."""
++
++    pressure: dict[str, float]
++    flow: dict[str, float]
++    velocity: dict[str, float]
++    drop: dict[str, float]
++    sources: list[tuple[str, str, str, float, float, float]]  # (name, kind, level, kg/s, kW, loading %)
++    tree_pressure: dict[str, float]
++    rho: dict[str, float]
++    residual: float
++    converged: bool
++    start_spread_pa: float = 0.0
++
++    def min_margin(self, net: Network) -> tuple[str, float]:
++        """The load with the least pressure above its minimum, and that margin in Pa."""
++        if not net.loads:
++            return "", math.inf
++        bus = min(net.loads, key=lambda b: self.pressure[b] - net.loads[b][2])
++        return bus, self.pressure[bus] - net.loads[bus][2]
++
++    def max_velocity(self) -> tuple[str, float]:
++        if not self.velocity:
++            return "", 0.0
++        name = max(self.velocity, key=lambda k: abs(self.velocity[k]))
++        return name, abs(self.velocity[name])
++
++    def max_loading(self) -> float:
++        return max((s[5] for s in self.sources), default=0.0)
++
++    def feasible(self, net: Network) -> bool:
++        return self.converged and self.min_margin(net)[1] >= 0 and self.max_velocity()[1] <= V_MAX and self.max_loading() <= 100.0
++
++
++def _gases(net: Network, t_ground_c: float, absolute: bool) -> dict[str, tuple[float, float]]:
++    offset = P_ATM if absolute else 0.0
++    return {lv: gas_properties(t_ground_c + 273.15, LEVELS[lv] + offset) for lv in net.levels()}
++
++
++def simulate(net: Network, t_ground_c: float = 10.0, absolute: bool = True, starts: int = 1, seed: int = 0, gases=None, upstream: bool = False) -> Result:
++    """Solve all levels of ``net``.
++
++    With ``absolute`` the gas properties use the absolute pressure, the nominal
++    gauge pressure of the level plus one atmosphere. Without it they use the
++    gauge pressure as PandaNGas does, which makes the gas about 40 times too
++    light on the BP level. ``starts`` above 1 repeats the solution from
++    perturbed starting points and records the largest pressure spread.
++    ``upstream`` uses the signed friction factor of PandaNGas.
++    """
++    gases = gases or _gases(net, t_ground_c, absolute)
++    rng = np.random.default_rng(seed)
++    pressure, flow, velocity, drop, rho = {}, {}, {}, {}, {}
++    sources, residual, converged, spread = [], 0.0, True, 0.0
++    station_flow: dict[str, float] = {}
++    tree = {}
++    for lv in net.levels():
++        loads = {b: kw / LHV for b, (_, kw, _) in net.loads.items() if net.level[b] == lv}
++        if upstream:  # PandaNGas rounds the loads to 1e-6 kg/s
++            loads = {b: round(v, 6) for b, v in loads.items()}
++        for name, high, low, lim, _ in net.stations:
++            if net.level[high] == lv:
++                loads[high] = station_flow[name]
++        level, _ = _solve_level(net, lv, loads, gases[lv], upstream=upstream)
++        for _ in range(starts - 1):
++            factor = rng.uniform(-1.0, 2.0, size=len(level.flow))
++            other, _ = _solve_level(net, lv, loads, gases[lv], start=factor, upstream=upstream)
++            if other.converged:
++                spread = max(spread, max(abs(other.pressure[b] - level.pressure[b]) for b in level.pressure))
++        residual, converged = max(residual, level.residual), converged and level.converged
++        pressure.update(level.pressure)
++        rho[lv] = level.rho
++        for p in net.pipes:
++            if p.name in level.flow:
++                f = level.flow[p.name]
++                flow[p.name] = f
++                velocity[p.name] = f / level.rho / (math.pi * p.diameter_m**2 / 4)
++                drop[p.name] = level.pressure[p.start] - level.pressure[p.end]
++        for name, high, low, lim, _ in net.stations:
++            if net.level[low] == lv:
++                station_flow[name] = -level.withdrawal[low]
++                sources.append((name, "station", lv, station_flow[name], station_flow[name] * LHV, 100 * abs(station_flow[name]) * LHV / lim))
++        for bus, (name, lim, _) in net.feeders.items():
++            if net.level[bus] == lv:
++                f = -level.withdrawal[bus]
++                sources.append((name, "feeder", lv, f, f * LHV, 100 * abs(f) * LHV / lim))
++        tree.update(tree_benchmark(net, lv, loads, gases[lv]))
++    return Result(pressure, flow, velocity, drop, sources, tree, rho, residual, converged, spread)
++
++
++def tree_benchmark(net: Network, level: str, loads: dict[str, float], gas: tuple[float, float]) -> dict[str, float]:
++    """Bus pressures of the simplest sensible method, an explicit march on a spanning tree.
++
++    The loops of the level are cut by a breadth-first tree from its sources,
++    so the mass balance alone fixes the flows, and the pressures follow pipe
++    by pipe from the set pressures. On a radial network the result equals the
++    full solution, and on a looped one it shows the value of solving the loops.
++    """
++    return _tree(net, level, loads, gas)[0]
++
++
++def _tree(net, level, loads, gas):
++    """Pressures of the buses and signed flows of the pipes on the spanning tree."""
++
++    rho, mu = gas
++    g = _graph(net, level).to_undirected()
++    set_p = _set_pressures(net, level)
++    root = object()
++    g.add_edges_from((root, s) for s in set_p)
++    tree = nx.bfs_tree(g, root)
++    order = list(nx.topological_sort(tree))
++    subtree = {b: loads.get(b, 0.0) for b in order if b is not root}
++    for b in reversed(order):
++        if b is not root:
++            for child in tree.successors(b):
++                subtree[b] += subtree[child]
++    pressure, flow = {}, {}
++    for b in order:
++        if b is root:
++            continue
++        parent = next(tree.predecessors(b))
++        if parent is root:
++            pressure[b] = set_p[b]
++            continue
++        pipe = max((d["pipe"] for d in g.get_edge_data(parent, b).values() if "pipe" in d), key=lambda p: p.diameter_m)
++        dp = pressure_drop(np.array([subtree[b]]), np.array([pipe.length_m]), np.array([pipe.diameter_m]), np.array([pipe.roughness_m]), rho, mu)[0]
++        pressure[b] = float(pressure[parent] - dp)
++        flow[pipe.name] = subtree[b] if pipe.start == parent else -subtree[b]
++    return pressure, flow
++
++
++def capacity(net: Network, t_ground_c: float = 10.0, absolute: bool = True, high: float = 20.0, gases=None, tolerance: float = 0.01) -> float:
++    """The largest common scaling of the loads that keeps the network feasible, found by bisection up to ``high``.
++
++    A network counts as feasible when the solver converges, the loads keep
++    their minimum pressure, the pipe velocities stay at or below 2 m/s and the
++    feeders and stations stay within their power limits. The result is 0 when
++    even 1 % of the loads is infeasible.
++    """
++    gases = gases or _gases(net, t_ground_c, absolute)
++    if not simulate(net.scaled(tolerance), gases=gases).feasible(net):
++        return 0.0
++    if simulate(net.scaled(high), gases=gases).feasible(net):
++        return high
++    lo, hi = 0.0, high
++    while hi - lo > tolerance:
++        mid = (lo + hi) / 2
++        if simulate(net.scaled(mid), gases=gases).feasible(net):
++            lo = mid
++        else:
++            hi = mid
++    return lo
++
++
++def pipe_volume_m3(net: Network, level: str | None = None) -> float:
++    """Internal volume of the pipes, a simple proxy of the material and the cost of a design."""
++    return sum(p.length_m * math.pi * p.diameter_m**2 / 4 for p in net.pipes if level is None or net.level[p.start] == level)
+diff --git a/page.py b/page.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..f6f9a63cf145b10db9e332f5a61849231cb9ca8e
+--- /dev/null
++++ b/page.py
+@@ -0,0 +1,182 @@
++"""The page of the gas network simulator, with the network and settings on the left.
++
++The Simulation tab runs ``simulate_network`` and sets its pressures beside an
++explicit spanning-tree benchmark. The Designs tab runs ``compare_designs``
++over a list of pipe diameters.
++"""
++
++import json
++
++import perdlit as pl
++
++import gasnet
++from workflow import compare_designs, simulate_network
++
++
++def run_line(run: pl.Run, idle: str) -> None:
++    """The state of a run in words."""
++    if run.state == "running":
++        pl.caption("Running. The results fill in as the answers arrive.")
++    elif run.state == "error":
++        pl.markdown(f"**The run failed.** `{run.error}`")
++    elif run.state == "done" and run.started_at and run.finished_at:
++        pl.caption(f"Finished in {run.finished_at - run.started_at:.1f} s.")
++    elif run.state == "detached":
++        pl.caption("The page restarted during this run. Run it again for its results.")
++    else:
++        pl.caption(idle)
++
++
++# --------------------------------------------------------------------- sidebar
++problem, net = None, None
++with pl.sidebar:
++    pl.header("Network")
++    choice = pl.selectbox("Example", list(gasnet.EXAMPLES), key="example", help="Synthetic networks. Edit the JSON below to describe another network.")
++    network = pl.text_area(
++        "Network (JSON)",
++        json.dumps(gasnet.example(choice), indent=1),
++        key=f"network_{choice}",
++        height=260,
++        monospace=True,
++        help="Buses with a level of HP, MP, BP+ or BP, pipes, loads in kW, feeders and stations. Pressures are gauge pressures in Pa.",
++    )
++    try:
++        net = gasnet.parse(network)
++    except ValueError as error:
++        problem = str(error)
++
++    pl.header("Physics")
++    temperature = pl.number_input("Ground temperature (°C)", -30.0, 50.0, 10.0, 1.0, key="temperature")
++    absolute = pl.checkbox(
++        "Gas properties at absolute pressure",
++        True,
++        key="absolute",
++        help="PandaNGas evaluates the gas density at the gauge pressure, which makes low-pressure gas about 40 times too light.",
++    )
++    upstream = pl.checkbox(
++        "Reproduce PandaNGas exactly",
++        False,
++        key="upstream",
++        help="Gauge pressures, the original friction factor and the original starting point. This mode reproduces the reference values of the PandaNGas tests.",
++    )
++    starts = pl.number_input("Solver starts", 1, 20, 3, 1, key="starts", help="Further starts from random flows check that the solution is unique.")
++
++# ------------------------------------------------------------------------ page
++pl.title("Gas network simulator")
++pl.markdown(
++    "Steady pressures and flows in a natural gas distribution network with feeders, pressure-reducing stations, "
++    "pipes and loads, after **PandaNGas** by Pablo Puerto. The levels are solved from the lowest pressure upwards, "
++    "with the Darcy-Weisbach pressure drop in all pipes."
++)
++if problem:
++    pl.markdown(f"**The network cannot be used.** {problem}")
++
++simulation_tab, design_tab = pl.tabs(["Simulation", "Designs"], key="tabs")
++
++with simulation_tab:
++    run = pl.button(
++        "Simulate",
++        callable=simulate_network,
++        kwargs={
++            "network": network,
++            "ground_temperature_c": temperature,
++            "absolute_pressure": absolute,
++            "starts": starts,
++            "upstream_protocol": upstream,
++        },
++        key="simulate",
++        disabled=net is None,
++    )
++    run_line(run, "A simulation of the bundled networks takes less than one second.")
++
++    summary = (0, "summary")
++    a, b, c, d = pl.columns(4)
++    a.metric("Least pressure margin (Pa)", run, field=3, fmt=".0f", where=summary)
++    b.metric("Top velocity (m/s)", run, field=4, fmt=".2f", where=summary)
++    c.metric("Top source loading (%)", run, field=5, fmt=".0f", where=summary)
++    d.metric("Largest gap to the tree benchmark (Pa)", run, field=6, fmt=".1f", where=summary)
++    pl.caption(
++        "A design is feasible when the loads keep their minimum pressure, the velocities stay at or below 2 m/s and the "
++        "feeders and stations stay within their limits. The tree benchmark cuts the loops and marches pipe by pipe from "
++        "the sources, the simplest sensible method. It equals the full solution on a radial network, and its gap shows "
++        "the effect of the loops."
++    )
++    pl.feed(run, fields=[7, 1, 2], labels=["Status", "Lowest load bus", "Fastest pipe"], where=summary, height=80, key="status", empty="The status appears after the run.")
++
++    pl.subheader("Bus pressures")
++    pl.feed(
++        run,
++        fields=[1, 2, 3, 4, 6, 7],
++        labels=["Bus", "Level", "Pressure (Pa)", "Tree benchmark (Pa)", "Margin (Pa)", "Role"],
++        where=(0, "bus"),
++        height=260,
++        key="buses",
++    )
++    pl.subheader("Pipes")
++    pl.feed(
++        run,
++        fields=[1, 7, 3, 4, 5, 6],
++        labels=["Pipe", "Ends", "Mass flow (kg/s)", "Velocity (m/s)", "Velocity loading (%)", "Pressure drop (Pa)"],
++        where=(0, "pipe"),
++        height=260,
++        key="pipes",
++    )
++    pl.subheader("Feeders and stations")
++    pl.feed(
++        run,
++        fields=[1, 7, 2, 3, 4, 5],
++        labels=["Source", "Kind", "Level", "Mass flow (kg/s)", "Power (kW)", "Loading (%)"],
++        where=(0, "source"),
++        height=120,
++        key="sources",
++    )
++    pl.subheader("Solver")
++    pl.feed(
++        run,
++        fields=[7, 3, 4, 1, 5],
++        labels=["State", "Largest scaled residual", "Spread between starts (Pa)", "Lowest level", "Gas density there (kg/m³)"],
++        where=(0, "solver"),
++        height=80,
++        key="solver",
++    )
++
++with design_tab:
++    pl.markdown(
++        "Designs differ in the diameter of all pipes on one level. The capacity is the largest common factor on the "
++        "loads that keeps the design feasible, and the pipe volume stands in for the material."
++    )
++    a, b, c = pl.columns(3)
++    level = a.selectbox("Level", ["BP", "BP+", "MP", "HP"], key="level")
++    diameters = b.text_input("Diameters (mm)", "50,63,80,100,125", key="diameters")
++    high = c.number_input("Largest load factor", 0.1, 100.0, 5.0, 0.5, key="max_scaling")
++    designs = pl.button(
++        "Compare designs",
++        callable=compare_designs,
++        kwargs={
++            "network": network,
++            "level": level,
++            "diameters_mm": diameters,
++            "ground_temperature_c": temperature,
++            "absolute_pressure": absolute,
++            "max_scaling": high,
++        },
++        key="compare",
++        disabled=net is None,
++    )
++    run_line(designs, "A comparison of five designs of the district takes about one second.")
++    count = len([part for part in diameters.split(",") if part.strip()])
++    pl.progress(designs, total=max(count, 1), field=0)
++    pl.line_chart(designs, x=1, y=5, labels=["Diameter (mm)", "Capacity (load factor)"], legend=["Capacity"], height=240, key="capacity")
++    pl.line_chart(designs, x=1, y=2, labels=["Diameter (mm)", "Least pressure margin (Pa)"], legend=["Margin"], height=240, key="margin")
++    pl.feed(
++        designs,
++        fields=[1, 7, 2, 3, 4, 5, 6],
++        labels=["Diameter (mm)", "Status", "Least margin (Pa)", "Top velocity (m/s)", "Top source loading (%)", "Capacity", "Pipe volume (m³)"],
++        height=220,
++        key="designs",
++    )
++
++pl.caption(
++    "The networks are synthetic. The district is invented for this workflow and the reference network comes from the "
++    "tests of PandaNGas (Apache-2.0). The gas is modelled as methane."
++)
+diff --git a/pandangas/core.py b/pandangas/core.py
+index dc5dc7f2192460328eab7ca5b21c4a5b3e91d26a..7b72f066c774db48025129d0fba9802ed7ff607a 100755
+--- a/pandangas/core.py
++++ b/pandangas/core.py
+@@ -108,8 +108,8 @@ def _check_level(net, bus_a, bus_b, same=True):
+     if False, the method will check if the node have different pressure levels (default: True)
+     :return:
+     """
+-    lev_a = net.bus.loc[net.bus.name == bus_a, "level"].all()
+-    lev_b = net.bus.loc[net.bus.name == bus_b, "level"].all()
++    lev_a = net.bus.loc[net.bus.name == bus_a, "level"].iloc[0]
++    lev_b = net.bus.loc[net.bus.name == bus_b, "level"].iloc[0]
+ 
+     if same:
+         try:
+diff --git a/pandangas/simulation.py b/pandangas/simulation.py
+index cc7ea2c9095bdbe855996eddd479f621404e8203..f8c80fe8c6bba2d377df5835d8edaed55a27598b 100755
+--- a/pandangas/simulation.py
++++ b/pandangas/simulation.py
+@@ -25,25 +25,40 @@ from scipy.optimize import fsolve
+ from thermo.chemical import Chemical
+ 
+ 
++# Property methods that reproduce the reference values of the tests, which
++# were computed in 2019 with an older thermo release. Newer thermo releases
++# default to other methods, and the results then move by about 1 %.
++VISCOSITY_METHOD = "DIPPR_PERRY_8E"
++DENSITY_METHOD = "EOS"
++
++
++def _gas(t, p):
++    """Natural gas (methane) at temperature ``t`` in K and pressure ``p`` in Pa."""
++    gas = Chemical('natural gas', T=t, P=p)
++    gas.ViscosityGas.method = VISCOSITY_METHOD
++    gas.VolumeGas.method_P = DENSITY_METHOD
++    return gas
++
++
+ def _scaled_loads_as_dict(net):
+-    loads = {row[1]: round(row[2]*row[4]/net.LHV, 6) for _, row in net.load.iterrows()}  # kW to kg/s
++    loads = {row.iloc[1]: round(row.iloc[2]*row.iloc[4]/net.LHV, 6) for _, row in net.load.iterrows()}  # kW to kg/s
+     stations = {}
+     for _, row in net.res_station.iterrows():
+-        idx_stat = get_index(row[0], net.station)
+-        stations[net.station.at[idx_stat, "bus_high"]] = round(row[1], 6)
++        idx_stat = get_index(row.iloc[0], net.station)
++        stations[net.station.at[idx_stat, "bus_high"]] = round(row.iloc[1], 6)
+     loads.update(stations)
+     return loads
+ 
+ 
+ def _p_nom_feed_as_dict(net):
+-    feed = {row[1]: row[3] for _, row in net.feeder.iterrows()}
+-    stat = {row[2]: row[4] for _, row in net.station.iterrows()}
++    feed = {row.iloc[1]: row.iloc[3] for _, row in net.feeder.iterrows()}
++    stat = {row.iloc[2]: row.iloc[4] for _, row in net.station.iterrows()}
+     feed.update(stat)
+     return feed
+ 
+ 
+ def _p_min_loads_as_dict(net):
+-    return {row[1]: row[3] for _, row in net.load.iterrows()}
++    return {row.iloc[1]: row.iloc[3] for _, row in net.load.iterrows()}
+ 
+ 
+ def _i_mat(graph):
+@@ -105,7 +120,7 @@ def _eq_model(x, *args):
+ def _run_sim(net, level="BP", t_grnd=10+273.15):
+     g = top.graphs_by_level_as_dict(net)[level]
+ 
+-    gas = Chemical('natural gas', T=t_grnd, P=net.LEVELS[level])
++    gas = _gas(t_grnd, net.LEVELS[level])
+ 
+     x0 = _init_variables(g, net.LEVELS[level])
+     i_mat = _i_mat(g)
+diff --git a/pandangas/topology.py b/pandangas/topology.py
+index 7676f65144dc058ac8972b6ded81500a6ab77413..397d1b10bff7ee4a6d990d6b61abb394b38d4983 100755
+--- a/pandangas/topology.py
++++ b/pandangas/topology.py
+@@ -1,4 +1,5 @@
+ import networkx as nx
++import pandas as pd
+ 
+ 
+ def create_nxgraph(net, only_in_service=True):
+@@ -13,17 +14,17 @@ def create_nxgraph(net, only_in_service=True):
+     g = nx.MultiDiGraph()
+ 
+     for idx, row in net.bus.iterrows():
+-        g.add_node(row[0], index=idx, level=row[1], zone=row[2], type=row[3])
++        g.add_node(row.iloc[0], index=idx, level=row.iloc[1], zone=None if pd.isna(row.iloc[2]) else row.iloc[2], type=row.iloc[3])
+ 
+     pipes = net.pipe
+     if only_in_service:
+         pipes = pipes.loc[pipes["in_service"] != False]
+ 
+     for idx, row in pipes.iterrows():
+-        g.add_edge(row[1], row[2], name=row[0], index=idx, L_m=row[3], D_m=row[4], mat=row[5], type="PIPE")
++        g.add_edge(row.iloc[1], row.iloc[2], name=row.iloc[0], index=idx, L_m=row.iloc[3], D_m=row.iloc[4], mat=row.iloc[5], type="PIPE")
+ 
+     for idx, row in net.station.iterrows():
+-        g.add_edge(row[1], row[2], name=row[0], index=idx, p_lim_kw=row[3], p_bar=row[4], type="STATION")
++        g.add_edge(row.iloc[1], row.iloc[2], name=row.iloc[0], index=idx, p_lim_kw=row.iloc[3], p_bar=row.iloc[4], type="STATION")
+ 
+     return g
+ 
+diff --git a/perd.toml b/perd.toml
+new file mode 100644
+index 0000000000000000000000000000000000000000..4305963df6af350a6c17e5ae67349eff80846489
+--- /dev/null
++++ b/perd.toml
+@@ -0,0 +1,16 @@
++# PERD's build and Store settings for this workflow.
++# Guide: https://perd.app/docs/workflows/publishing/#compute-class-perdtoml
++
++[compute]
++# small is 2 vCPU and 8 GiB. Measured on 4 cores, simulate_network takes about
++# 1 s on the bundled district, most of it for loading the property tables of
++# thermo, and compare_designs takes about 0.4 s for five designs with their
++# capacities. The worker peaks at about 235 MB, and the solver uses one core.
++class = "small"
++
++[workflow]
++summary = "Steady pressures and flows in natural gas distribution networks with the PandaNGas method, a spanning-tree benchmark and a comparison of pipe diameters by capacity."
++tags = ["gas-network", "pipeline", "distribution", "hydraulics", "simulation", "natural-gas", "design"]
++category = "Midstream"
++license = "Apache-2.0"
++homepage = "https://github.com/IntegrCiTy/PandaNGas"
+diff --git a/requirements.txt b/requirements.txt
+old mode 100755
+new mode 100644
+index d3628cdc0f11cabf177f8e1d694dc6c53f53b027..31859d780c04588db56d28a446bd4e056d7312e3
+--- a/requirements.txt
++++ b/requirements.txt
+@@ -1,2 +1,10 @@
+-# The next line will install dependencies from "setup.py" and the package itself.
+-.
++# The workflow's own Python dependencies. The build installs perd-worker
++# itself, so it is not listed here. The original pins only lower bounds in
++# setup.py, and these versions are the ones the reproduction ran with.
++numpy==2.4.1
++scipy==1.18.1
++pandas==3.1.2
++networkx==3.7
++fluids==1.3.1
++chemicals==1.5.2
++thermo==0.6.1
+diff --git a/tests/conftest.py b/tests/conftest.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..8982b6e723c8f9c8eb6cfa4a95bdec6838e8abcf
+--- /dev/null
++++ b/tests/conftest.py
+@@ -0,0 +1,5 @@
++import sys
++from pathlib import Path
++
++# The workflow and the page import as top-level modules, as on PERD.
++sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+diff --git a/tests/test_gasnet.py b/tests/test_gasnet.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..5010084ca803f0776333cf49e89b763b7b7b8b4f
+--- /dev/null
++++ b/tests/test_gasnet.py
+@@ -0,0 +1,154 @@
++"""Tests of the method in gasnet.py, without PERD."""
++
++import json
++
++import numpy as np
++import pytest
++
++import gasnet as g
++
++
++def radial() -> dict:
++    """A radial network, where the spanning tree is the network itself."""
++    spec = g.example("district")
++    spec["pipes"] = [p for p in spec["pipes"] if p["name"] not in {"P6", "P7", "P8"}]
++    return spec
++
++
++def test_upstream_protocol_reproduces_the_reference_values_of_pandangas():
++    r = g.simulate(g.parse(g.example("reference")), absolute=False, upstream=True)
++    pressures = {bus: round(p, 1) for bus, p in r.pressure.items()}
++    assert {b: pressures[b] for b in ("BUS1", "BUS2", "BUS3")} == {"BUS1": 2500.0, "BUS2": 1962.7, "BUS3": 1827.8}
++    assert round(r.rho["BP"], 3) == 0.017
++    assert {k: round(v, 6) for k, v in r.flow.items() if k != "PIPE0"} == {"PIPE1": 0.000328, "PIPE2": 0.000328, "PIPE3": 6.6e-05}
++
++
++def test_upstream_protocol_reproduces_the_mp_reference():
++    spec = {
++        "buses": [{"name": n, "level": "MP"} for n in ("BUSF", "BUS1", "BUS2", "BUS3")],
++        "pipes": [
++            {"name": "PIPE0", "from": "BUSF", "to": "BUS1", "length_m": 100, "diameter_m": 0.05},
++            {"name": "PIPE1", "from": "BUS1", "to": "BUS2", "length_m": 400, "diameter_m": 0.05},
++            {"name": "PIPE2", "from": "BUS1", "to": "BUS3", "length_m": 500, "diameter_m": 0.05},
++            {"name": "PIPE3", "from": "BUS2", "to": "BUS3", "length_m": 500, "diameter_m": 0.05},
++        ],
++        "loads": [{"name": f"LOAD{i}", "bus": f"BUS{i}", "p_kW": kw} for i, kw in ((1, 10.0), (2, 15.0), (3, 20.0))],
++        "feeders": [{"name": "FEEDER", "bus": "BUSF", "p_lim_kW": 50, "p_Pa": 0.9e5}],
++    }
++    r = g.simulate(g.parse(spec), absolute=False, upstream=True)
++    assert {b: round(p, 1) for b, p in r.pressure.items()} == {"BUSF": 90000.0, "BUS1": 89968.3, "BUS2": 89949.1, "BUS3": 89945.3}
++
++
++def test_absolute_pressure_makes_the_low_pressure_gas_about_40_times_denser():
++    net = g.parse(g.example("reference"))
++    gauge, absolute = g.simulate(net, absolute=False), g.simulate(net)
++    assert 40 < absolute.rho["BP"] / gauge.rho["BP"] < 43
++    assert absolute.rho["BP"] == pytest.approx(0.709, abs=0.002)
++    drop_gauge = 2500 - gauge.pressure["BUS3"]
++    drop_absolute = 2500 - absolute.pressure["BUS3"]
++    assert drop_gauge / drop_absolute > 30
++
++
++def test_mass_balance_closes_on_all_levels():
++    net = g.parse(g.example("district"))
++    r = g.simulate(net)
++    assert r.converged and r.residual < 1e-8
++    load = sum(kw for _, kw, _ in net.loads.values())
++    station = next(s for s in r.sources if s[1] == "station")
++    feeder = next(s for s in r.sources if s[1] == "feeder")
++    assert station[4] == pytest.approx(load, rel=1e-9)
++    assert feeder[4] == pytest.approx(load, rel=1e-9)
++    for bus in net.level:
++        inflow = sum(f for p, f in r.flow.items() if next(x for x in net.pipes if x.name == p).end == bus)
++        outflow = sum(f for p, f in r.flow.items() if next(x for x in net.pipes if x.name == p).start == bus)
++        if bus in net.loads:
++            assert inflow - outflow == pytest.approx(net.loads[bus][1] / g.LHV, abs=1e-12)
++
++
++def test_the_tree_benchmark_equals_the_solution_on_a_radial_network():
++    r = g.simulate(g.parse(radial()))
++    for bus, p in r.pressure.items():
++        assert p == pytest.approx(r.tree_pressure[bus], abs=1e-6)
++
++
++def test_the_loops_lower_the_pressure_drop_compared_with_the_tree():
++    net = g.parse(g.example("district"))
++    r = g.simulate(net)
++    worst_solution = min(r.pressure[b] for b in net.loads)
++    worst_tree = min(r.tree_pressure[b] for b in net.loads)
++    assert worst_solution > worst_tree + 100
++
++
++def test_the_solution_does_not_depend_on_the_starting_point():
++    r = g.simulate(g.parse(g.example("district")), starts=5, seed=3)
++    assert r.start_spread_pa < 1e-6
++
++
++def test_pressure_drop_is_odd_and_the_friction_factor_continuous():
++    args = (np.array([200.0]), np.array([0.05]), np.array([1.5e-6]), 0.71, 1.07e-5)
++    for m in (1e-4, 3e-3, 2e-2):
++        assert g.pressure_drop(np.array([-m]), *args) == pytest.approx(-g.pressure_drop(np.array([m]), *args))
++    re = np.array([1999.999, 2000.001, 3999.999, 4000.001])
++    f = g.friction_factor(re, np.full(4, 3e-5))
++    assert f[0] == pytest.approx(f[1], rel=1e-5) and f[2] == pytest.approx(f[3], rel=1e-5)
++
++
++def test_larger_pipes_lower_the_drop_and_raise_the_capacity_until_another_limit_holds():
++    net = g.parse(g.example("district"))
++    margins, caps = [], []
++    for d in (0.05, 0.063, 0.08, 0.1):
++        design = net.with_diameter("BP", d)
++        margins.append(g.simulate(design).min_margin(design)[1])
++        caps.append(g.capacity(design, high=5.0))
++    assert margins == sorted(margins) and caps == sorted(caps)
++    assert margins[1] < 0 < margins[2]
++    # With 100 mm BP pipes the 80 mm MP feeder pipe reaches 2 m/s first.
++    assert caps[3] == pytest.approx(2.0 / g.simulate(net.with_diameter("BP", 0.1)).velocity["MP1"], abs=0.02)
++
++
++def test_capacity_scales_the_loads_to_a_limit():
++    net = g.parse(g.example("district"))
++    cap = g.capacity(net, high=5.0)
++    assert 1.0 < cap < 2.0
++    assert g.simulate(net.scaled(cap - 0.02)).feasible(net)
++    assert not g.simulate(net.scaled(cap + 0.02)).feasible(net)
++
++
++@pytest.mark.parametrize(
++    "change, message",
++    [
++        (lambda s: s["buses"].append({"name": "X", "level": "LP"}), "level"),
++        (lambda s: s["pipes"].append({"name": "Q", "from": "N1", "to": "ZZ", "length_m": 1, "diameter_m": 0.1}), "does not exist"),
++        (lambda s: s["pipes"].append({"name": "Q", "from": "N1", "to": "FEED", "length_m": 1, "diameter_m": 0.1}), "station"),
++        (lambda s: s["pipes"][1].update(diameter_m=-1), "diameter_m"),
++        (lambda s: s["pipes"][1].update(roughness_m=0.5), "roughness_m"),
++        (lambda s: s["pipes"][1].update(material=""), "material"),
++        (lambda s: s["buses"].append({"name": "ISLAND", "level": "BP"}), "no feeder or station"),
++        (lambda s: s["loads"].append({"name": "L2", "bus": "N2", "p_kW": 1}), "already"),
++        (lambda s: s.update(valves=[]), "unknown keys"),
++    ],
++)
++def test_bad_networks_are_refused(change, message):
++    spec = g.example("district")
++    change(spec)
++    with pytest.raises(ValueError, match=message):
++        g.parse(spec)
++
++
++def test_bad_json_is_refused():
++    with pytest.raises(ValueError, match="not valid JSON"):
++        g.parse("{buses")
++    assert g.parse(json.dumps(g.example("reference"))).level["BUS1"] == "BP"
++
++
++def test_out_of_service_pipes_are_left_out():
++    spec = g.example("district")
++    spec["pipes"][5]["in_service"] = False
++    assert len(g.parse(spec).pipes) == len(spec["pipes"]) - 1
++
++
++def test_the_default_roughness_follows_pandangas_and_can_be_overridden():
++    spec = g.example("district")
++    assert g.parse(spec).pipes[1].roughness_m == pytest.approx(0.001)
++    spec["pipes"][1]["roughness_m"] = 5e-5
++    assert g.parse(spec).pipes[1].roughness_m == 5e-5
+diff --git a/tests/test_perd_checks.py b/tests/test_perd_checks.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..7d76b5e4b00b1a2a0d9e74994c8056f10ee14892
+--- /dev/null
++++ b/tests/test_perd_checks.py
+@@ -0,0 +1,44 @@
++"""PERD's pre-publish checks, run locally. Copy this file unchanged."""
++
++import tomllib
++from pathlib import Path
++
++from perd_worker.compiler import compile_contract
++
++import workflow
++
++ROOT = Path(__file__).resolve().parents[1]
++
++
++def test_the_operations_compile_as_on_perd():
++    assert workflow.workflow.ops
++    assert compile_contract("rework", workflow.workflow) is not None
++
++
++def test_perd_toml_passes_the_build_schema():
++    data = tomllib.loads((ROOT / "perd.toml").read_text())
++    assert set(data) <= {"compute", "workflow"}
++    assert set(data["compute"]) <= {"class", "disk"}
++    assert data["compute"]["class"] in {"small", "medium", "large", "gpu_t4"}
++    meta = data["workflow"]
++    assert set(meta) <= {"summary", "tags", "category", "license", "homepage"}
++    assert 0 < len(meta["summary"]) <= 500
++    assert len(meta["tags"]) <= 12 and all(len(tag) <= 32 for tag in meta["tags"])
++    assert all(len(meta.get(key, "")) <= 200 for key in ("category", "license", "homepage"))
++
++
++def test_the_requirements_leave_perd_worker_to_the_build():
++    lines = (ROOT / "requirements.txt").read_text().splitlines()
++    assert not any(line.strip().lower().startswith(("perd-worker", "perd_worker")) for line in lines)
++
++
++def test_the_icon_is_within_the_limit():
++    icon = ROOT / "favicon.ico"
++    assert not icon.exists() or icon.stat().st_size <= 256 * 1024
++
++
++def test_the_page_renders_and_runs_an_operation():
++    from perdlit._script import check_page
++
++    summary = check_page("page", "workflow")
++    assert summary["buttons"]
+diff --git a/tests/test_simu.py b/tests/test_simu.py
+index 14edbf29291a5833196a9c5c3dbec5a87dce9188..5ee4f06ed3275531ab7fb5734e07d8072266fda4 100755
+--- a/tests/test_simu.py
++++ b/tests/test_simu.py
+@@ -37,7 +37,7 @@ def test_i_mat(fix_create):
+ 
+ 
+ def test_dp_from_m_dot():
+-    gas = Chemical('natural gas', T=10+273.15, P=4.5E5)
++    gas = sim._gas(10+273.15, 4.5E5)
+     material = fluids.nearest_material_roughness('steel', clean=True)
+     eps = fluids.material_roughness(material)
+     assert round(sim._dp_from_m_dot_vec(0.005, 100, 0.05, eps, gas).tolist(), 1) == 61.8
+@@ -52,8 +52,7 @@ def test_run_sim(fix_create):
+     assert m_dot_nodes == {'BUS1': -0.000656, 'BUS2': 0.000262, 'BUS3': 0.000394}
+ 
+ 
+-@pytest.fixture()
+-def fix_create_full_mp():
++def create_full_mp():
+     net = pg.create_empty_network()
+ 
+     busf = pg.create_bus(net, level="MP", name="BUSF")
+@@ -78,8 +77,11 @@ def fix_create_full_mp():
+     return net
+ 
+ 
++fix_create_full_mp = pytest.fixture()(create_full_mp)
++
++
+ def test_run_sim_mp(fix_create):
+-    net = fix_create_full_mp()
++    net = create_full_mp()
+     p_nodes, m_dot_pipes, m_dot_nodes, gas = sim._run_sim(net, level="MP")
+     assert round(gas.rho, 3) == 0.683
+     assert p_nodes == {'BUS1': 89968.3, 'BUS2': 89949.1, 'BUS3': 89945.3, 'BUSF': 90000.0}
+diff --git a/tests/test_workflow.py b/tests/test_workflow.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..a87e8e47b8407515aaaa8895a850e2f36251ba3e
+--- /dev/null
++++ b/tests/test_workflow.py
+@@ -0,0 +1,96 @@
++"""Tests of the operations in workflow.py."""
++
++import asyncio
++import json
++
++import pytest
++
++import gasnet
++import workflow
++
++
++def collect(stream):
++    async def run():
++        return [item async for item in stream]
++
++    return asyncio.run(run())
++
++
++def test_the_operations_are_registered():
++    assert sorted(workflow.workflow.ops) == ["compare_designs", "example_network", "simulate_network"]
++
++
++def test_example_network_returns_json_that_parses():
++    for name in workflow.EXAMPLE_NAMES:
++        text = asyncio.run(workflow.example_network(name))
++        assert gasnet.parse(text).level
++    with pytest.raises(ValueError, match="name"):
++        asyncio.run(workflow.example_network("city"))
++
++
++def test_simulate_network_streams_typed_rows():
++    rows = collect(workflow.simulate_network())
++    types = workflow.workflow.ops["simulate_network"].output_item_types
++    assert all(tuple(type(v) for v in row) == types for row in rows)
++    kinds = [row[0] for row in rows]
++    assert kinds.count("bus") == 12 and kinds.count("pipe") == 13 and kinds.count("source") == 2
++    summary = next(row for row in rows if row[0] == "summary")
++    assert summary[7] == "feasible" and summary[1] == "N9" and 100 < summary[3] < 300
++    solver = next(row for row in rows if row[0] == "solver")
++    assert solver[7] == "converged" and solver[4] < 1e-6 and solver[1] == "BP"
++
++
++def test_simulate_network_upstream_protocol_reproduces_pandangas():
++    text = json.dumps(gasnet.example("reference"))
++    rows = collect(workflow.simulate_network(network=text, upstream_protocol=True))
++    pressure = {row[1]: round(row[3], 1) for row in rows if row[0] == "bus"}
++    assert pressure["BUS2"] == 1962.7 and pressure["BUS3"] == 1827.8
++    summary = next(row for row in rows if row[0] == "summary")
++    assert summary[7] == "infeasible" and summary[4] > 9  # gauge density gives 9.8 m/s
++
++
++def test_compare_designs_streams_one_row_per_diameter():
++    rows = collect(workflow.compare_designs(diameters_mm="50, 80,100", max_scaling=3.0))
++    types = workflow.workflow.ops["compare_designs"].output_item_types
++    assert all(tuple(type(v) for v in row) == types for row in rows)
++    assert [row[0] for row in rows] == [1, 2, 3] and [row[1] for row in rows] == [50.0, 80.0, 100.0]
++    assert [row[7] for row in rows] == ["infeasible", "feasible", "feasible"]
++    assert rows[0][5] < 1 < rows[1][5] < rows[2][5]
++    assert rows[0][6] < rows[1][6] < rows[2][6]
++
++
++@pytest.mark.parametrize(
++    "call, message",
++    [
++        (lambda: workflow.simulate_network(ground_temperature_c=99), "ground_temperature_c"),
++        (lambda: workflow.simulate_network(starts=0), "starts"),
++        (lambda: workflow.simulate_network(network="[1]"), "JSON object"),
++        (lambda: workflow.compare_designs(level="LP"), "level"),
++        (lambda: workflow.compare_designs(diameters_mm="big"), "diameters_mm"),
++        (lambda: workflow.compare_designs(diameters_mm="1"), "diameter"),
++        (lambda: workflow.compare_designs(level="HP"), "no pipes"),
++        (lambda: workflow.compare_designs(max_scaling=0), "max_scaling"),
++    ],
++)
++def test_bad_arguments_are_refused(call, message):
++    with pytest.raises(ValueError, match=message):
++        collect(call())
++
++
++def test_an_error_in_the_thread_reaches_the_caller():
++    def failing():
++        yield 1
++        raise ValueError("broken")
++
++    with pytest.raises(ValueError, match="broken"):
++        collect(workflow._from_thread(failing()))
++
++
++def test_importing_the_workflow_loads_no_heavy_package():
++    import subprocess
++    import sys
++    from pathlib import Path
++
++    code = "import sys, workflow; print(any(m in sys.modules for m in ('thermo', 'scipy', 'pandas', 'gasnet')))"
++    out = subprocess.run([sys.executable, "-c", code], cwd=Path(__file__).resolve().parents[1], capture_output=True, text=True, check=True)
++    assert out.stdout.strip() == "False"
+diff --git a/workflow.py b/workflow.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..7b392828fd002eb8e84fe53bbbdc04a70d63a4a4
+--- /dev/null
++++ b/workflow.py
+@@ -0,0 +1,199 @@
++"""The gas network simulator of PandaNGas as a PERD workflow.
++
++Three operations serve the method in ``gasnet.py``. ``example_network``
++returns a bundled synthetic network as JSON text. ``simulate_network`` solves
++the pressures and flows of a network and compares them with an explicit
++spanning-tree benchmark. ``compare_designs`` repeats the simulation for a
++list of pipe diameters and finds the load capacity of each design.
++"""
++
++from __future__ import annotations
++
++import asyncio
++import json
++import math
++import threading
++from typing import Any, AsyncIterator, Iterator
++
++from perd_worker import WorkflowStreamOutput, workflow
++
++LEVEL_NAMES = ("HP", "MP", "BP+", "BP")
++EXAMPLE_NAMES = ("district", "reference")
++
++
++def _check(name: str, value: float, low: float, high: float) -> None:
++    if isinstance(value, bool) or not (math.isfinite(value) and low <= value <= high):
++        raise ValueError(f"{name} must lie between {low:g} and {high:g}, not {value}.")
++
++
++async def _from_thread(items: Iterator[Any]) -> AsyncIterator[Any]:
++    """Run a blocking iterator in a thread, so the worker stays responsive.
++
++    The thread stops at its next item after the caller cancels the job.
++    """
++    loop = asyncio.get_running_loop()
++    queue: asyncio.Queue[Any] = asyncio.Queue()
++    cancelled = threading.Event()
++    finished = object()
++
++    def work() -> None:
++        try:
++            for item in items:
++                if cancelled.is_set():
++                    return
++                loop.call_soon_threadsafe(queue.put_nowait, item)
++        finally:
++            if not cancelled.is_set():
++                loop.call_soon_threadsafe(queue.put_nowait, finished)
++
++    task = asyncio.ensure_future(asyncio.to_thread(work))
++    try:
++        while (item := await queue.get()) is not finished:
++            yield item
++        await task  # raises the error of the thread, if any
++    finally:
++        cancelled.set()
++
++
++def _network(network: str):
++    import gasnet
++
++    text = network.strip()
++    return gasnet.parse(text if text else gasnet.example("district"))
++
++
++@workflow.unary
++async def example_network(name: str = "district") -> str:
++    """Return a bundled synthetic network as JSON text.
++
++    ``district`` is a street district with a medium-pressure (MP) feeder, a
++    station and ten low-pressure (BP) buses in two loops. ``reference`` is the
++    small network of the PandaNGas tests. Pressures are gauge pressures in Pa.
++    """
++    import gasnet
++
++    if name not in EXAMPLE_NAMES:
++        raise ValueError(f"name must be one of {', '.join(EXAMPLE_NAMES)}, not {name!r}.")
++    return json.dumps(gasnet.example(name), indent=1)
++
++
++def _simulation_rows(net, t: float, absolute: bool, starts: int, seed: int, upstream: bool) -> Iterator[tuple]:
++    import gasnet
++
++    r = gasnet.simulate(net, t_ground_c=t, absolute=absolute, starts=starts, seed=seed, upstream=upstream)
++    sources = set(net.feeders) | {s[2] for s in net.stations}
++    for bus, p in r.pressure.items():
++        lv = net.level[bus]
++        if bus in net.loads:
++            low = net.loads[bus][2]
++            yield "bus", bus, lv, p, r.tree_pressure[bus], low, p - low, "load"
++        else:
++            yield "bus", bus, lv, p, r.tree_pressure[bus], 0.0, 0.0, "source" if bus in sources else "node"
++    for pipe in net.pipes:
++        v = r.velocity[pipe.name]
++        yield "pipe", pipe.name, net.level[pipe.start], r.flow[pipe.name], v, 100 * abs(v) / gasnet.V_MAX, r.drop[pipe.name], f"{pipe.start} to {pipe.end}"
++    for name, kind, lv, flow, kw, loading in r.sources:
++        yield "source", name, lv, flow, kw, loading, 0.0, kind
++    worst, margin = r.min_margin(net)
++    fastest, speed = r.max_velocity()
++    gap = max((abs(r.pressure[b] - r.tree_pressure[b]) for b in r.pressure), default=0.0)
++    status = "feasible" if r.feasible(net) else "infeasible"
++    yield "summary", worst, fastest, margin if net.loads else 0.0, speed, r.max_loading(), gap, status
++    lowest = net.levels()[0]
++    yield "solver", lowest, "", r.residual, r.start_spread_pa, r.rho[lowest], float(starts), "converged" if r.converged else "not converged"
++
++
++@workflow.output_stream
++async def simulate_network(
++    network: str = "",
++    ground_temperature_c: float = 10.0,
++    absolute_pressure: bool = True,
++    starts: int = 3,
++    seed: int = 0,
++    upstream_protocol: bool = False,
++) -> WorkflowStreamOutput[str, str, str, float, float, float, float, str]:
++    """Solve the steady pressures and flows of a gas network.
++
++    ``network`` is JSON text in the format of ``example_network``. Empty, it
++    stands for the bundled district. With ``absolute_pressure`` the gas
++    density uses the absolute pressure of each level, and without it the gauge
++    pressure, as PandaNGas does. ``upstream_protocol`` restores the full
++    procedure of PandaNGas, with gauge pressures, its friction factor and its
++    starting point, and reproduces the reference values of its tests.
++    ``starts`` repeats the solution from random starting flows to check that
++    the answer does not depend on them.
++
++    The answers are rows of eight fields, and field 0 names their kind.
++
++    - ``("bus", name, level, pressure Pa, tree benchmark Pa, minimum Pa, margin Pa, role)``
++    - ``("pipe", name, level, mass flow kg/s, velocity m/s, velocity loading %, pressure drop Pa, ends)``
++    - ``("source", name, level, mass flow kg/s, power kW, loading %, 0, feeder or station)``
++    - ``("summary", lowest load bus, fastest pipe, least margin Pa, top velocity m/s, top source loading %, largest gap to the benchmark Pa, feasible or infeasible)``
++    - ``("solver", lowest level, "", residual, spread between starts Pa, gas density of the lowest level kg/m³, starts, converged or not converged)``
++    """
++    _check("ground_temperature_c", ground_temperature_c, -30.0, 50.0)
++    _check("starts", starts, 1, 20)
++    _check("seed", seed, 0, 2**31 - 1)
++    net = await asyncio.to_thread(_network, network)
++    absolute = absolute_pressure and not upstream_protocol
++    rows = _simulation_rows(net, ground_temperature_c, absolute, int(starts), int(seed), upstream_protocol)
++    async for row in _from_thread(rows):
++        yield row
++
++
++def _diameters(text: str) -> list[float]:
++    try:
++        values = [float(part) for part in text.replace(";", ",").split(",") if part.strip()]
++    except ValueError:
++        raise ValueError(f"diameters_mm must be numbers separated by commas, such as 50,63,80, not {text!r}.") from None
++    if not 1 <= len(values) <= 20:
++        raise ValueError("diameters_mm needs between 1 and 20 diameters, separated by commas.")
++    for d in values:
++        _check("A diameter in diameters_mm", d, 5.0, 2000.0)
++    return values
++
++
++def _design_rows(net, level: str, diameters: list[float], t: float, absolute: bool, high: float) -> Iterator[tuple]:
++    import gasnet
++
++    gases = gasnet._gases(net, t, absolute)
++    for k, d in enumerate(diameters, 1):
++        design = net.with_diameter(level, d / 1000)
++        r = gasnet.simulate(design, gases=gases)
++        cap = gasnet.capacity(design, high=high, gases=gases)
++        status = "feasible" if r.feasible(design) else "infeasible"
++        yield k, d, r.min_margin(design)[1] if design.loads else 0.0, r.max_velocity()[1], r.max_loading(), cap, gasnet.pipe_volume_m3(design, level), status
++
++
++@workflow.output_stream
++async def compare_designs(
++    network: str = "",
++    level: str = "BP",
++    diameters_mm: str = "50,63,80,100,125",
++    ground_temperature_c: float = 10.0,
++    absolute_pressure: bool = True,
++    max_scaling: float = 5.0,
++) -> WorkflowStreamOutput[int, float, float, float, float, float, float, str]:
++    """Compare network designs that differ in the diameter of the pipes of one level.
++
++    Each design gives all in-service pipes of ``level`` one diameter from
++    ``diameters_mm``. The capacity is the largest common scaling of the loads,
++    up to ``max_scaling``, that keeps the minimum pressures, the velocity limit
++    of 2 m/s and the power limits of the sources. The pipe volume is a simple
++    proxy of the material of a design.
++
++    The answers are ``(design, diameter mm, least pressure margin Pa, top
++    velocity m/s, top source loading %, capacity, pipe volume m³, feasible or
++    infeasible)``.
++    """
++    if level not in LEVEL_NAMES:
++        raise ValueError(f"level must be one of {', '.join(LEVEL_NAMES)}, not {level!r}.")
++    diameters = _diameters(diameters_mm)
++    _check("ground_temperature_c", ground_temperature_c, -30.0, 50.0)
++    _check("max_scaling", max_scaling, 0.1, 100.0)
++    net = await asyncio.to_thread(_network, network)
++    if not any(net.level[p.start] == level for p in net.pipes):
++        raise ValueError(f"The network has no pipes on level {level}. Choose a level with pipes.")
++    rows = _design_rows(net, level, diameters, ground_temperature_c, absolute_pressure, max_scaling)
++    async for row in _from_thread(rows):
++        yield row
