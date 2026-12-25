@@ -1,0 +1,2185 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..ab03a32ca7b5b0ce608cc3314c0652fb06072271
+--- /dev/null
++++ b/CHANGELOG.md
+@@ -0,0 +1,10 @@
++# Changelog
++
++## 0.1.0
++
++- First version as a PERD workflow, ported from the predictive-maintenance-sim code of Joe Hahn.
++- The simulation runs on Python 3 with numpy arrays instead of loops over wells, in about 10 s instead of 15 minutes for the default run to failure.
++- The forests receive their features in the order of their training. The original code exchanged the temperature and the load during predictive maintenance, and an option restores that behaviour.
++- The classifiers are scored on snapshots of a second fleet with another seed instead of a random split of correlated snapshots. An option restores the random split.
++- A logistic regression and run-to-failure on the same fleet stand beside the forests as benchmarks.
++- The classifiers train on snapshots every 100 steps instead of averages over 20 steps, to keep the training within a few minutes.
+diff --git a/README.md b/README.md
+index b35aa71674ce53dd56ba65014011f8bffbf9a63e..5191f6991514563be5bd4948c1137b8e49339d69 100644
+--- a/README.md
++++ b/README.md
+@@ -1,409 +1,62 @@
+-# predictive-maintenance-sim
++# Predictive Maintenance Simulator
+ 
+-by Joe Hahn,<br />
+-joe.hahn@jmh-datasciences.com,<br />
+-21 April 2019<br />
+-git branch=master
++A toy simulation that compares run-to-failure and predictive maintenance for a fleet of 1,000 simulated oil and gas wells, ported to PERD from [predictive-maintenance-sim](https://github.com/joehahn/predictive-maintenance-sim) by Joe Hahn.
+ 
+-The python codes and Jupyter notebooks provided here are used to
+-simulate a Predictive Maintenance (PdM) strategy 
+-applied to a suite of 1000 virtual oil & gas wells. A simple toy-model approach is used here, 
+-to simulate the production variations that real wells might experience
+-as they operate over time. Each simulated well has three virtual sensors that measure three mock quantities:
+-pressure P, temperature T, and load L.
+-As time advances, a well's P,T,L settings slowly random-walk away
+-from the well's sweet-spot, which is where well production is highest and faults are rarest.
+-And as a well random-walks further from the sweet spot, it becomes ever more likely to suffer a failure,
+-which then zeros the failed well's production as it waits for the next
+-available technician to service it. And when the technician does complete the repair,
+-that well's P,T,L settings are then returned to its sweet spot, and production resumes. Note that
+-this simulation also has a limited pool of virtual technicians, and if technicians become
+-oversubscribed by failed wells, then
+-the next failed well must wait until a tech completes the current repair before servicing
+-the next failed well, and such bottlenecks can result
+-in a considerable loss of production. Simulated 
+-wells are also subject to three possible mock faults: a jammed_rotor, cracked_valve, or broken_gear, and every 
+-tech that diagnoses a failed well also notes that diagnosis in repair log.
++## The model
+ 
+-The simulation is initially executed in run-to-fail (RTF) mode, which means that wells are
+-serviced only after experiencing a failure, and the purpose of the RTF simulation is to generate
+-a large pile of telemetry and repair data. Machine learning (ML) models are then trained on the
+-telemetry + repair logs, to predict which operating wells are likely to fail soon. After the ML models
+-are built, the following then reruns this simulation in PdM mode, which uses those ML models to flag those
+-wells that are likely to fail soon, and then assigns available service technicians to perform
+-preventative maintenance on the flagged wells. After the PdM simulation is complete,
+-a Jupyter notebook loads the PdM output to assess how the suite of simulated wells'
+-production is boosted by the PdM strategy, and how PdM also impacts the technicians'
+-utilization.
++The simulated wells carry three mock sensors, the temperature $T$, the pressure $P$ and the load $L$, measured from a sweet spot at the origin. At each step the sensors of operating wells take a random step with a standard deviation of 0.01. The production of an operating well falls with its distance from the sweet spot.
+ 
+-See also my blog post on this topic at 
+-https://www.datascience.com/blog/predictive-maintenance-for-upstream-oil-and-gas
++$$q = \max(0, 1 - c_{crud} r), \quad r = \sqrt{T^2 + P^2 + L^2}$$
+ 
+-### requirements:
++where:
+ 
+-This simulation was written in python v2.7 and requires these additional python packages: 
+-jupyter, matplotlib, numpy, pandas, scikit-learn, and seaborn. See my install_notes.txt
+-which describes how I install Anaconda python on my Mac laptop, which is the easiest way to
+-install all required packages.
++- $q$ is the production rate as a share of the production at the sweet spot,
++- $c_{crud}$ is the crud coefficient, 0.1 by default,
++- $r$ is the distance from the sweet spot.
+ 
+-After python is installed, set the PYTHON_PATH bash variable to point at your python install,
+-which for me is
++Three fatal issues gather damage at each step. A jammed rotor grows with $T^2$ for positive $T$, a cracked valve with $P^2$ for positive $P$, and a broken gear with $L \sqrt{T^2 + P^2}$ for positive $L$. The damage of an issue is the probability that the issue stops the well at the next step. A failed well produces nothing until one of 100 technicians repairs it in 100 steps, and the repair returns the sensors to the sweet spot.
+ 
+-    PYTHON_PATH=./anaconda2/bin
++Run-to-failure repairs wells only after they fail. Predictive maintenance trains one classifier per issue on snapshots of a fleet that runs to failure, to flag a failure within 400 steps. Every 5 steps, the wells with a probability above 0.5 go to a planned maintenance of 25 steps while technicians are free.
+ 
+-since I installed Anaconda python within this repo
++## Operations
+ 
++- `simulate` runs one fleet to failure and streams its mean production and the share of busy technicians. The default run of 50,000 steps takes about 10 s.
++- `compare` trains random forests and logistic regressions on a training fleet and runs a second fleet with another seed to failure, with the forests and with the logistic regressions. It streams the progress, the scores of the classifiers on the second fleet and the averages of the strategies. The default run takes about ten minutes on two cores, most of it in the forests of full-depth trees. With `min_samples_leaf` at 50 it takes about five and a half minutes, and the forests then flag fewer wells, so the production falls to 90.0 % to 90.1 % over the same three pairs of seeds, still above both benchmarks.
++- `published` returns the numbers of the original study as JSON text.
+ 
+-### execute RTF simulatation:
++The data are synthetic and come from the simulation itself, so a first run needs no upload.
+ 
+-Before running the simulation in run-to-fail (RTF) mode, inspect the simulation parameters stored in
+-https://git.oracledatagroup.com/jhahn/pdm_demo/blob/open_source/inputs_rtf.py ,
+-those parameters specify the number of wells to be simulated (N_devices=1000),
+-the number of timesteps to take when evolving this system (N_timesteps=50000),
+-the size of the step that each setting takes each timestep as it random-walks
+-across the P,T,L parameter space (sensor_sigma=0.01), the time interval
+-that each sensor must wait before emitting any telemetry (output_interval = 10 timesteps),
+-the maintenance strategy used by the simulation (strategy='rtf'),
+-the number of technicians available to service the oil wells (N_technicians=100),
+-and the time required for a technician to repair a well that suffered a fatal
+-failure (repair_duration=100 timesteps). Alter any of these parameters to
+-change the rate at which the simulation evolves, for example increasing or decreasing
+-sensor_sigma will increase or decrease the rate at which an oilwell's sensors random walk,
+-while a decrease to N_technicians increases the chance that wells will fail faster than
+-technicians can repair them, which can cause a dramatic drop in production.
++## Results
+ 
+-The rate at which the oilwells suffer failures is controlled by the issues dictionary,
++The fractions below are averages over the second half of each run, as in the original notebooks.
+ 
+-    issues = {
+-        'crud':         {'ID':0, 'coefficient':0.100000,   'fatal':False},
+-        'jammed_rotor': {'ID':1, 'coefficient':0.000080,   'fatal':True },
+-        'cracked_valve':{'ID':2, 'coefficient':0.000010,   'fatal':True },
+-        'broken_gear':  {'ID':3, 'coefficient':0.000002,   'fatal':True },
+-    }
++| Quantity | Original | This port |
++| --- | --- | --- |
++| Run-to-failure, mean production | 87.6 % | 87.7 % |
++| Run-to-failure, technicians busy | 81.6 % | 81.4 % |
++| Predictive maintenance, mean production, original code | 89.1 % | 88.9 % |
++| Predictive maintenance, technicians busy, original code | 73.4 % | 73.8 % |
+ 
+-and any increase in an issue's coefficient also increases the likelihood of an oilwell suffering
+-that issue. Note also that the crud issue is not a fatal issue; a well that accumulates
+-crud damage will experience lower production, but crud damage does not halt a well's production. However 
+-the jammed_rotor, cracked_valve, and broken_gear issues cause a well to accumulate
+-damage, and damaged wells are more likely to suffer a fatal failure that halts production
+-until a technician arrives to service that well. 
++The port reproduces the original with the option `upstream_protocol`, which keeps two features of the original code. The forests are scored on a random third of the training snapshots, and they receive the temperature in the column of the load during predictive maintenance, because the simulation and the training notebook of the original order the sensor columns differently. The random split inflates the scores of the forests, with an area under the ROC curve of 0.83, 0.78 and 0.75 for the three issues instead of 0.81, 0.74 and 0.70 on a fleet with another seed. With the columns in the order of the training, the forests do better. Over three pairs of seeds the evaluation fleet reaches these values.
+ 
+-To evolve those N_devices=1000 wells for N_timesteps=50000 during which
+-they produce oil/gas while occasionally experiencing downtime due to issues, execute
++| Strategy | Mean production | Technicians busy |
++| --- | --- | --- |
++| Run-to-failure | 87.6 % to 87.7 % | 81.0 % to 82.7 % |
++| Predictive, logistic regression (benchmark) | 89.7 % to 89.9 % | 60.3 % to 60.9 % |
++| Predictive, random forest | 90.5 % to 90.6 % | 52.7 % to 53.7 % |
+ 
+-    $PYTHON_PATH/python pdm.py inputs_rtf.py
+-    
+-which will generate a stream of FAILURE reports as devices (aka wells) fail due to various issues, and are
+-sent to MAINTENANCE where an available technician is assigned to repair that device:
++The forests beat both benchmarks on the same fleet, by about three points of production over run-to-failure and about 0.7 points over the logistic regression. The gain in production is modest, as the original README also concludes, while the load on the technicians falls by about a third. On snapshots of the evaluation fleet the forests reach an area under the ROC curve of 0.81 for a jammed rotor, 0.75 for a cracked valve and 0.70 for a broken gear, close to the logistic regression. The forests catch about 37 % of the snapshots before a jammed rotor and only about 2 % before a broken gear at the threshold of 0.5.
+ 
+-    DEVICE  FAILURE    :    time =  240 deviceID =  102
+-    FAILURE MAINTENANCE:    time =  240 deviceID =  102 	issue =  cracked_valve 	technicianID =  72 	repair_complete_time =  340
+-    REPAIR  COMPLETE   :    time =  242 deviceID =  46 	    technicianID =  29
++These numbers describe a toy model with hand-picked failure laws. They show the mechanics of predictive maintenance and the effect of model errors, and they are not a forecast for a real field.
+ 
+-with the above indicating that the well whose deviceID=102 suffered a fatal issue at
+-timestep=240. A maintenance technician whose technicianID=72 was then assigned to well #102,
+-who diagnosed that well as suffering from a cracked_valve, with that issue to be repaired
+-by time=340. Note that, two timesteps later, 
+-technicianID=29 completes his repair of deviceID=46, and that well then resumes production
+-and that technician then becomes available to repair any other failed well.
++## Differences from the original
+ 
+-Execution of this RTF simulation takes about 15 minutes to complete, and two compressed
+-output files are written, the telemetry emitted by the wells' sensors, as well as a log
+-of all repairs performed by the service technicians. To inspect the telemetry data,
++- The code runs on Python 3 with numpy arrays instead of loops over wells.
++- The forests receive their features in the order of their training. The option `upstream_protocol` restores the exchange of temperature and load, and the random split below.
++- The classifiers are scored on snapshots of a second fleet with another seed. The original notebook scores them on a random third of the training snapshots, which are strongly correlated in time.
++- The classifiers train on snapshots every 100 steps instead of averages over 20-step buckets, and the time since the last repair of an issue counts from the start of the run for wells without such a repair. Snapshots whose following 400 steps fall after the end of the run are left out.
++- A logistic regression and run-to-failure on the same fleet are the benchmarks.
+ 
+-    gunzip -c data/telemetry_rtf.csv.gz | head -20
++## Credits and licence
+ 
+-which yields something like
+-
+-    time|deviceID|sensor|value
+-    0|-1|N_technicians|0.0
+-    0|-1|N_operating|1000.0
+-    0|-1|N_failed|0.0
+-    0|-1|N_repair|0.0
+-    0|-1|N_maintenance|0.0
+-    1|1|temperature|-0.024763457673726588
+-    1|1|production_rate|0.9971612468261769
+-    1|9|temperature|-0.013862134855135395
+-    1|9|production_rate|0.9985759425457806
+-    1|11|temperature|-0.0373034887513702
+-
+-The telemetry ouput is a 25 million record long file composed of timestamped key-value pairs,
+-and the above tells us that at time=1, the well whose deviceID=1 had temperature
+-T=-0.024763457673726588 at that moment, keeping in mind that all mock temperatures, pressures,
+-and loads are measured relative to a well's sweet spot where (T,P,L)=(0,0,0).
+-The RTF simulation also emits summary statistics as well, with the above telling
+-us that, just before the simulation started at time=-1, there were zero
+-technicians servicing the wells (ie N_technicians=0), all wells were
+-operating (N_operating=1000), zero wells had failed, zero were being repaired,
+-and that zero wells were flagged for maintenance.
+-
+-The other file generated by the RTF simulation is the repair log:
+-
+-    gunzip -c data/repairs_rtf.csv.gz | head
+-
+-which yields something like
+-
+-    time|deviceID|issue|technicianID|temperature|pressure|load|production_rate
+-    141|46|jammed_rotor|29|-0.023390762068105003|-0.22793915479892896|-0.07420741484217944|0.9759147085427359
+-    149|941|jammed_rotor|77|0.07319479632982435|0.17941953011321646|-0.08408734956291827|0.9788766649526339
+-    161|882|broken_gear|33|-0.42706000097384045|0.02374669927933839|0.2712394402300609|0.949352691671249
+-
+-which tells us that at time=141, deviceID=46 failed, and that technicianID=29 had diagnosed that
+-failure as being due to a jammed_rotor, with the remaining fields recording that well's
+-P,T,L settings at the moment of failure, as well as the well's production_rate then.
+-
+-To inspect the RTF output in greater detail, start jupyter via
+-
+-    $PYTHON_PATH/jupyter notebook
+-
+-browse the indicated url as needed, and
+-then navigate to _inspect_rtf_sim.ipynb_ and click the >> button to refresh that notebook's content.
+-That notebook will load the simulation's telemetry into a pandas dataframe, as well as the repair logs,
+-then join those two datasets as the records dataframe, with that dataframe then used to generate a number of plots.
+-Such as this pseudo 3D plot of the trajectories of three wells' (T,P,L) settings that
+-evolve over time as they random-walking away from  their sweet spot where (T,P,L)=(0,0,0).<br />
+-![](figs/random_walk.png)<br />
+-
+-A well's production also degrades over time due to the accumulation of crud, with production also being interrupted
+-as fatal issues occur and are repaired, which is illustrated by this plot of
+-well #123's production efficiency over time:
+-![](figs/production.png)<br />
+-which evidently suffers occasional downtime when this well experiences a fatal issue that zeros its
+-production until a virtual repair technician becomes available to diagnose and then repair the issue
+-during the subsequent repair_duration=100 timesteps. There are of course many other wells also producing,
+-failing, being repaired etc, and the following shows that those 1000 wells
+-have an average production efficiency of about 87.5% (red curve) when wells are run in RTF mode:
+-![](figs/avg_production.png)<br />
+-
+-The next plot shows the technicians' utilization versus time, this is the fraction of all 
+-technicians assigned to repair failed wells at any moment during the RTF simulation
+-![](figs/avg_tech_utilization.png)<br />
+-and note that the technicians' average utilization is 81.6% during RTF.
+-
+-See the  _inspect_rtf_sim.ipynb_ notebook for other useful diagnostic plots, such as 
+-this plot of the wells' distribution of times until next fail,
+-![](figs/issue_times.png)<br />
+-
+-The various issues are by design more or less probable in various portions
+-of the (T,P,L) parameter space, and the following scatterplot shows that the
+-jammed_rotor issue is most likely to occur when a well's temperature
+-T gets large:
+-![](figs/jammed_rotor_occurrance.png)<br />
+-The heat map below is the ratio of density of red (failed wells) dots to blue (operating wells) dots
+-as a function of their (T,P) settings, and that ratio
+-is also the probability per time that a well suffers a jammed_rotor:<br />
+-![](figs/jammed_rotor_density.png)<br />
+-See the _inspect_rtf_sim.ipynb_ notebook for heatmaps of the other issue probabilities;
+-those heatmaps show that the likelihood of a cracked_valve grows when P gets large,
+-and that the broken_gear issue gets more likely when either the load L or the
+-quantity (|P| + |T|) gets large. 
+-The subroutine that encodes these issue-probabilities as functions of a well's (T,P,L) is 
+-https://git.oracledatagroup.com/jhahn/pdm_demo/blob/open_source/helper_fns.py#L40 ,
+-which can also be modified further if one wishes to introduce additional well issues.
+-
+-
+-### assess potential benefits of PdM:
+-
+-Now use results from the run-to-fail (RTF) simulation to anticipate the maximum possible production
+-boost that these wells might experience when RTF maintenance is replaced by a predictive maintenance
+-(PdM) strategy; that efficiency is simply the operating wells' mean production rate (which was lessened slightly
+-by the mock crud that wells accumulate while operating) which in the RTF simulation is 95.2%,
+-minus the small production loss that occurs as the PdM strategy schedules maintenance for
+-those wells that are in imminent danger of failing. The RTF simulation assumed that the downtime
+-for an unplanned failure was repair_duration=100 timesteps, and lets suppose for sake of argument
+-that the downtime that results from a more orderly PdM-style predictive maintenance intervention is 
+-maintenance_duration=repair_duration/4. One can then show that the production loss due to the PdM-managed maintenance
+-strategy is only about 2% assuming the ML models used by PdM are 100% accurate
+-(this quantity is calculated in paragraph 14 of _inspect_rtf_sim.ipynb_), so the maximum possible
+-production efficiency will be 93.2% (see green dashed line in above plot of production
+-eficiency), which means that PdM can only boost these wells' average production
+-efficiency by at most 6%. Also keep in mind that no ML model is 100% accurate. And since this is our first
+-stab at developing models for a PdM strategy, it seems reasonable to expect that our first generation ML models
+-will be able to correctly identify about 50% of those wells that are in imminent danger of failing, 
+-which leaves another 50% of failing wells to fail catastrophically with repair times that are 4X longer
+-than that due to predictive maintenance, and the net effect of such model
+-errors is to reduce the productivity gains of PdM from 6% down to about 2%. The purpose of this discussion
+-is to set realistic expectations on the production boost that might be achieved when PdM is applied
+-to upstream oil & gas, with that boost likely to be modest indeed. But do keep in mind that a 2% production
+-boost by a firm producing a million barrels of oil/day worth $50/barrel will still see its revenue boosted
+-by roughly a million dollars/day, so PdM for upstream oil & gas is clearly worth while.
+-
+-
+-### build ML models for PdM:
+-
+-Three ML models are to be built, one for each fatal issue, and the purpose of these models is to answer
+-a simple question: will a given well experience a particular fatal issue some number
+-of timesteps hence? Which is a binary classification problem, and this demo trains a Random Forest
+-classifier on the historical RTF data to predict whether a well will experience the failure
+-within _pdm_threshold_time_ timesteps hence, where pdm_threshold_time is an adjustable parameter
+-that is set in the inputs_pdm.py file, 
+-and some trial-and-error experimentation shows that setting pdm_threshold_time=400 works well.
+-To build those three binary classifier models, load and then execute the _build_models.ipynb_ notebook;
+-that notebook executes in about 20 minutes as it loads the historical telemetry and repair data, 
+-joins the two datasets, and then computes at every timestep the time until each well next suffers
+-each of the 3 possible failures: cracked_valve, broken_gear, or jammed_rotor.
+-Then, for every well at every moment in time, the notebook
+-uses a binary flag to indicate those wells that do indeed
+-fail within pdm_threshold_time=400 timesteps hence, which is the ML models' target variable.
+-The notebook then trains three Random Forest
+-models on 67% of the well's historical sensor data, as well as each well's time-since-last-issue,
+-to predict whether a well will experience each of the three issues
+-during the subsequent 400 timesteps. That notebook then assesses the models' accuracies
+-by comparing model predictions to actual outcomes that occurred in
+-the 33% sample that was set aside for testing, and then saves those trained models to disk for reuse later. 
+-The scored testing sample data is also stored as compressed csv and can be inspected via
+-
+-    gunzip -c data/xy_test.csv.gz | head -10
+-
+-Each model outputs two quantities, a True or False to indicate whether the model predicts
+-that a given well will experience the corresponding fatal issue during the next 400 timesteps,
+-as well as a confidence score that scales with the model's internally-assessed
+-accuracy; that confidence score ranges from 0.5 (ie the model prediction is an educated guess) to 1.0 (the
+-model is extremely confident that its prediction is correct). And to quantify model accuracy,
+-the following shows the models' False positive rate versus the models' confidence scores:<br />
+-![](figs/false_positives.png)<br />
+-and the above tells us that when a prediction's confidence score exceeds 0.5,
+-then the model will incorrectly flag a healthy well as being in danger of failing
+-14% of the time, but note that that error rate drops to less than 0.2% when 
+-the model confidence is near 1.0 . These False positives negatively
+-impact the wells' average production efficiency, since a False positive sends a well into maintenance
+-prematurely, which also increases the load on the limited pool of virtual technicians.
+-
+-The other possible erroneous model prediction is a False negative, and the
+-models' False negative rate versus model confidence score is
+-![](figs/false_negatives.png)<br />
+-False negatives also reduces the benefit of PdM, since in that case
+-the model does not detect a well's imminent failure, and if that persists throughout subsequent timesteps
+-then the well will suffer a catastrophic failure, which also 
+-diminishes overall production efficiency due to the longer repair times.
+-
+-
+-### execute PdM simulation:
+-
+-Now that the PdM models have been built, execute the simulation again but in PdM mode:
+-
+-    $PYTHON_PATH/python pdm.py inputs_pdm.py
+-
+-which calls the same pdm.py script that instead reads the inputs_pdm.py parameter file,
+-which has settings that are identical to that used earlier (eg inputs_rtf.py)
+-except that strategy='pdm' and that the wells are only evolved for N_timesteps=20000.
+-In this run the ML models are loaded and then used every pdm_skip_time=5 timesteps to flag any wells
+-that are predicted to fail during the subsequent pdm_threshold_time=400
+-timesteps, and those wells are then sent to preventative maintenance provided when there
+-are technicians available for servicing. 
+-This PdM simulation sets maintenance_duration=repair_duration/4, so
+-these flagged wells only spend one-quarter the time undergoing repairs as any well
+-that still manages to suffer a fatal failure, and this setting is intended to mimic
+-the expected benefit of an orderly shutdown and repair, whereas wells that do
+-suffer a uncontrolled fatal fail are assumed to experience greater damage
+-that requires spending 4x longer being unproductive while being repaired.
+-
+-The PdM simulation takes about 15 minutes to complete, and the simulated wells'
+-sensor telemetry is stored in data/telemetry_pdm.csv.gz while the technicians'
+-repair log is stored in data/repairs_pdm.csv.gz . Inspection of the PdM simulation's
+-screen output shows additional lines like
+-
+-    prevent MAINTENANCE:    time =  435 deviceID =  443 	issue =  jammed_rotor 	technicianID =  32 	repair_complete_time =  460 	****
+-
+-which tells us that at time=435 the jammed_rotor classifier predicted that well #443 would
+-soon suffer that fatal issue, with technicianID=32 being tagged to perform preventative
+-maintenance on that well which would be complete by time=460.
+-
+-To inspect the PDM simulation output, load the _inspect_pdm.ipynb_ Jupyter notebook
+-and press >> to refresh, which generates this plot of the well's production efficiency versus time (blue curve)
+-![](figs/pdm_production_utilization.png)<br />
+-as well as the technicians' utilization fraction (purple curve). The wells' mean production efficiency
+-is 89.1% when operated using the PdM strategy, which as expected is only a 2% production boost over
+-wells operating in RTF mode. Interestingly, these technicians' mean utilization is 73.4% (red line)
+-when PdM is used, and this is almost 10% lower than during RTF,
+-which suggests that the greatest benefit of PdM for upstream oil & gas is a
+-significant reduction of the workload that the repair technicians experience.
+-
+-The green curve in the following plot shows the fraction of wells that are idle at
+-any moment because the PdM algorithm sent them into preventative maintenance, about 2% of all wells,
+-while the blue curve shows that an additional 2.5x more wells are idled by fatal failures
+-that the PdM models did not anticipate:
+-![](figs/pdm_maintenance_fraction.png)<br />
+-If model accuracies can be improved further, that would inch the blue curve down towards the green curve,
+-would boost the wells mean production efficiency slightly, and would lessen the technicians workload noticeably.
+-An obvious way to improve model accuracy is to train the ML models on lagged sensor data, such as time-averages
+-of each well's (P,T,L) settings going back say, 10 100 and 1000 timesteps, and that modification
+-is on this demo's roadmap, see _next steps_ below.
+-
+-
+-### sensitivity to simulation parameters:
+-
+-This simulation of PdM has many adjustable paramers, and three such parameters 
+-have a significant impact on the success of PdM: pdm_threshold_probability, pdm_threshold_times,
+-and the ratio maintenance_duration/repair_duration. The following summarizes the 
+-consequences when these parameters are varied.
+-
+-The parameter pdm_threshold_probability was set to 0.5 in the above simulation,
+-and this sets the minimum confidence score that is required of the ML models
+-before the PdM algorithm assigns a well to predictive maintenance. Setting this parameter
+-to higher values and rerunning the pdm.py script causes fewer wells to be sent to predictive
+-maintenance because the pdm.py script requires the ML models to be more confident in their predictions. To see this, 
+-use Jupyter to navigate to the _simulations/pdm_threshold_probability/production_technician.ipynb_
+-notebook, which shows results for a suite of PdM simulations having 0.5 ≤ pdm_threshold_probability ≤ 1.0,
+-and that notebook shows that lower values of pdm_threshold_probability always yield
+-higher well production and lower technician utilization.
+-
+-PdM sensitivity to the pdm_threshold_time parameter is explored in the 
+-_simulations/pdm_threshold_time/production.ipynb_ notebook, noting that this parameter
+-is the number of timesteps-hence
+-that the ML classifiers are trained to predict whether or not a well suffers a fatal
+-issue. A suite of PdM simulations was
+-performed, with models predicting whether failures occur 
+-100 ≤ pdm_threshold_time ≤ 800 timesteps-hence, 
+-and the notebook shows that PdM was most performant when pdm_threshold_time=400.
+-
+-The _simulations/maintenance_duration/production.ipynb_ notebook assesses PdM outcomes as a function
+-of the maintenance_duration/repair_duration ratio; that quantity is the ratio of the time required of
+-a technician to service a well that PdM had flagged for predictive maintenance, divided by the longer
+-time that a technician needs to service a well that had instead suffered a fatal issue.
+-Several simulations having 0.02 ≤ maintenance_duration/repair_duration ≤ 1.0 were performed,
+-![](figs/production_vs_repair_time.png)<br />
+-and the above shows that a PdM strategy only boosts production above that that seen in RTF simulation
+-when maintenance_duration/repair_duration ≲ 0.5. Note also that the resulting production boost
+-is a very weak function of maintenance_duration/repair_duration, for even when 
+-the predictive maintenance_duration is very short--only 2% of the fatal repair_duration--the
+-wells' mean production efficiency is boosted only 3.5%.  However these simulations also show
+-that the technician's workload can be significantly lessened when maintenance_duration/repair_duration gets small,
+-with technician utilization as low as 54% when maintenance_duration = 2% of repair_duration:
+-![](figs/technician_vs_repair_time.png)<br />
+-
+-
+-### summary of findings:
+-
+-* A toy-model simulation is developed and used to assess the impact of a predictive maintenance (PdM) strategy
+-that is applied to upstream oil & gas. The model's key features include code that generates mock sensor
+-telemetry plus repair logs emitted over time by numerous virtual oil & gas wells that produce fluid and also
+-suffer occasional failures, as well as the productivity loss that results  as failed wells wait to be 
+-repaired by a pool of virtual repair technicians. The simulated wells are first evolved using a 
+-run-to-fail (RTF) maintenance strategy. Machine learning (ML) models are then trained
+-on that RTF telemetry + repair data to predict whether a given well will suffer a particular fatal issue
+-X number of timesteps hence. Then the simulated wells are evolved again in PdM mode, which uses those 
+-ML models to preferentially repair those wells most likely to fail soon. Jupyter notebooks are also 
+-used to inspect simulation output and to quantify the production boost that results from PdM
+-
+-* When a PdM strategy is applied to this toy-model simulation of
+-upstream oil & gas, only very modest gains in well productivity were achieved, about 1-3%
+-
+-* Additional modest boosts in well productivity can likely be achieved with additional improvements
+-in the accuracy of the ML models
+-
+-* These toy-model simulations also show that a PdM strategy can significantly reduce the workload
+-experienced by the pool of virtual technicians that maintain and service these wells, with workload
+-reductions at the 10-30% level
+-
+-
+-### next steps:
+-
+-1 boost model accuracy by including lagged sensor readings
+-
+-2 tailor pdm_threshold_time so that different values can be used by the 3 different models
+-
+-
+-### notes:
+-
+-1 if notebooks or pdm.py hit out-of-memory errors, shut down all other notebooks
++The simulation and the study are the work of Joe Hahn, published in [predictive-maintenance-sim](https://github.com/joehahn/predictive-maintenance-sim) under the BSD 3-Clause licence in `LICENSE`. The files `pdm.py`, `helper_fns.py`, `inputs_rtf.py` and `inputs_pdm.py` carry an Oracle copyright notice with the Universal Permissive License 1.0, which is kept. The original README is in `docs/UPSTREAM_README.md`. The data are synthetic and come from the code of the repository.
+diff --git a/docs/UPSTREAM_README.md b/docs/UPSTREAM_README.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..b35aa71674ce53dd56ba65014011f8bffbf9a63e
+--- /dev/null
++++ b/docs/UPSTREAM_README.md
+@@ -0,0 +1,409 @@
++# predictive-maintenance-sim
++
++by Joe Hahn,<br />
++joe.hahn@jmh-datasciences.com,<br />
++21 April 2019<br />
++git branch=master
++
++The python codes and Jupyter notebooks provided here are used to
++simulate a Predictive Maintenance (PdM) strategy 
++applied to a suite of 1000 virtual oil & gas wells. A simple toy-model approach is used here, 
++to simulate the production variations that real wells might experience
++as they operate over time. Each simulated well has three virtual sensors that measure three mock quantities:
++pressure P, temperature T, and load L.
++As time advances, a well's P,T,L settings slowly random-walk away
++from the well's sweet-spot, which is where well production is highest and faults are rarest.
++And as a well random-walks further from the sweet spot, it becomes ever more likely to suffer a failure,
++which then zeros the failed well's production as it waits for the next
++available technician to service it. And when the technician does complete the repair,
++that well's P,T,L settings are then returned to its sweet spot, and production resumes. Note that
++this simulation also has a limited pool of virtual technicians, and if technicians become
++oversubscribed by failed wells, then
++the next failed well must wait until a tech completes the current repair before servicing
++the next failed well, and such bottlenecks can result
++in a considerable loss of production. Simulated 
++wells are also subject to three possible mock faults: a jammed_rotor, cracked_valve, or broken_gear, and every 
++tech that diagnoses a failed well also notes that diagnosis in repair log.
++
++The simulation is initially executed in run-to-fail (RTF) mode, which means that wells are
++serviced only after experiencing a failure, and the purpose of the RTF simulation is to generate
++a large pile of telemetry and repair data. Machine learning (ML) models are then trained on the
++telemetry + repair logs, to predict which operating wells are likely to fail soon. After the ML models
++are built, the following then reruns this simulation in PdM mode, which uses those ML models to flag those
++wells that are likely to fail soon, and then assigns available service technicians to perform
++preventative maintenance on the flagged wells. After the PdM simulation is complete,
++a Jupyter notebook loads the PdM output to assess how the suite of simulated wells'
++production is boosted by the PdM strategy, and how PdM also impacts the technicians'
++utilization.
++
++See also my blog post on this topic at 
++https://www.datascience.com/blog/predictive-maintenance-for-upstream-oil-and-gas
++
++### requirements:
++
++This simulation was written in python v2.7 and requires these additional python packages: 
++jupyter, matplotlib, numpy, pandas, scikit-learn, and seaborn. See my install_notes.txt
++which describes how I install Anaconda python on my Mac laptop, which is the easiest way to
++install all required packages.
++
++After python is installed, set the PYTHON_PATH bash variable to point at your python install,
++which for me is
++
++    PYTHON_PATH=./anaconda2/bin
++
++since I installed Anaconda python within this repo
++
++
++### execute RTF simulatation:
++
++Before running the simulation in run-to-fail (RTF) mode, inspect the simulation parameters stored in
++https://git.oracledatagroup.com/jhahn/pdm_demo/blob/open_source/inputs_rtf.py ,
++those parameters specify the number of wells to be simulated (N_devices=1000),
++the number of timesteps to take when evolving this system (N_timesteps=50000),
++the size of the step that each setting takes each timestep as it random-walks
++across the P,T,L parameter space (sensor_sigma=0.01), the time interval
++that each sensor must wait before emitting any telemetry (output_interval = 10 timesteps),
++the maintenance strategy used by the simulation (strategy='rtf'),
++the number of technicians available to service the oil wells (N_technicians=100),
++and the time required for a technician to repair a well that suffered a fatal
++failure (repair_duration=100 timesteps). Alter any of these parameters to
++change the rate at which the simulation evolves, for example increasing or decreasing
++sensor_sigma will increase or decrease the rate at which an oilwell's sensors random walk,
++while a decrease to N_technicians increases the chance that wells will fail faster than
++technicians can repair them, which can cause a dramatic drop in production.
++
++The rate at which the oilwells suffer failures is controlled by the issues dictionary,
++
++    issues = {
++        'crud':         {'ID':0, 'coefficient':0.100000,   'fatal':False},
++        'jammed_rotor': {'ID':1, 'coefficient':0.000080,   'fatal':True },
++        'cracked_valve':{'ID':2, 'coefficient':0.000010,   'fatal':True },
++        'broken_gear':  {'ID':3, 'coefficient':0.000002,   'fatal':True },
++    }
++
++and any increase in an issue's coefficient also increases the likelihood of an oilwell suffering
++that issue. Note also that the crud issue is not a fatal issue; a well that accumulates
++crud damage will experience lower production, but crud damage does not halt a well's production. However 
++the jammed_rotor, cracked_valve, and broken_gear issues cause a well to accumulate
++damage, and damaged wells are more likely to suffer a fatal failure that halts production
++until a technician arrives to service that well. 
++
++To evolve those N_devices=1000 wells for N_timesteps=50000 during which
++they produce oil/gas while occasionally experiencing downtime due to issues, execute
++
++    $PYTHON_PATH/python pdm.py inputs_rtf.py
++    
++which will generate a stream of FAILURE reports as devices (aka wells) fail due to various issues, and are
++sent to MAINTENANCE where an available technician is assigned to repair that device:
++
++    DEVICE  FAILURE    :    time =  240 deviceID =  102
++    FAILURE MAINTENANCE:    time =  240 deviceID =  102 	issue =  cracked_valve 	technicianID =  72 	repair_complete_time =  340
++    REPAIR  COMPLETE   :    time =  242 deviceID =  46 	    technicianID =  29
++
++with the above indicating that the well whose deviceID=102 suffered a fatal issue at
++timestep=240. A maintenance technician whose technicianID=72 was then assigned to well #102,
++who diagnosed that well as suffering from a cracked_valve, with that issue to be repaired
++by time=340. Note that, two timesteps later, 
++technicianID=29 completes his repair of deviceID=46, and that well then resumes production
++and that technician then becomes available to repair any other failed well.
++
++Execution of this RTF simulation takes about 15 minutes to complete, and two compressed
++output files are written, the telemetry emitted by the wells' sensors, as well as a log
++of all repairs performed by the service technicians. To inspect the telemetry data,
++
++    gunzip -c data/telemetry_rtf.csv.gz | head -20
++
++which yields something like
++
++    time|deviceID|sensor|value
++    0|-1|N_technicians|0.0
++    0|-1|N_operating|1000.0
++    0|-1|N_failed|0.0
++    0|-1|N_repair|0.0
++    0|-1|N_maintenance|0.0
++    1|1|temperature|-0.024763457673726588
++    1|1|production_rate|0.9971612468261769
++    1|9|temperature|-0.013862134855135395
++    1|9|production_rate|0.9985759425457806
++    1|11|temperature|-0.0373034887513702
++
++The telemetry ouput is a 25 million record long file composed of timestamped key-value pairs,
++and the above tells us that at time=1, the well whose deviceID=1 had temperature
++T=-0.024763457673726588 at that moment, keeping in mind that all mock temperatures, pressures,
++and loads are measured relative to a well's sweet spot where (T,P,L)=(0,0,0).
++The RTF simulation also emits summary statistics as well, with the above telling
++us that, just before the simulation started at time=-1, there were zero
++technicians servicing the wells (ie N_technicians=0), all wells were
++operating (N_operating=1000), zero wells had failed, zero were being repaired,
++and that zero wells were flagged for maintenance.
++
++The other file generated by the RTF simulation is the repair log:
++
++    gunzip -c data/repairs_rtf.csv.gz | head
++
++which yields something like
++
++    time|deviceID|issue|technicianID|temperature|pressure|load|production_rate
++    141|46|jammed_rotor|29|-0.023390762068105003|-0.22793915479892896|-0.07420741484217944|0.9759147085427359
++    149|941|jammed_rotor|77|0.07319479632982435|0.17941953011321646|-0.08408734956291827|0.9788766649526339
++    161|882|broken_gear|33|-0.42706000097384045|0.02374669927933839|0.2712394402300609|0.949352691671249
++
++which tells us that at time=141, deviceID=46 failed, and that technicianID=29 had diagnosed that
++failure as being due to a jammed_rotor, with the remaining fields recording that well's
++P,T,L settings at the moment of failure, as well as the well's production_rate then.
++
++To inspect the RTF output in greater detail, start jupyter via
++
++    $PYTHON_PATH/jupyter notebook
++
++browse the indicated url as needed, and
++then navigate to _inspect_rtf_sim.ipynb_ and click the >> button to refresh that notebook's content.
++That notebook will load the simulation's telemetry into a pandas dataframe, as well as the repair logs,
++then join those two datasets as the records dataframe, with that dataframe then used to generate a number of plots.
++Such as this pseudo 3D plot of the trajectories of three wells' (T,P,L) settings that
++evolve over time as they random-walking away from  their sweet spot where (T,P,L)=(0,0,0).<br />
++![](figs/random_walk.png)<br />
++
++A well's production also degrades over time due to the accumulation of crud, with production also being interrupted
++as fatal issues occur and are repaired, which is illustrated by this plot of
++well #123's production efficiency over time:
++![](figs/production.png)<br />
++which evidently suffers occasional downtime when this well experiences a fatal issue that zeros its
++production until a virtual repair technician becomes available to diagnose and then repair the issue
++during the subsequent repair_duration=100 timesteps. There are of course many other wells also producing,
++failing, being repaired etc, and the following shows that those 1000 wells
++have an average production efficiency of about 87.5% (red curve) when wells are run in RTF mode:
++![](figs/avg_production.png)<br />
++
++The next plot shows the technicians' utilization versus time, this is the fraction of all 
++technicians assigned to repair failed wells at any moment during the RTF simulation
++![](figs/avg_tech_utilization.png)<br />
++and note that the technicians' average utilization is 81.6% during RTF.
++
++See the  _inspect_rtf_sim.ipynb_ notebook for other useful diagnostic plots, such as 
++this plot of the wells' distribution of times until next fail,
++![](figs/issue_times.png)<br />
++
++The various issues are by design more or less probable in various portions
++of the (T,P,L) parameter space, and the following scatterplot shows that the
++jammed_rotor issue is most likely to occur when a well's temperature
++T gets large:
++![](figs/jammed_rotor_occurrance.png)<br />
++The heat map below is the ratio of density of red (failed wells) dots to blue (operating wells) dots
++as a function of their (T,P) settings, and that ratio
++is also the probability per time that a well suffers a jammed_rotor:<br />
++![](figs/jammed_rotor_density.png)<br />
++See the _inspect_rtf_sim.ipynb_ notebook for heatmaps of the other issue probabilities;
++those heatmaps show that the likelihood of a cracked_valve grows when P gets large,
++and that the broken_gear issue gets more likely when either the load L or the
++quantity (|P| + |T|) gets large. 
++The subroutine that encodes these issue-probabilities as functions of a well's (T,P,L) is 
++https://git.oracledatagroup.com/jhahn/pdm_demo/blob/open_source/helper_fns.py#L40 ,
++which can also be modified further if one wishes to introduce additional well issues.
++
++
++### assess potential benefits of PdM:
++
++Now use results from the run-to-fail (RTF) simulation to anticipate the maximum possible production
++boost that these wells might experience when RTF maintenance is replaced by a predictive maintenance
++(PdM) strategy; that efficiency is simply the operating wells' mean production rate (which was lessened slightly
++by the mock crud that wells accumulate while operating) which in the RTF simulation is 95.2%,
++minus the small production loss that occurs as the PdM strategy schedules maintenance for
++those wells that are in imminent danger of failing. The RTF simulation assumed that the downtime
++for an unplanned failure was repair_duration=100 timesteps, and lets suppose for sake of argument
++that the downtime that results from a more orderly PdM-style predictive maintenance intervention is 
++maintenance_duration=repair_duration/4. One can then show that the production loss due to the PdM-managed maintenance
++strategy is only about 2% assuming the ML models used by PdM are 100% accurate
++(this quantity is calculated in paragraph 14 of _inspect_rtf_sim.ipynb_), so the maximum possible
++production efficiency will be 93.2% (see green dashed line in above plot of production
++eficiency), which means that PdM can only boost these wells' average production
++efficiency by at most 6%. Also keep in mind that no ML model is 100% accurate. And since this is our first
++stab at developing models for a PdM strategy, it seems reasonable to expect that our first generation ML models
++will be able to correctly identify about 50% of those wells that are in imminent danger of failing, 
++which leaves another 50% of failing wells to fail catastrophically with repair times that are 4X longer
++than that due to predictive maintenance, and the net effect of such model
++errors is to reduce the productivity gains of PdM from 6% down to about 2%. The purpose of this discussion
++is to set realistic expectations on the production boost that might be achieved when PdM is applied
++to upstream oil & gas, with that boost likely to be modest indeed. But do keep in mind that a 2% production
++boost by a firm producing a million barrels of oil/day worth $50/barrel will still see its revenue boosted
++by roughly a million dollars/day, so PdM for upstream oil & gas is clearly worth while.
++
++
++### build ML models for PdM:
++
++Three ML models are to be built, one for each fatal issue, and the purpose of these models is to answer
++a simple question: will a given well experience a particular fatal issue some number
++of timesteps hence? Which is a binary classification problem, and this demo trains a Random Forest
++classifier on the historical RTF data to predict whether a well will experience the failure
++within _pdm_threshold_time_ timesteps hence, where pdm_threshold_time is an adjustable parameter
++that is set in the inputs_pdm.py file, 
++and some trial-and-error experimentation shows that setting pdm_threshold_time=400 works well.
++To build those three binary classifier models, load and then execute the _build_models.ipynb_ notebook;
++that notebook executes in about 20 minutes as it loads the historical telemetry and repair data, 
++joins the two datasets, and then computes at every timestep the time until each well next suffers
++each of the 3 possible failures: cracked_valve, broken_gear, or jammed_rotor.
++Then, for every well at every moment in time, the notebook
++uses a binary flag to indicate those wells that do indeed
++fail within pdm_threshold_time=400 timesteps hence, which is the ML models' target variable.
++The notebook then trains three Random Forest
++models on 67% of the well's historical sensor data, as well as each well's time-since-last-issue,
++to predict whether a well will experience each of the three issues
++during the subsequent 400 timesteps. That notebook then assesses the models' accuracies
++by comparing model predictions to actual outcomes that occurred in
++the 33% sample that was set aside for testing, and then saves those trained models to disk for reuse later. 
++The scored testing sample data is also stored as compressed csv and can be inspected via
++
++    gunzip -c data/xy_test.csv.gz | head -10
++
++Each model outputs two quantities, a True or False to indicate whether the model predicts
++that a given well will experience the corresponding fatal issue during the next 400 timesteps,
++as well as a confidence score that scales with the model's internally-assessed
++accuracy; that confidence score ranges from 0.5 (ie the model prediction is an educated guess) to 1.0 (the
++model is extremely confident that its prediction is correct). And to quantify model accuracy,
++the following shows the models' False positive rate versus the models' confidence scores:<br />
++![](figs/false_positives.png)<br />
++and the above tells us that when a prediction's confidence score exceeds 0.5,
++then the model will incorrectly flag a healthy well as being in danger of failing
++14% of the time, but note that that error rate drops to less than 0.2% when 
++the model confidence is near 1.0 . These False positives negatively
++impact the wells' average production efficiency, since a False positive sends a well into maintenance
++prematurely, which also increases the load on the limited pool of virtual technicians.
++
++The other possible erroneous model prediction is a False negative, and the
++models' False negative rate versus model confidence score is
++![](figs/false_negatives.png)<br />
++False negatives also reduces the benefit of PdM, since in that case
++the model does not detect a well's imminent failure, and if that persists throughout subsequent timesteps
++then the well will suffer a catastrophic failure, which also 
++diminishes overall production efficiency due to the longer repair times.
++
++
++### execute PdM simulation:
++
++Now that the PdM models have been built, execute the simulation again but in PdM mode:
++
++    $PYTHON_PATH/python pdm.py inputs_pdm.py
++
++which calls the same pdm.py script that instead reads the inputs_pdm.py parameter file,
++which has settings that are identical to that used earlier (eg inputs_rtf.py)
++except that strategy='pdm' and that the wells are only evolved for N_timesteps=20000.
++In this run the ML models are loaded and then used every pdm_skip_time=5 timesteps to flag any wells
++that are predicted to fail during the subsequent pdm_threshold_time=400
++timesteps, and those wells are then sent to preventative maintenance provided when there
++are technicians available for servicing. 
++This PdM simulation sets maintenance_duration=repair_duration/4, so
++these flagged wells only spend one-quarter the time undergoing repairs as any well
++that still manages to suffer a fatal failure, and this setting is intended to mimic
++the expected benefit of an orderly shutdown and repair, whereas wells that do
++suffer a uncontrolled fatal fail are assumed to experience greater damage
++that requires spending 4x longer being unproductive while being repaired.
++
++The PdM simulation takes about 15 minutes to complete, and the simulated wells'
++sensor telemetry is stored in data/telemetry_pdm.csv.gz while the technicians'
++repair log is stored in data/repairs_pdm.csv.gz . Inspection of the PdM simulation's
++screen output shows additional lines like
++
++    prevent MAINTENANCE:    time =  435 deviceID =  443 	issue =  jammed_rotor 	technicianID =  32 	repair_complete_time =  460 	****
++
++which tells us that at time=435 the jammed_rotor classifier predicted that well #443 would
++soon suffer that fatal issue, with technicianID=32 being tagged to perform preventative
++maintenance on that well which would be complete by time=460.
++
++To inspect the PDM simulation output, load the _inspect_pdm.ipynb_ Jupyter notebook
++and press >> to refresh, which generates this plot of the well's production efficiency versus time (blue curve)
++![](figs/pdm_production_utilization.png)<br />
++as well as the technicians' utilization fraction (purple curve). The wells' mean production efficiency
++is 89.1% when operated using the PdM strategy, which as expected is only a 2% production boost over
++wells operating in RTF mode. Interestingly, these technicians' mean utilization is 73.4% (red line)
++when PdM is used, and this is almost 10% lower than during RTF,
++which suggests that the greatest benefit of PdM for upstream oil & gas is a
++significant reduction of the workload that the repair technicians experience.
++
++The green curve in the following plot shows the fraction of wells that are idle at
++any moment because the PdM algorithm sent them into preventative maintenance, about 2% of all wells,
++while the blue curve shows that an additional 2.5x more wells are idled by fatal failures
++that the PdM models did not anticipate:
++![](figs/pdm_maintenance_fraction.png)<br />
++If model accuracies can be improved further, that would inch the blue curve down towards the green curve,
++would boost the wells mean production efficiency slightly, and would lessen the technicians workload noticeably.
++An obvious way to improve model accuracy is to train the ML models on lagged sensor data, such as time-averages
++of each well's (P,T,L) settings going back say, 10 100 and 1000 timesteps, and that modification
++is on this demo's roadmap, see _next steps_ below.
++
++
++### sensitivity to simulation parameters:
++
++This simulation of PdM has many adjustable paramers, and three such parameters 
++have a significant impact on the success of PdM: pdm_threshold_probability, pdm_threshold_times,
++and the ratio maintenance_duration/repair_duration. The following summarizes the 
++consequences when these parameters are varied.
++
++The parameter pdm_threshold_probability was set to 0.5 in the above simulation,
++and this sets the minimum confidence score that is required of the ML models
++before the PdM algorithm assigns a well to predictive maintenance. Setting this parameter
++to higher values and rerunning the pdm.py script causes fewer wells to be sent to predictive
++maintenance because the pdm.py script requires the ML models to be more confident in their predictions. To see this, 
++use Jupyter to navigate to the _simulations/pdm_threshold_probability/production_technician.ipynb_
++notebook, which shows results for a suite of PdM simulations having 0.5 ≤ pdm_threshold_probability ≤ 1.0,
++and that notebook shows that lower values of pdm_threshold_probability always yield
++higher well production and lower technician utilization.
++
++PdM sensitivity to the pdm_threshold_time parameter is explored in the 
++_simulations/pdm_threshold_time/production.ipynb_ notebook, noting that this parameter
++is the number of timesteps-hence
++that the ML classifiers are trained to predict whether or not a well suffers a fatal
++issue. A suite of PdM simulations was
++performed, with models predicting whether failures occur 
++100 ≤ pdm_threshold_time ≤ 800 timesteps-hence, 
++and the notebook shows that PdM was most performant when pdm_threshold_time=400.
++
++The _simulations/maintenance_duration/production.ipynb_ notebook assesses PdM outcomes as a function
++of the maintenance_duration/repair_duration ratio; that quantity is the ratio of the time required of
++a technician to service a well that PdM had flagged for predictive maintenance, divided by the longer
++time that a technician needs to service a well that had instead suffered a fatal issue.
++Several simulations having 0.02 ≤ maintenance_duration/repair_duration ≤ 1.0 were performed,
++![](figs/production_vs_repair_time.png)<br />
++and the above shows that a PdM strategy only boosts production above that that seen in RTF simulation
++when maintenance_duration/repair_duration ≲ 0.5. Note also that the resulting production boost
++is a very weak function of maintenance_duration/repair_duration, for even when 
++the predictive maintenance_duration is very short--only 2% of the fatal repair_duration--the
++wells' mean production efficiency is boosted only 3.5%.  However these simulations also show
++that the technician's workload can be significantly lessened when maintenance_duration/repair_duration gets small,
++with technician utilization as low as 54% when maintenance_duration = 2% of repair_duration:
++![](figs/technician_vs_repair_time.png)<br />
++
++
++### summary of findings:
++
++* A toy-model simulation is developed and used to assess the impact of a predictive maintenance (PdM) strategy
++that is applied to upstream oil & gas. The model's key features include code that generates mock sensor
++telemetry plus repair logs emitted over time by numerous virtual oil & gas wells that produce fluid and also
++suffer occasional failures, as well as the productivity loss that results  as failed wells wait to be 
++repaired by a pool of virtual repair technicians. The simulated wells are first evolved using a 
++run-to-fail (RTF) maintenance strategy. Machine learning (ML) models are then trained
++on that RTF telemetry + repair data to predict whether a given well will suffer a particular fatal issue
++X number of timesteps hence. Then the simulated wells are evolved again in PdM mode, which uses those 
++ML models to preferentially repair those wells most likely to fail soon. Jupyter notebooks are also 
++used to inspect simulation output and to quantify the production boost that results from PdM
++
++* When a PdM strategy is applied to this toy-model simulation of
++upstream oil & gas, only very modest gains in well productivity were achieved, about 1-3%
++
++* Additional modest boosts in well productivity can likely be achieved with additional improvements
++in the accuracy of the ML models
++
++* These toy-model simulations also show that a PdM strategy can significantly reduce the workload
++experienced by the pool of virtual technicians that maintain and service these wells, with workload
++reductions at the 10-30% level
++
++
++### next steps:
++
++1 boost model accuracy by including lagged sensor readings
++
++2 tailor pdm_threshold_time so that different values can be used by the 3 different models
++
++
++### notes:
++
++1 if notebooks or pdm.py hit out-of-memory errors, shut down all other notebooks
+diff --git a/page.py b/page.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..c02c9991d13f508654e3a9a34f17a294e2a12ef8
+--- /dev/null
++++ b/page.py
+@@ -0,0 +1,175 @@
++"""The page of the predictive maintenance workflow, with the fleet settings on the left.
++
++The Compare tab runs ``compare`` and sets predictive maintenance beside its two
++benchmarks, run-to-failure and a logistic regression. The Simulate tab runs
++``simulate`` for one fleet that runs to failure.
++"""
++
++import perdlit as pl
++
++from workflow import compare, simulate
++
++PUBLISHED_RTF, PUBLISHED_PDM = 0.8758, 0.8912
++
++
++def run_line(run: pl.Run, idle: str) -> None:
++    """The state of a run in words."""
++    if run.state == "running":
++        pl.caption("Running. The charts fill in as the answers arrive.")
++    elif run.state == "error":
++        pl.markdown(f"**The run failed.** `{run.error}`")
++    elif run.state == "done" and run.started_at and run.finished_at:
++        pl.caption(f"Finished in {run.finished_at - run.started_at:.0f} s.")
++    elif run.state == "detached":
++        pl.caption("The page restarted during this run. Run it again for its results.")
++    else:
++        pl.caption(idle)
++
++
++# --------------------------------------------------------------------- sidebar
++with pl.sidebar:
++    pl.header("Fleet")
++    wells = pl.number_input("Wells", 10, 5000, 1000, 10, key="wells")
++    technicians = pl.number_input("Technicians", 1, 5000, 100, 1, key="technicians")
++    sensor_sigma = pl.number_input(
++        "Sensor step", 0.001, 0.1, 0.01, 0.001, key="sensor_sigma", help="Standard deviation of the random walk of the sensors per step."
++    )
++    repair_duration = pl.number_input("Repair after a failure (steps)", 1, 1000, 100, 5, key="repair_duration")
++    maintenance_duration = pl.number_input("Preventive maintenance (steps)", 1, 1000, 25, 5, key="maintenance_duration")
++
++    pl.header("Predictive maintenance")
++    training_steps = pl.number_input("Steps of the training fleet", 2000, 200000, 50000, 1000, key="training_steps")
++    evaluation_steps = pl.number_input("Steps of the evaluation fleet", 1000, 200000, 20000, 1000, key="evaluation_steps")
++    horizon = pl.number_input("Horizon (steps)", 10, 5000, 400, 10, key="horizon", help="The classifiers flag a failure within this many steps.")
++    threshold = pl.number_input("Probability threshold", 0.05, 0.99, 0.5, 0.05, key="threshold")
++    trees = pl.number_input("Trees per forest", 1, 500, 51, 10, key="trees")
++    min_samples_leaf = pl.number_input(
++        "Minimum snapshots per leaf",
++        1,
++        10000,
++        1,
++        1,
++        key="min_samples_leaf",
++        help="1 grows full trees, as in the original. 50 halves the run time, with slightly lower production.",
++    )
++    training_seed = pl.number_input("Seed of the training fleet", 0, 2**31 - 1, 17, 1, key="training_seed")
++    evaluation_seed = pl.number_input("Seed of the evaluation fleet", 0, 2**31 - 1, 18, 1, key="evaluation_seed")
++    upstream_protocol = pl.checkbox(
++        "Reproduce the original code",
++        False,
++        key="upstream_protocol",
++        help="Scores the forests on a random split of the training snapshots and feeds them the temperature in the place of the load, as the original code does.",
++    )
++
++fleet = {
++    "wells": wells,
++    "technicians": technicians,
++    "sensor_sigma": sensor_sigma,
++    "repair_duration": repair_duration,
++}
++
++# ------------------------------------------------------------------------ page
++pl.title("Predictive maintenance of a simulated well fleet")
++pl.markdown(
++    "A toy model of 1,000 oil and gas wells whose temperature, pressure and load drift away from a sweet spot. "
++    "The drift raises the chance of three fatal issues, and a limited pool of technicians repairs the failed wells. "
++    "**Run-to-failure** repairs wells only after they fail. **Predictive maintenance** trains classifiers on a fleet "
++    "that runs to failure and sends wells that are likely to fail soon to a shorter, planned maintenance."
++)
++
++compare_tab, simulate_tab = pl.tabs(["Compare strategies", "Simulate one fleet"], key="tabs")
++
++with compare_tab:
++    run = pl.button(
++        "Train and compare",
++        callable=compare,
++        kwargs={
++            **fleet,
++            "maintenance_duration": maintenance_duration,
++            "training_steps": training_steps,
++            "evaluation_steps": evaluation_steps,
++            "horizon": horizon,
++            "threshold": threshold,
++            "trees": trees,
++            "min_samples_leaf": min_samples_leaf,
++            "training_seed": training_seed,
++            "evaluation_seed": evaluation_seed,
++            "upstream_protocol": upstream_protocol,
++        },
++        key="compare",
++        deadline_s=3 * 3600,
++    )
++    run_line(run, "The default comparison takes about ten minutes on two cores, most of it in the forests. A leaf size of 50 halves that.")
++    pl.progress(run, total=6, field=1, where=(0, "stage"), label=7, key="stages")
++
++    columns = pl.columns(4)
++    columns[0].metric("Predictive, random forest", run, field=2, fmt=".1%", where=[(0, "strategy"), (1, 3)])
++    columns[1].metric("Benchmark, logistic regression", run, field=2, fmt=".1%", where=[(0, "strategy"), (1, 4)])
++    columns[2].metric("Benchmark, run-to-failure", run, field=2, fmt=".1%", where=[(0, "strategy"), (1, 2)])
++    columns[3].metric("Training fleet, run-to-failure", run, field=2, fmt=".1%", where=[(0, "strategy"), (1, 1)])
++    pl.caption(
++        f"Mean production of all wells over the second half of the evaluation run, as a share of the production at the sweet spot. "
++        f"The original study publishes {PUBLISHED_RTF:.1%} for run-to-failure and {PUBLISHED_PDM:.1%} for predictive maintenance. "
++        "The forests must beat both benchmarks on the same fleet to be useful. With the default settings they gain about "
++        "three points over run-to-failure, and the logistic regression gains about two."
++    )
++
++    pl.subheader("Strategies")
++    pl.feed(
++        run,
++        fields=[7, 2, 3, 4, 5, 6],
++        labels=["Strategy", "Production", "Technicians busy", "Wells in repair", "Wells in maintenance", "Failures"],
++        where=(0, "strategy"),
++        height=200,
++        key="strategies",
++        empty="The strategies appear as their runs finish.",
++    )
++    pl.subheader("Production during the runs")
++    pl.line_chart(
++        run,
++        x=1,
++        y=2,
++        where=(0, "progress"),
++        labels=["Step", "Mean production"],
++        key="production",
++    )
++    pl.subheader("Classifiers on held-out snapshots")
++    pl.feed(
++        run,
++        fields=[7, 2, 3, 4, 5],
++        labels=["Model and issue", "Precision", "Recall", "AUC", "Share of positives"],
++        where=(0, "classifier"),
++        height=260,
++        key="classifiers",
++        empty="The scores appear after the evaluation fleet has run to failure.",
++    )
++    pl.caption(
++        "A snapshot is positive when the well fails with that issue within the horizon. Precision and recall use the probability threshold of the sidebar."
++    )
++
++with simulate_tab:
++    a, b, c = pl.columns(3)
++    steps = a.number_input("Steps", 100, 200000, 50000, 1000, key="steps")
++    seed = b.number_input("Seed", 0, 2**31 - 1, 17, 1, key="seed")
++    report_every = c.number_input("Report every (steps)", 10, 10000, 500, 10, key="report_every")
++    one = pl.button(
++        "Run to failure",
++        callable=simulate,
++        kwargs={**fleet, "steps": steps, "seed": seed, "report_every": report_every},
++        key="simulate",
++    )
++    run_line(one, "A run of 50,000 steps for 1,000 wells takes about ten seconds.")
++    pl.progress(one, total=steps, field=1, where=(0, "progress"), key="steps_done")
++    m1, m2 = pl.columns(2)
++    m1.metric("Mean production", one, field=2, fmt=".1%", where=(0, "strategy"))
++    m2.metric("Technicians busy", one, field=3, fmt=".1%", where=(0, "strategy"))
++    pl.caption(f"Averages over the second half of the run. The original study publishes {PUBLISHED_RTF:.1%} production and 81.6 % busy technicians.")
++    pl.line_chart(
++        one,
++        x=1,
++        y=[2, 3],
++        where=(0, "progress"),
++        labels=["Step", "Fraction"],
++        legend=["Mean production", "Technicians busy"],
++        key="one_chart",
++    )
+diff --git a/pdmsim.py b/pdmsim.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..958e34b31fffc3420daac55aed2c1df1b6bdb721
+--- /dev/null
++++ b/pdmsim.py
+@@ -0,0 +1,604 @@
++"""A toy simulation of run-to-failure and predictive maintenance for a fleet of wells.
++
++This module ports the simulation of Joe Hahn's predictive-maintenance-sim
++(https://github.com/joehahn/predictive-maintenance-sim) from Python 2 to Python 3
++and replaces its loops over wells with numpy arrays. It needs numpy and, for the
++classifiers, scikit-learn, and it imports nothing from PERD.
++
++The wells carry three mock sensors, the temperature :math:`T`, the pressure :math:`P`
++and the load :math:`L`, measured from a sweet spot at the origin. The sensors of
++operating wells random-walk away from the sweet spot. Three fatal issues gather
++damage with the steps, and the damage of an issue is the probability that the
++issue stops the well at the next step. A limited pool of technicians repairs the
++failed wells. In predictive maintenance mode, classifiers flag the wells that are
++likely to fail within a horizon, and free technicians service those wells in a
++shorter maintenance.
++"""
++
++from __future__ import annotations
++
++import math
++from dataclasses import asdict, dataclass, field
++from typing import Callable, Iterator
++
++import numpy as np
++
++#: The fatal issues, in the order of the checks of the original code.
++ISSUES = ("cracked_valve", "broken_gear", "jammed_rotor")
++#: The features of the classifiers, in the column order of the original training notebook.
++FEATURES = (
++    "load",
++    "pressure",
++    "temperature",
++    "production_rate",
++    "time_since_cracked_valve",
++    "time_since_broken_gear",
++    "time_since_jammed_rotor",
++)
++
++OPERATING, FAILED, REPAIR, MAINTENANCE = 0, 1, 2, 3
++
++#: Results that the original README and notebooks publish.
++PUBLISHED = {
++    "rtf_production": 0.8758,
++    "rtf_utilization": 0.8159,
++    "pdm_production": 0.8912,
++    "pdm_utilization": 0.7334,
++}
++
++
++@dataclass
++class Settings:
++    """The parameters of one simulation, with the defaults of ``inputs_rtf.py``."""
++
++    wells: int = 1000
++    technicians: int = 100
++    steps: int = 50000
++    sensor_sigma: float = 0.01
++    repair_duration: int = 100
++    maintenance_duration: int = 25
++    crud: float = 0.1
++    jammed_rotor: float = 8e-5
++    cracked_valve: float = 1e-5
++    broken_gear: float = 2e-6
++    seed: int = 17
++
++    def check(self) -> None:
++        """Raise ``ValueError`` for a parameter outside its sensible range."""
++        limits = {
++            "wells": (1, 20000),
++            "technicians": (1, 20000),
++            "steps": (10, 200000),
++            "sensor_sigma": (0.0, 1.0),
++            "repair_duration": (1, 100000),
++            "maintenance_duration": (1, 100000),
++            "crud": (0.0, 10.0),
++            "jammed_rotor": (0.0, 1.0),
++            "cracked_valve": (0.0, 1.0),
++            "broken_gear": (0.0, 1.0),
++            "seed": (0, 2**31 - 1),
++        }
++        for name, (low, high) in limits.items():
++            value = getattr(self, name)
++            if not (math.isfinite(value) and low <= value <= high):
++                raise ValueError(f"{name} must lie between {low} and {high}, not {value}. Choose a value in that range.")
++
++
++@dataclass
++class Progress:
++    """The state of the fleet at one step, averaged over the steps since the previous report."""
++
++    step: int
++    production: float
++    utilization: float
++    failed: float
++    repair: float
++    maintenance: float
++
++
++@dataclass
++class Outcome:
++    """The time averages of one simulation over its second half, as in the original notebooks."""
++
++    production: float
++    utilization: float
++    operating_production: float
++    failed: float
++    repair: float
++    maintenance: float
++    failures: dict = field(default_factory=dict)
++    maintenances: dict = field(default_factory=dict)
++    samples: "Samples | None" = None
++
++    def as_dict(self) -> dict:
++        values = asdict(self)
++        values.pop("samples")
++        return values
++
++
++@dataclass
++class Samples:
++    """Snapshots of operating wells, the features and the targets of the classifiers."""
++
++    x: np.ndarray
++    y: np.ndarray
++    well: np.ndarray
++    step: np.ndarray
++
++
++#: A policy maps the feature matrix of all wells to the probabilities of failure, one column per issue.
++Policy = Callable[[np.ndarray], np.ndarray]
++
++
++def damage_rates(values: np.ndarray, settings: Settings) -> np.ndarray:
++    """The damage that the issues gather in one step, with one row per issue of ``ISSUES``.
++
++    With :math:`\\rho = \\sqrt{T^2 + P^2}`, the rates are
++
++    .. math::
++
++        d_{cv} = c_{cv} P^2 [P > 0], \\quad d_{bg} = c_{bg} \\rho L [L > 0], \\quad d_{jr} = c_{jr} T^2 [T > 0]
++
++    where:
++
++    - :math:`c` is the coefficient of an issue,
++    - :math:`[\\cdot]` is one when the condition holds and zero otherwise.
++    """
++    t, p, load = values[:, 0], values[:, 1], values[:, 2]
++    rho = np.sqrt(t * t + p * p)
++    return np.stack(
++        [
++            settings.cracked_valve * p * p * (p > 0),
++            settings.broken_gear * rho * load * (load > 0),
++            settings.jammed_rotor * t * t * (t > 0),
++        ]
++    )
++
++
++def features(values: np.ndarray, production: np.ndarray, last_repair: np.ndarray, step: int) -> np.ndarray:
++    """The feature matrix of ``FEATURES`` for all wells at one step."""
++    since = step - last_repair
++    return np.column_stack([values[:, 2], values[:, 1], values[:, 0], production, since[:, 0], since[:, 1], since[:, 2]])
++
++
++def simulate(
++    settings: Settings,
++    policy: Policy | None = None,
++    threshold: float = 0.5,
++    check_every: int = 5,
++    horizon: int = 400,
++    sample_every: int = 0,
++    report_every: int = 500,
++) -> Iterator[Progress | Outcome]:
++    """Run the fleet for ``settings.steps`` steps and yield its progress, then its ``Outcome``.
++
++    Without a ``policy`` the wells run to failure. With one, the wells whose
++    probability of an issue within ``horizon`` steps exceeds ``threshold`` go to
++    preventive maintenance every ``check_every`` steps, while technicians are free.
++    With ``sample_every`` above zero, the outcome carries snapshots of operating
++    wells, labelled by their next failures, for training or scoring classifiers.
++    """
++    settings.check()
++    rng = np.random.default_rng(settings.seed)
++    n, n_tech = settings.wells, settings.technicians
++    values = np.zeros((n, 3))
++    damage = np.zeros((3, n))
++    state = np.full(n, OPERATING)
++    issue = np.full(n, -1)
++    done_at = np.full(n, -1)
++    tech_of = np.full(n, -1)
++    tech_busy = np.zeros(n_tech, dtype=bool)
++    last_repair = np.full((n, 3), -1)
++    failures = {name: 0 for name in ISSUES}
++    maintenances = {name: 0 for name in ISSUES}
++    fail_log: list[tuple[np.ndarray, int, int]] = []
++    sample_x, sample_well, sample_step = [], [], []
++
++    production_series = np.zeros(settings.steps)
++    busy_series = np.zeros(settings.steps)
++    counts = np.zeros((settings.steps, 3))
++    operating_sum, operating_count = 0.0, 0
++    half = settings.steps / 2
++
++    def assign(wells: np.ndarray, step: int, duration: int, new_state: int) -> np.ndarray:
++        free = np.flatnonzero(~tech_busy)
++        k = min(len(wells), len(free))
++        if k == 0:
++            return wells[:0]
++        chosen, techs = wells[:k], rng.permutation(free)[:k]
++        tech_busy[techs] = True
++        tech_of[chosen] = techs
++        state[chosen] = new_state
++        done_at[chosen] = step + duration
++        return chosen
++
++    for step in range(settings.steps):
++        operating = state == OPERATING
++        steps_taken = rng.normal(0.0, settings.sensor_sigma, size=(n, 3))
++        values[operating] += steps_taken[operating]
++        damage += damage_rates(values, settings)
++        r = np.sqrt((values * values).sum(axis=1))
++        production = np.clip(1.0 - settings.crud * r, 0.0, None) * operating
++
++        if sample_every and step % sample_every == 0:
++            keep = operating & (production > 0.1)
++            sample_x.append(features(values, production, last_repair, step)[keep])
++            sample_well.append(np.flatnonzero(keep))
++            sample_step.append(np.full(keep.sum(), step))
++
++        if policy is not None and step % check_every == 0:
++            probability = np.zeros((n, 3))
++            live = state == OPERATING
++            if live.any():
++                probability[live] = policy(features(values, production, last_repair, step)[live])
++            order = rng.permutation(n)
++            for k in range(3):
++                flagged = order[(state[order] == OPERATING) & (probability[order, k] > threshold)]
++                chosen = assign(flagged, step, settings.maintenance_duration, MAINTENANCE)
++                issue[chosen] = k
++                maintenances[ISSUES[k]] += len(chosen)
++
++        for k in range(3):
++            hit = (state == OPERATING) & (rng.random(n) < damage[k])
++            if hit.any():
++                wells = np.flatnonzero(hit)
++                state[wells] = FAILED
++                issue[wells] = k
++                failures[ISSUES[k]] += len(wells)
++                fail_log.append((wells, step, k))
++
++        waiting = np.flatnonzero(state == FAILED)
++        if len(waiting):
++            assign(rng.permutation(waiting), step, settings.repair_duration, REPAIR)
++
++        finished = np.flatnonzero(((state == REPAIR) | (state == MAINTENANCE)) & (step > done_at))
++        if len(finished):
++            values[finished] = 0.0
++            damage[issue[finished], finished] = 0.0
++            tech_busy[tech_of[finished]] = False
++            last_repair[finished, issue[finished]] = step
++            state[finished] = OPERATING
++            issue[finished] = -1
++            tech_of[finished] = -1
++            done_at[finished] = -1
++
++        production_series[step] = production.mean()
++        busy_series[step] = tech_busy.sum() / n_tech
++        counts[step] = [(state == FAILED).sum(), (state == REPAIR).sum(), (state == MAINTENANCE).sum()]
++        if step > half:
++            producing = production > 0.5
++            operating_sum += production[producing].sum()
++            operating_count += int(producing.sum())
++
++        if report_every and (step + 1) % report_every == 0:
++            window = slice(step + 1 - report_every, step + 1)
++            f, rp, m = counts[window].mean(axis=0) / n
++            yield Progress(
++                step + 1,
++                float(production_series[window].mean()),
++                float(busy_series[window].mean()),
++                float(f),
++                float(rp),
++                float(m),
++            )
++
++    second = np.arange(settings.steps) > half
++    samples = None
++    if sample_every:
++        samples = _label(
++            np.concatenate(sample_x),
++            np.concatenate(sample_well),
++            np.concatenate(sample_step),
++            fail_log,
++            horizon,
++            settings.steps,
++        )
++    f, rp, m = counts[second].mean(axis=0) / n
++    yield Outcome(
++        production=float(production_series[second].mean()),
++        utilization=float(busy_series[second].mean()),
++        operating_production=float(operating_sum / max(operating_count, 1)),
++        failed=float(f),
++        repair=float(rp),
++        maintenance=float(m),
++        failures=failures,
++        maintenances=maintenances,
++        samples=samples,
++    )
++
++
++def run(settings: Settings, **options) -> Outcome:
++    """Run ``simulate`` to the end and return its ``Outcome``."""
++    outcome = None
++    for item in simulate(settings, report_every=0, **options):
++        outcome = item
++    assert isinstance(outcome, Outcome)
++    return outcome
++
++
++def _label(x, well, step, fail_log, horizon, steps) -> Samples:
++    """Label the snapshots with a failure of each issue within ``horizon`` steps.
++
++    Snapshots later than ``steps - horizon`` are dropped, because their future is cut off.
++    """
++    keep = step <= steps - horizon
++    x, well, step = x[keep], well[keep], step[keep]
++    y = np.zeros((len(x), 3), dtype=np.int8)
++    scale = steps + horizon + 1
++    for k in range(3):
++        keys = [w * scale + s for w, s, j in fail_log if j == k]
++        if not keys:
++            continue
++        keys = np.sort(np.concatenate(keys))
++        query = well * scale + step
++        index = np.searchsorted(keys, query, side="right")
++        valid = index < len(keys)
++        following = np.where(valid, keys[np.minimum(index, len(keys) - 1)], -1)
++        same = valid & (following // scale == well)
++        y[:, k] = same & (following - query <= horizon)
++    return Samples(x=x, y=y, well=well, step=step)
++
++
++# ------------------------------------------------------------------ classifiers
++@dataclass
++class Classifiers:
++    """One binary classifier per fatal issue, with a name for the reports."""
++
++    name: str
++    models: list
++    swap_temperature_and_load: bool = False
++
++    def probabilities(self, x: np.ndarray) -> np.ndarray:
++        """The probability of each issue within the horizon, one column per issue."""
++        if self.swap_temperature_and_load:
++            x = x[:, [2, 1, 0, 3, 4, 5, 6]]
++        columns = []
++        for model in self.models:
++            if model is None:
++                columns.append(np.zeros(len(x)))
++            elif hasattr(model, "estimators_"):
++                columns.append(_forest_probability(model, x))
++            else:
++                columns.append(model.predict_proba(x)[:, 1])
++        return np.column_stack(columns)
++
++
++def _forest_probability(forest, x: np.ndarray) -> np.ndarray:
++    """The probability of class 1 from a fitted random forest, without the overhead of ``predict_proba``.
++
++    The trees of a forest see all classes, so column 1 is class 1 in all of them.
++    """
++    x32 = np.ascontiguousarray(x, dtype=np.float32)
++    total = np.zeros(len(x))
++    for tree in forest.estimators_:
++        total += tree.predict_proba(x32, check_input=False)[:, 1]
++    return total / len(forest.estimators_)
++
++
++def fit_forest(samples: Samples, trees: int = 51, seed: int = 18, min_samples_leaf: int = 1, max_rows: int = 0) -> Classifiers:
++    """Fit the random forests of the original notebook, one per issue, on the snapshots."""
++    from sklearn.ensemble import RandomForestClassifier
++
++    x, y = _subsample(samples, max_rows, seed)
++    models = []
++    for k in range(3):
++        if y[:, k].min() == y[:, k].max():
++            models.append(None)
++            continue
++        model = RandomForestClassifier(
++            n_estimators=trees, min_samples_leaf=min_samples_leaf, random_state=seed, n_jobs=-1
++        )
++        model.fit(x, y[:, k])
++        model.n_jobs = 1
++        models.append(model)
++    return Classifiers("random forest", models)
++
++
++def fit_logistic(samples: Samples, seed: int = 18, max_rows: int = 0) -> Classifiers:
++    """Fit a standardized logistic regression per issue, the simple benchmark of the forests."""
++    from sklearn.linear_model import LogisticRegression
++    from sklearn.pipeline import make_pipeline
++    from sklearn.preprocessing import StandardScaler
++
++    x, y = _subsample(samples, max_rows, seed)
++    models = []
++    for k in range(3):
++        if y[:, k].min() == y[:, k].max():
++            models.append(None)
++            continue
++        model = make_pipeline(StandardScaler(), LogisticRegression(max_iter=500))
++        model.fit(x, y[:, k])
++        models.append(model)
++    return Classifiers("logistic regression", models)
++
++
++def _subsample(samples: Samples, max_rows: int, seed: int) -> tuple[np.ndarray, np.ndarray]:
++    if max_rows and len(samples.x) > max_rows:
++        rows = np.random.default_rng(seed).choice(len(samples.x), max_rows, replace=False)
++        return samples.x[rows], samples.y[rows]
++    return samples.x, samples.y
++
++
++def random_split(samples: Samples, test_size: float = 0.33, seed: int = 18) -> tuple[Samples, Samples]:
++    """Split the snapshots at random, as the original notebook does with ``train_test_split``."""
++    rows = np.random.default_rng(seed).permutation(len(samples.x))
++    cut = int(round(len(rows) * (1 - test_size)))
++
++    def part(index):
++        return Samples(samples.x[index], samples.y[index], samples.well[index], samples.step[index])
++
++    return part(rows[:cut]), part(rows[cut:])
++
++
++def scores(classifiers: Classifiers, samples: Samples, threshold: float = 0.5) -> list[dict]:
++    """Precision, recall and the area under the ROC curve of each classifier on the snapshots."""
++    from sklearn.metrics import roc_auc_score
++
++    probability = classifiers.probabilities(samples.x)
++    out = []
++    for k, name in enumerate(ISSUES):
++        truth = samples.y[:, k].astype(bool)
++        flagged = probability[:, k] > threshold
++        hits = int((flagged & truth).sum())
++        precision = hits / flagged.sum() if flagged.any() else 0.0
++        recall = hits / truth.sum() if truth.any() else 0.0
++        auc = roc_auc_score(truth, probability[:, k]) if 0 < truth.sum() < len(truth) else 0.5
++        out.append(
++            {
++                "issue": name,
++                "precision": float(precision),
++                "recall": float(recall),
++                "auc": float(auc),
++                "positive_rate": float(truth.mean()) if len(truth) else 0.0,
++            }
++        )
++    return out
++
++
++# ------------------------------------------------------------------------ study
++#: The names of the strategies in the rows of ``study``, in the order of their ranks.
++STRATEGIES = (
++    "run-to-failure, training fleet",
++    "run-to-failure",
++    "predictive, random forest",
++    "predictive, logistic regression",
++)
++
++
++def _progress_row(item: Progress, stage: str) -> tuple:
++    return ("progress", item.step, item.production, item.utilization, item.failed, item.repair, item.maintenance, stage)
++
++
++def strategy_row(rank: int, outcome: Outcome) -> tuple:
++    """The row of one strategy, with its production, utilization, repair and maintenance fractions and failures."""
++    failures = float(sum(outcome.failures.values()))
++    return ("strategy", rank, outcome.production, outcome.utilization, outcome.repair, outcome.maintenance, failures, STRATEGIES[rank - 1])
++
++
++def _run_stage(settings: Settings, stage: str, report_every: int, **options) -> Iterator[tuple | Outcome]:
++    for item in simulate(settings, report_every=report_every, **options):
++        if isinstance(item, Progress):
++            yield _progress_row(item, stage)
++        else:
++            yield item
++
++
++def study(
++    settings: Settings,
++    training_steps: int = 50000,
++    evaluation_steps: int = 20000,
++    training_seed: int = 17,
++    evaluation_seed: int = 18,
++    horizon: int = 400,
++    threshold: float = 0.5,
++    check_every: int = 5,
++    sample_every: int = 100,
++    trees: int = 51,
++    min_samples_leaf: int = 1,
++    upstream_protocol: bool = False,
++    report_every: int = 500,
++) -> Iterator[tuple]:
++    """Compare run-to-failure with predictive maintenance, and yield the results as rows of eight fields.
++
++    A training fleet runs to failure with ``training_seed``, and its snapshots train
++    a random forest and a logistic regression per issue. A second fleet with
++    ``evaluation_seed`` then runs three times, to failure, with the forests and with
++    the logistic regressions. The snapshots of its run to failure score the
++    classifiers on data they have not seen. With ``upstream_protocol`` the
++    classifiers train on a random 67 % of the training snapshots and are scored on
++    the other 33 %, and the forests receive the temperature in the place of the load
++    during the simulation, both as in the original code.
++
++    The rows are
++
++    - ``("progress", step, production, utilization, failed, repair, maintenance, stage)``
++    - ``("classifier", rank, precision, recall, AUC, positive rate, 0, "model: issue")``
++    - ``("strategy", rank, production, utilization, repair, maintenance, failures, strategy)``
++    - ``("stage", rank, seconds, 0, 0, 0, 0, description)``
++    """
++    import time
++
++    for name, value, low, high in (
++        ("training_steps", training_steps, 1000, 200000),
++        ("evaluation_steps", evaluation_steps, 100, 200000),
++        ("horizon", horizon, 1, 10000),
++        ("threshold", threshold, 0.0, 1.0),
++        ("check_every", check_every, 1, 10000),
++        ("sample_every", sample_every, 1, 10000),
++        ("trees", trees, 1, 500),
++        ("min_samples_leaf", min_samples_leaf, 1, 100000),
++        ("training_seed", training_seed, 0, 2**31 - 1),
++        ("evaluation_seed", evaluation_seed, 0, 2**31 - 1),
++    ):
++        if not (math.isfinite(value) and low <= value <= high):
++            raise ValueError(f"{name} must lie between {low} and {high}, not {value}. Choose a value in that range.")
++    if horizon >= training_steps:
++        raise ValueError(f"horizon ({horizon}) must be shorter than training_steps ({training_steps}). Shorten the horizon or lengthen the training.")
++    settings.check()
++    clock = time.monotonic()
++
++    def stage(rank: int, text: str) -> tuple:
++        return ("stage", rank, time.monotonic() - clock, 0.0, 0.0, 0.0, 0.0, text)
++
++    def base(seed: int, steps: int) -> Settings:
++        values = asdict(settings)
++        values.update(seed=seed, steps=steps)
++        return Settings(**values)
++
++    yield stage(1, "The training fleet runs to failure.")
++    training = None
++    for item in _run_stage(base(training_seed, training_steps), STRATEGIES[0], report_every, horizon=horizon, sample_every=sample_every):
++        if isinstance(item, Outcome):
++            training = item
++        else:
++            yield item
++    yield strategy_row(1, training)
++    samples = training.samples
++    if len(samples.x) < 10 or samples.y.sum() == 0:
++        raise ValueError("The training fleet produced too few snapshots or failures. Lengthen training_steps or raise the issue coefficients.")
++
++    yield stage(2, f"The classifiers train on {len(samples.x):,} snapshots.")
++    if upstream_protocol:
++        fitting, testing = random_split(samples, 0.33, evaluation_seed)
++    else:
++        fitting, testing = samples, None
++    forest = fit_forest(fitting, trees=trees, seed=evaluation_seed, min_samples_leaf=min_samples_leaf)
++    logistic = fit_logistic(fitting, seed=evaluation_seed)
++    if testing is not None:
++        for rank, row in enumerate(scores(forest, testing, threshold), 1):
++            yield ("classifier", rank, row["precision"], row["recall"], row["auc"], row["positive_rate"], 0.0, f"random forest, random split: {row['issue']}")
++
++    yield stage(3, "The evaluation fleet runs to failure.")
++    plain = None
++    for item in _run_stage(base(evaluation_seed, evaluation_steps), STRATEGIES[1], report_every, horizon=horizon, sample_every=sample_every):
++        if isinstance(item, Outcome):
++            plain = item
++        else:
++            yield item
++    held_out = plain.samples
++    if len(held_out.x):
++        rank = 0
++        for model in (forest, logistic):
++            for row in scores(model, held_out, threshold):
++                rank += 1
++                yield ("classifier", rank, row["precision"], row["recall"], row["auc"], row["positive_rate"], 0.0, f"{model.name}: {row['issue']}")
++    yield strategy_row(2, plain)
++
++    forest.swap_temperature_and_load = upstream_protocol
++    for rank, model in ((3, forest), (4, logistic)):
++        yield stage(rank + 1, f"The evaluation fleet runs with predictive maintenance by {model.name}.")
++        outcome = None
++        for item in _run_stage(
++            base(evaluation_seed, evaluation_steps),
++            STRATEGIES[rank - 1],
++            report_every,
++            policy=model.probabilities,
++            threshold=threshold,
++            check_every=check_every,
++        ):
++            if isinstance(item, Outcome):
++                outcome = item
++            else:
++                yield item
++        yield strategy_row(rank, outcome)
++    yield stage(6, "Done.")
+diff --git a/perd.toml b/perd.toml
+new file mode 100644
+index 0000000000000000000000000000000000000000..bf8c24969cc441b9c7f8723114e58af009360022
+--- /dev/null
++++ b/perd.toml
+@@ -0,0 +1,16 @@
++# PERD's build and Store settings for this workflow.
++# Guide: https://perd.app/docs/workflows/publishing/#compute-class-perdtoml
++
++[compute]
++# small is 2 vCPU and 8 GiB. Measured on two cores, the default compare run
++# takes 583 s and peaks at 1.8 GB of memory, most of it in the
++# three forests of full-depth trees. A run of simulate takes about 10 s and
++# 260 MB.
++class = "small"
++
++[workflow]
++summary = "Run-to-failure and predictive maintenance compared on a simulated fleet of 1,000 oil and gas wells, with random forests, a logistic regression benchmark and held-out scoring."
++tags = ["maintenance", "predictive-maintenance", "simulation", "random-forest", "wells", "oil-and-gas"]
++category = "Production"
++license = "BSD-3-Clause"
++homepage = "https://github.com/Mechtanium/perd-predictive-maintenance"
+diff --git a/requirements.txt b/requirements.txt
+new file mode 100644
+index 0000000000000000000000000000000000000000..ea7f8d0635c54cc45d8cec484c416c4fd2fae4b7
+--- /dev/null
++++ b/requirements.txt
+@@ -0,0 +1,8 @@
++# The workflow's own Python dependencies. The build installs perd-worker
++# itself, so it is not listed here. The original code was written for
++# Python 2.7 with numpy 1.15, pandas 0.23 and scikit-learn 0.20.
++numpy==2.4.1
++scipy==1.18.1
++scikit-learn==1.8.0
++joblib==1.6.0
++threadpoolctl==3.8.0
+diff --git a/tests/conftest.py b/tests/conftest.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..8982b6e723c8f9c8eb6cfa4a95bdec6838e8abcf
+--- /dev/null
++++ b/tests/conftest.py
+@@ -0,0 +1,5 @@
++import sys
++from pathlib import Path
++
++# The workflow and the page import as top-level modules, as on PERD.
++sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+diff --git a/tests/test_pdmsim.py b/tests/test_pdmsim.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..f133defe83d2c5314eabb1c66e933df10515b7e7
+--- /dev/null
++++ b/tests/test_pdmsim.py
+@@ -0,0 +1,110 @@
++"""Tests of the simulation and the classifiers, without PERD."""
++
++import numpy as np
++import pytest
++
++import pdmsim as p
++
++SMALL = dict(wells=200, technicians=20, steps=4000, seed=3)
++
++
++def test_damage_rates_follow_the_original_formulas():
++    s = p.Settings()
++    values = np.array([[0.5, -0.2, 0.3], [-0.5, 0.4, -0.3]])
++    rates = p.damage_rates(values, s)
++    rho = np.hypot(0.5, -0.2)
++    assert rates[:, 0] == pytest.approx([0.0, s.broken_gear * rho * 0.3, s.jammed_rotor * 0.25])
++    assert rates[:, 1] == pytest.approx([s.cracked_valve * 0.16, 0.0, 0.0])
++
++
++def test_features_keep_the_column_order_of_the_original_training():
++    values = np.array([[1.0, 2.0, 3.0]])
++    x = p.features(values, np.array([0.9]), np.array([[-1, 5, 10]]), 20)
++    assert x.tolist() == [[3.0, 2.0, 1.0, 0.9, 21.0, 15.0, 10.0]]
++
++
++def test_simulation_repeats_itself_for_one_seed():
++    a, b = p.run(p.Settings(**SMALL)), p.run(p.Settings(**SMALL))
++    assert a.as_dict() == b.as_dict()
++
++
++def test_run_to_failure_keeps_the_fleet_consistent():
++    out = p.run(p.Settings(**SMALL))
++    assert 0.5 < out.production < 1.0
++    assert 0.0 < out.utilization <= 1.0
++    assert out.maintenance == 0.0 and sum(out.maintenances.values()) == 0
++    assert out.repair * 200 <= 20 + 1e-9
++    assert out.failures["jammed_rotor"] > out.failures["broken_gear"]
++
++
++def test_progress_rows_arrive_before_the_outcome():
++    items = list(p.simulate(p.Settings(**SMALL), report_every=1000))
++    assert [i.step for i in items[:-1]] == [1000, 2000, 3000, 4000]
++    assert isinstance(items[-1], p.Outcome)
++
++
++def test_a_single_technician_stays_busy():
++    out = p.run(p.Settings(wells=50, technicians=1, steps=3000, seed=1, jammed_rotor=1.0))
++    assert out.utilization > 0.9
++
++
++def test_labels_mark_failures_within_the_horizon():
++    fail_log = [(np.array([0]), 150, 2), (np.array([1]), 900, 0)]
++    x = np.zeros((4, 7))
++    samples = p._label(x, np.array([0, 0, 1, 1]), np.array([0, 200, 400, 600]), fail_log, 400, 2000)
++    assert samples.y.tolist() == [[0, 0, 1], [0, 0, 0], [0, 0, 0], [1, 0, 0]]
++
++
++def test_labels_drop_snapshots_with_a_cut_off_future():
++    samples = p._label(np.zeros((2, 7)), np.array([0, 0]), np.array([100, 1900]), [], 400, 2000)
++    assert samples.step.tolist() == [100]
++
++
++def test_a_perfect_policy_beats_running_to_failure():
++    settings = p.Settings(**SMALL)
++    plain = p.run(settings)
++
++    def oracle(x):
++        # The load, pressure and temperature lie in columns 0 to 2.
++        risk = np.column_stack([x[:, 1] > 0.6, (x[:, 0] > 0.6) & (np.hypot(x[:, 1], x[:, 2]) > 0.3), x[:, 2] > 0.4])
++        return risk.astype(float)
++
++    managed = p.run(settings, policy=oracle)
++    assert sum(managed.maintenances.values()) > 0
++    assert managed.production > plain.production
++
++
++def test_classifiers_train_and_score():
++    out = p.run(p.Settings(**SMALL), sample_every=20)
++    forest = p.fit_forest(out.samples, trees=5, seed=1)
++    logistic = p.fit_logistic(out.samples, seed=1)
++    for model in (forest, logistic):
++        probability = model.probabilities(out.samples.x[:50])
++        assert probability.shape == (50, 3) and ((0 <= probability) & (probability <= 1)).all()
++        rows = p.scores(model, out.samples)
++        assert [r["issue"] for r in rows] == list(p.ISSUES)
++        assert all(0 <= r["auc"] <= 1 for r in rows)
++    direct = forest.models[2].predict_proba(out.samples.x[:50])[:, 1]
++    assert forest.probabilities(out.samples.x[:50])[:, 2] == pytest.approx(direct)
++
++
++def test_the_swap_of_the_original_exchanges_temperature_and_load():
++    out = p.run(p.Settings(**SMALL), sample_every=20)
++    forest = p.fit_forest(out.samples, trees=3, seed=1)
++    x = out.samples.x[:20]
++    swapped = p.Classifiers("swapped", forest.models, swap_temperature_and_load=True)
++    assert swapped.probabilities(x) == pytest.approx(forest.probabilities(x[:, [2, 1, 0, 3, 4, 5, 6]]))
++
++
++def test_settings_reject_nonsense():
++    with pytest.raises(ValueError, match="technicians"):
++        p.Settings(technicians=0).check()
++    with pytest.raises(ValueError, match="sensor_sigma"):
++        p.Settings(sensor_sigma=float("nan")).check()
++
++
++def test_random_split_keeps_all_rows():
++    out = p.run(p.Settings(**SMALL), sample_every=50)
++    a, b = p.random_split(out.samples, 0.33, 1)
++    assert len(a.x) + len(b.x) == len(out.samples.x)
++    assert abs(len(b.x) / len(out.samples.x) - 0.33) < 0.01
+diff --git a/tests/test_perd_checks.py b/tests/test_perd_checks.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..7d76b5e4b00b1a2a0d9e74994c8056f10ee14892
+--- /dev/null
++++ b/tests/test_perd_checks.py
+@@ -0,0 +1,44 @@
++"""PERD's pre-publish checks, run locally. Copy this file unchanged."""
++
++import tomllib
++from pathlib import Path
++
++from perd_worker.compiler import compile_contract
++
++import workflow
++
++ROOT = Path(__file__).resolve().parents[1]
++
++
++def test_the_operations_compile_as_on_perd():
++    assert workflow.workflow.ops
++    assert compile_contract("rework", workflow.workflow) is not None
++
++
++def test_perd_toml_passes_the_build_schema():
++    data = tomllib.loads((ROOT / "perd.toml").read_text())
++    assert set(data) <= {"compute", "workflow"}
++    assert set(data["compute"]) <= {"class", "disk"}
++    assert data["compute"]["class"] in {"small", "medium", "large", "gpu_t4"}
++    meta = data["workflow"]
++    assert set(meta) <= {"summary", "tags", "category", "license", "homepage"}
++    assert 0 < len(meta["summary"]) <= 500
++    assert len(meta["tags"]) <= 12 and all(len(tag) <= 32 for tag in meta["tags"])
++    assert all(len(meta.get(key, "")) <= 200 for key in ("category", "license", "homepage"))
++
++
++def test_the_requirements_leave_perd_worker_to_the_build():
++    lines = (ROOT / "requirements.txt").read_text().splitlines()
++    assert not any(line.strip().lower().startswith(("perd-worker", "perd_worker")) for line in lines)
++
++
++def test_the_icon_is_within_the_limit():
++    icon = ROOT / "favicon.ico"
++    assert not icon.exists() or icon.stat().st_size <= 256 * 1024
++
++
++def test_the_page_renders_and_runs_an_operation():
++    from perdlit._script import check_page
++
++    summary = check_page("page", "workflow")
++    assert summary["buttons"]
+diff --git a/tests/test_workflow.py b/tests/test_workflow.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..fa20083f961922f036c0df853a0b54bc5c397edb
+--- /dev/null
++++ b/tests/test_workflow.py
+@@ -0,0 +1,82 @@
++"""The operations, called as PERD calls them."""
++
++import asyncio
++import json
++
++import pytest
++from perd_worker.compiler import compile_contract
++
++import workflow
++
++FLEET = dict(wells=150, technicians=15)
++
++
++def collect(stream):
++    async def run():
++        return [item async for item in stream]
++
++    return asyncio.run(run())
++
++
++def typed(rows, op):
++    types = workflow.workflow.ops[op].output_item_types
++    return all(tuple(type(v) for v in row) == types for row in rows)
++
++
++def test_the_operations_compile_as_on_perd():
++    assert compile_contract("predictive_maintenance_simulator", workflow.workflow) is not None
++    assert sorted(workflow.workflow.ops) == ["compare", "published", "simulate"]
++
++
++def test_simulate_streams_progress_then_a_summary():
++    rows = collect(workflow.simulate(**FLEET, steps=3000, report_every=500))
++    assert typed(rows, "simulate")
++    assert [r[0] for r in rows] == ["progress"] * 6 + ["strategy"]
++    assert [r[1] for r in rows[:6]] == [500, 1000, 1500, 2000, 2500, 3000]
++    summary = rows[-1]
++    assert summary[7] == "run-to-failure" and 0.5 < summary[2] < 1.0 and 0 < summary[3] <= 1.0
++
++
++@pytest.mark.parametrize("upstream", [False, True])
++def test_compare_streams_stages_scores_and_strategies(upstream):
++    rows = collect(
++        workflow.compare(
++            **FLEET,
++            training_steps=4000,
++            evaluation_steps=2000,
++            sample_every=20,
++            trees=5,
++            upstream_protocol=upstream,
++            report_every=1000,
++        )
++    )
++    assert typed(rows, "compare")
++    kinds = [r[0] for r in rows]
++    assert kinds.count("stage") == 6 and kinds.count("strategy") == 4
++    assert kinds.count("classifier") == (9 if upstream else 6)
++    strategies = {r[7]: r for r in rows if r[0] == "strategy"}
++    assert list(strategies) == [
++        "run-to-failure, training fleet",
++        "run-to-failure",
++        "predictive, random forest",
++        "predictive, logistic regression",
++    ]
++    assert strategies["run-to-failure"][5] == 0.0
++    assert all(0 < r[2] < 1 for r in strategies.values())
++    if upstream:
++        assert any("random split" in r[7] for r in rows if r[0] == "classifier")
++
++
++def test_compare_checks_its_arguments():
++    with pytest.raises(ValueError, match="horizon"):
++        collect(workflow.compare(training_steps=1000, horizon=1000))
++    with pytest.raises(ValueError, match="threshold"):
++        collect(workflow.compare(threshold=1.5))
++    with pytest.raises(ValueError, match="wells"):
++        collect(workflow.simulate(wells=0))
++
++
++def test_published_returns_the_numbers_of_the_original():
++    data = json.loads(asyncio.run(workflow.published()))
++    assert data["run_to_failure"]["production"] == pytest.approx(0.8758)
++    assert data["predictive"]["utilization"] == pytest.approx(0.7334)
+diff --git a/workflow.py b/workflow.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..b0dd2eca3154f8d486b0fe33e3786eaa27eb0bba
+--- /dev/null
++++ b/workflow.py
+@@ -0,0 +1,202 @@
++"""Predictive maintenance of a simulated fleet of wells as a PERD workflow.
++
++Three operations serve the simulation of Joe Hahn's predictive-maintenance-sim.
++``simulate`` runs one fleet to failure and streams its production and the
++utilization of its technicians. ``compare`` trains classifiers on a fleet that
++runs to failure and then compares run-to-failure with predictive maintenance on a
++second fleet. ``published`` returns the numbers of the original study. The method
++itself lives in ``pdmsim.py``.
++"""
++
++from __future__ import annotations
++
++import asyncio
++import json
++import threading
++from typing import Any, AsyncIterator, Iterator
++
++from perd_worker import WorkflowStreamOutput, workflow
++
++
++async def _from_thread(items: Iterator[Any]) -> AsyncIterator[Any]:
++    """Run a blocking iterator in a thread, so the worker stays responsive.
++
++    The thread stops at its next item after the caller cancels the job.
++    """
++    loop = asyncio.get_running_loop()
++    queue: asyncio.Queue[Any] = asyncio.Queue()
++    cancelled = threading.Event()
++    finished = object()
++
++    def work() -> None:
++        try:
++            for item in items:
++                if cancelled.is_set():
++                    return
++                loop.call_soon_threadsafe(queue.put_nowait, item)
++        finally:
++            if not cancelled.is_set():
++                loop.call_soon_threadsafe(queue.put_nowait, finished)
++
++    task = asyncio.ensure_future(asyncio.to_thread(work))
++    try:
++        while (item := await queue.get()) is not finished:
++            yield item
++        await task  # raises the error of the thread, if any
++    finally:
++        cancelled.set()
++
++
++def _settings(**values: Any):
++    import pdmsim
++
++    settings = pdmsim.Settings(**values)
++    settings.check()
++    return settings
++
++
++def _simulate_rows(settings, report_every: int) -> Iterator[tuple]:
++    import pdmsim
++
++    for item in pdmsim.simulate(settings, report_every=report_every):
++        if isinstance(item, pdmsim.Progress):
++            yield pdmsim._progress_row(item, "run-to-failure")
++        else:
++            yield pdmsim.strategy_row(2, item)
++
++
++def _clean(rows: Iterator[tuple]) -> Iterator[tuple]:
++    """Turn numpy scalars into plain Python values."""
++    for row in rows:
++        yield (str(row[0]), int(row[1]), *(float(v) for v in row[2:7]), str(row[7]))
++
++
++@workflow.output_stream
++async def simulate(
++    wells: int = 1000,
++    technicians: int = 100,
++    steps: int = 50000,
++    sensor_sigma: float = 0.01,
++    repair_duration: int = 100,
++    jammed_rotor: float = 0.00008,
++    cracked_valve: float = 0.00001,
++    broken_gear: float = 0.000002,
++    crud: float = 0.1,
++    seed: int = 17,
++    report_every: int = 500,
++) -> WorkflowStreamOutput[str, int, float, float, float, float, float, str]:
++    """Run one fleet of wells to failure and stream its production and the utilization of its technicians.
++
++    The defaults are those of ``inputs_rtf.py`` in the original repository. The
++    answers are rows of eight fields, and field 0 names their kind.
++
++    - ``("progress", step, production, utilization, failed, repair, maintenance, "run-to-failure")``
++    - ``("strategy", 2, production, utilization, repair, maintenance, failures, "run-to-failure")``
++
++    The progress rows average over the last ``report_every`` steps. The strategy
++    row averages over the second half of the run, as the original notebooks do.
++    """
++    if not 1 <= report_every <= max(steps, 1):
++        raise ValueError(f"report_every must lie between 1 and steps ({steps}), not {report_every}.")
++    settings = _settings(
++        wells=wells,
++        technicians=technicians,
++        steps=steps,
++        sensor_sigma=sensor_sigma,
++        repair_duration=repair_duration,
++        jammed_rotor=jammed_rotor,
++        cracked_valve=cracked_valve,
++        broken_gear=broken_gear,
++        crud=crud,
++        seed=seed,
++    )
++    async for row in _from_thread(_clean(_simulate_rows(settings, report_every))):
++        yield row
++
++
++@workflow.output_stream
++async def compare(
++    wells: int = 1000,
++    technicians: int = 100,
++    training_steps: int = 50000,
++    evaluation_steps: int = 20000,
++    sensor_sigma: float = 0.01,
++    repair_duration: int = 100,
++    maintenance_duration: int = 25,
++    horizon: int = 400,
++    threshold: float = 0.5,
++    check_every: int = 5,
++    sample_every: int = 100,
++    trees: int = 51,
++    min_samples_leaf: int = 1,
++    training_seed: int = 17,
++    evaluation_seed: int = 18,
++    upstream_protocol: bool = False,
++    report_every: int = 500,
++) -> WorkflowStreamOutput[str, int, float, float, float, float, float, str]:
++    """Compare run-to-failure with predictive maintenance by random forests and by a logistic regression.
++
++    A training fleet runs to failure, and snapshots of its operating wells every
++    ``sample_every`` steps train one classifier per fatal issue to flag a failure
++    within ``horizon`` steps. A second fleet with another seed then runs to
++    failure, with the forests and with the logistic regressions. The classifiers
++    are scored on the snapshots of that second fleet, which they have not seen.
++    With ``upstream_protocol`` the scoring uses a random split of the training
++    snapshots, and the forests receive the temperature in the place of the load,
++    as in the original code. The default ``min_samples_leaf=1`` grows full
++    trees as in the original, and 50 roughly halves the run time.
++
++    The answers are rows of eight fields, and field 0 names their kind.
++
++    - ``("stage", rank, seconds, 0, 0, 0, 0, description)``
++    - ``("progress", step, production, utilization, failed, repair, maintenance, strategy)``
++    - ``("classifier", rank, precision, recall, AUC, positive rate, 0, "model: issue")``
++    - ``("strategy", rank, production, utilization, repair, maintenance, failures, strategy)``
++    """
++    import pdmsim
++
++    if not 1 <= report_every <= 100000:
++        raise ValueError(f"report_every must lie between 1 and 100000, not {report_every}.")
++    settings = _settings(
++        wells=wells,
++        technicians=technicians,
++        sensor_sigma=sensor_sigma,
++        repair_duration=repair_duration,
++        maintenance_duration=maintenance_duration,
++    )
++    rows = pdmsim.study(
++        settings,
++        training_steps=training_steps,
++        evaluation_steps=evaluation_steps,
++        training_seed=training_seed,
++        evaluation_seed=evaluation_seed,
++        horizon=horizon,
++        threshold=threshold,
++        check_every=check_every,
++        sample_every=sample_every,
++        trees=trees,
++        min_samples_leaf=min_samples_leaf,
++        upstream_protocol=upstream_protocol,
++        report_every=report_every,
++    )
++    async for row in _from_thread(_clean(rows)):
++        yield row
++
++
++@workflow.unary
++async def published() -> str:
++    """The results that the original README and notebooks publish, as JSON text.
++
++    The fractions are time averages over the second half of the runs. The
++    production is the mean production rate of all wells, and the utilization is
++    the share of busy technicians.
++    """
++    import pdmsim
++
++    return json.dumps(
++        {
++            "run_to_failure": {"production": pdmsim.PUBLISHED["rtf_production"], "utilization": pdmsim.PUBLISHED["rtf_utilization"]},
++            "predictive": {"production": pdmsim.PUBLISHED["pdm_production"], "utilization": pdmsim.PUBLISHED["pdm_utilization"]},
++            "source": "https://github.com/joehahn/predictive-maintenance-sim",
++        }
++    )
