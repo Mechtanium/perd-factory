@@ -1,0 +1,2093 @@
+diff --git a/.gitignore b/.gitignore
+new file mode 100644
+index 0000000000000000000000000000000000000000..6c56ff1bd9054f9e9a0147f85233c996b06536d7
+--- /dev/null
++++ b/.gitignore
+@@ -0,0 +1,2 @@
++__pycache__/
++.pytest_cache/
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..4796c57095995845893e7413a8c0d2a27c028d33
+--- /dev/null
++++ b/CHANGELOG.md
+@@ -0,0 +1,10 @@
++# Changelog
++
++## 0.1.0
++
++- First version as a PERD workflow, built on NRCan/geoscience_language_models at commit e7bea27.
++- `search` reads a library of PDF and text files from PERD's file manager, indexes its passages with BM25 and widens the query with the neighbouring mineral names in the geoscience GloVe vectors of the original. It quotes passages with file and page, beside the passages of BM25 alone.
++- `evaluate` measures the widened search and BM25 alone on held-out synthetic libraries with known answers.
++- `mineral_map` repeats the principal component analysis of the mineral vectors in the figure of the original.
++- `similar_minerals`, `search_passages` and `search_queries` serve the vectors and the search to other programs.
++- `tools/to_json.py` makes a library file from a folder of PDF and text files.
+diff --git a/README.md b/README.md
+index d10effa72434b7ae54f4e77cce16eaafbb61c61a..d0ea4bd18c18f3b9202c6bce4b73d60ad4b02679 100644
+--- a/README.md
++++ b/README.md
+@@ -1,52 +1,104 @@
+-# Geoscience Language Models
+-
+-## Introduction
+-Language models are the foundation for the predictive text tools that billions of people in their everyday lives. Although most of these language models are trained on vast digital corpora, they are often missing the specialized vocabulary and underlying concepts that are important to specific scientific sub-domains. Herein we report two new language models that were re-trained using geoscientific text to address that knoweldge gap. The raw and processed text from the GEOSCAN publications database, which were used to generate these new language models are reported in the Geological Survey of Canada Open File 8848 (below). Language model performance and validation are discussed separately in Lawley et al. (2022). More recently, the language model has been applied to prospectivity modelling and geological mapping applications in Lawley et al. (2023).
+-
+-
+-## Geoscience language modelling methods and evaluation
+-Christopher J.M. Lawley, Stefania Raimondo, Tianyi Chen, Lindsay Brin, Anton Zakharov, Daniel Kur, Jenny Hui, Glen Newton, Sari L. Burgoyne, Geneviève Marquis, 2022, Geoscience language models and their intrinsic evaluation, Applied Computing and Geosciences, Volume 14, https://doi.org/10.1016/j.acags.2022.100084
+-
+-
+-## Geoscience language models and corpus
+-Raimondo, S., Chen, T., Zakharov, A., Brin, L., Kur, D., Hui, J., Burgoyne, S., Newton, G., Lawley, C.J.M., 2022, Datasets to support geoscience language models, Geological Survey of Canada, Open File 8848, 5 pages, https://doi.org/10.4095/329265
+-
+-
+-## Language model applications
+-Lawley, C.J.M., Gadd, M.G., Parsa, M. et al. Applications of Natural Language Processing to Geoscience Text Data and Prospectivity Modeling. Nat Resour Res (2023). https://doi.org/10.1007/s11053-023-10216-1
+-
+-
+-## Text data
+-Language models are based, in part, on a variety of geoscientific publications sourced from the Natural Resources Canada (NRCan) GEOSCAN publications database (n = 27,081 documents). Figures, maps, tables, references, irregularly formatted text, and other large sections of documents from poor quality scans were excluded from further analysis (i.e., the total GEOSCAN database contains approximately 83k documents; however <32% were readily available for use as part of the current study). The “pdfminer” library was used to extract text from the remaining pdf documents prior to a number of pre processing steps, including removing punctuation, replacing upper casing, removing French text, removing specific forms of alpha-numeric data (e.g., DOIs, URLs, emails, and phone numbers), converting all non-ascii characters to their ascii equivalent, filtering text boxes that contain an insufficient percentage of detectable words, and merging all of the extracted text for each document. Raw and pre-processed text data from the GEOSCAN publications database will be made avialable in a pending Open File. Additional geoscientific publications that were used to re-train language models were sourced from provincial government publication databases (e.g., Ontario Geological Survey, Alberta Geological Survey, and British Columbia Geological Survey; n = 13,898 documents) and a subset of open access journals (e.g., Materials, Solid Earth, Geosciences, Geochemical Perspective Letters, and Quaternary) available through the Directory of Open Access Journals (DOAJ; n = 3,998 documents).
+-
+-
+-
+-## GloVe Model
+-The Global Vectors for Word Representation (GloVe) method (Pennington et al., 2014) was used to map each word in the training corpus to a set of numerical vectors in N-dimensional space and was originally trained using billions of words, or sub-words, from the Wikipedia (2014) and the 5th Edition of English Gigaword (Parker et al., 2011). This original GloVe model was then re-trained as part of the current study using the smaller, but domain specific corpora to improve model performance (i.e., the preferred GloVe model). This preferred GloVe model was trained using the AdaGrad algorithm with the most abundant tokens (i.e., minimum frequency of 5), considering a context window of size 15 for 15 iterations, fixed weighing functions (x_max = 10 and alpha = 0.75) and is based on the 300 dimensional vectors as described by Pennington et al. (2014).
+-
+-
+-## BERT Model
+-Contextual language models, including the Bidirectional Encoder Representations from Transformers (BERT) method (Devlin et al., 2019), consider words and their neighbours for a more complete representation of their meaning. The original BERT model was pre trained on the Books Corpus (Zhu et al., 2015) and English Wikipedia, comprising billions of words. More recently, the DistilBERT method (Sanh et al., 2019) was proposed to simplify the training process for smaller datasets, produce language models that are less susceptible to overfitting, and yield model performance that are comparable to the original BERT method. The first step for all BERT models is to convert pre processed text to tokens, which may include words, sub-words or punctuation. Sub-word tokenization limits the number of out-of-vocabulary words, which allows BERT models trained on general corpora to be applied to specific sub-domains. A geology specific tokenizer was created as part of the current study by adding geology tokens prior to continued pre-training using the geological corpora. This preferred BERT (i.e., using the geo-tokenizer and geological corpora) model was generated using the “HuggingFace” machine learning library with the same combination of hyper-parameters described in the original Devlin et al. (2019) method (e.g., learning rate =  5e-5 and 2.5e-5; batch size = 48; max steps = 1 and 3 million; warm-up steps: 0, 100k, 300k).
+-
+-
+-
+-## Example Application
+-Principal component analysis (PCA) biplot of mineral names colour coded to the Dana classification scheme. Word vectors for macthing mineral names (n = 1893) are based on the preferred GloVE model. Minerals with similar classifications plot together in PCA space, reflecting similar vector properties. Word embeddings provide a powerful framework for evaluating and predicting mineral assemblages based on thousands of observations from the natural rock record.
+-
+-
+-
+-![Figure](https://github.com/NRCan/Geological_Language_Models/blob/a8e3a23ae3e6f529dbb4bcc4fab1774ddaa530e4/Figure01.jpg)
+-
+-
+-
+-## References
+-
+-Devlin, J., Chang, M.-W., Lee, K., and Toutanova, K., 2019, Bert: Pre-training of deep bidirectional transformers for language understanding: arXiv, v. arXiv:1810, p. 16.
+-
+-Parker, R., Graff, D., Kong, J., Chen, K., and Maeda, K., 2011, English Gigaword Fifth Edition: English Gigaword Fifth Edition LDC2011T07.
+-
+-Pennington, J., Socher, R., and Manning, C., 2014, GloVe: Global vectors for word representation: Proceedings of the 2014 Conference on Empirical Methods in Natural Language Processing (EMNLP), p. 1532–1543.
+-
+-Sanh, V., Debut, L., Chaumond, J., and Wolf, T., 2019, DistilBERT, a distilled version of BERT: smaller, faster, cheaper and lighter: arXiv, v. arXiv:1910, p. 5.
+-
+-Zhu, Y., Kiros, R., Zemel, R., Salakhutdinov, R., Urtasun, R., Torralba, A., and Fidler, S., 2015, Aligning books and movies: Towards story-like visual explanations by watching movies and reading books: arXiv, v. arXiv:1506, p. 23.
++# Geoscience Search
++
++Geoscience Search finds the passages in a library of reports that match a query by meaning, and it quotes them with their file and page. It is meant for lessons learned, field notes and old reports, where the same finding is often written with different mineral names. The workflow ranks passages with BM25, a standard keyword index, and widens the query with the mineral names that lie closest to the minerals of the query in the geoscience word vectors of the Geological Survey of Canada. A search for sphalerite thus also finds passages on galena and chalcopyrite, at a lower weight.
++
++The workflow is built on [NRCan/geoscience_language_models](https://github.com/NRCan/geoscience_language_models) by Christopher J.M. Lawley, Stefania Raimondo, Tianyi Chen, Lindsay Brin, Anton Zakharov, Daniel Kur, Jenny Hui, Glen Newton, Sari L. Burgoyne and Geneviève Marquis, Natural Resources Canada, under the MIT licence. The README of the original is in [docs/UPSTREAM_README.md](docs/UPSTREAM_README.md), and its code is in `project_tools/`.
++
++## Results in brief
++
++| Check | Result |
++| --- | --- |
++| Share of variance of the first two principal components of the mineral vectors | Published 7 % and 4 %, reproduced 5.5 % and 3.7 % with the same layout of the mineral groups |
++| Dana group of a mineral from its 5 nearest names, one left out at a time | 69.1 %, against 29.9 % for the majority group |
++| nDCG at rank 10 on 5 held-out synthetic libraries | 0.76 to 0.82 for the widened search, against 0.65 to 0.69 for BM25 alone |
++
++The search gains on the synthetic libraries because they were built to test mineral associations. Its gain on real reports has not been measured.
++
++## Operations
++
++| Operation | Kind | Purpose |
++| --- | --- | --- |
++| `search` | output stream | Index a library and quote the best passages for a query, beside those of BM25 alone |
++| `evaluate` | output stream | Measure both searches on synthetic libraries with known answers |
++| `mineral_map` | output stream | Repeat the principal component analysis of the vectors in the figure of the original |
++| `similar_minerals` | unary | List the mineral names closest to one mineral |
++| `search_passages` | input stream | Search pages that arrive as a stream of `(file, page, text)` items |
++| `search_queries` | bidirectional | Answer a stream of queries on one library, indexed once |
++
++The rows of `search` carry their kind in field 0. `hit` rows hold the rank, the score, the BM25 score, the file, the page, the passage and the matched terms. `keyword` rows hold the same for BM25 alone, the benchmark. `expansion` rows name the mineral names added to the query. `problem` rows name the records that could not be read and the reason.
++
++## Your own library
++
++PERD's file manager keeps JSON files, so a library is a JSON list of records. A record holds either a whole file or the text of a page.
++
++| Field | Content |
++| --- | --- |
++| `file` | The name of the file, shown with the passages |
++| `content_base64` | The bytes of a PDF or a plain text file in Base64, read by the workflow |
++| `text` | The text of a page, in place of `content_base64` |
++| `page` | The page number of `text`, a whole number from 1, by default 1 |
++
++`tools/to_json.py` makes such a file from a folder of PDF and text files. By default it embeds the files and the workflow reads them, and with `--text` it extracts the text on your computer, page by page, which gives a smaller file.
++
++```bash
++python tools/to_json.py reports/ -o library.json
++python tools/to_json.py reports/ --text -o library.json
++```
++
++Upload `library.json` in the file manager and pick it with **Library** on the page. PDF files need a text layer, so scanned reports need text recognition (OCR) first. Form feeds in a text file separate its pages. A record that cannot be read is listed with its number and the reason, and the search goes on with the others. Files of up to 50 MiB and libraries of up to 300,000 passages are read.
++
++Without a file, the page searches a small synthetic library of 52 field notes, written for this workflow.
++
++## Method
++
++Passages are whole sentences of one page, joined up to 80 words. Their words are folded to lower case without accents, split at all characters but letters and digits, cut to a light stem that joins plural and singular forms, and freed of common English words. The score of a passage $d$ is
++
++$$s(d) = \sum_t w_t \, \mathrm{idf}(t) \, \frac{f_{t,d} (k_1 + 1)}{f_{t,d} + k_1 (1 - b + b \, |d| / \bar{L})}$$
++
++where:
++
++- $f_{t,d}$ is the count of the term $t$ in the passage
++- $|d|$ is the length of the passage in terms and $\bar{L}$ the mean length of the passages
++- $k_1 = 1.5$ and $b = 0.75$ are the constants of BM25
++- $\mathrm{idf}(t) = \ln\left(1 + \frac{N - n_t + 0.5}{n_t + 0.5}\right)$ with $N$ passages, $n_t$ of which hold the term
++- $w_t$ is 1 for a word of the query and $\alpha \cos\theta$ for a neighbouring mineral, with $\alpha$ the weight of the added minerals and $\cos\theta$ the cosine similarity of the two vectors
++
++For each mineral of the query, the search adds up to 10 neighbouring mineral names with a cosine similarity of at least 0.2, at the weight $\alpha = 0.25$. These defaults were chosen on the synthetic libraries of seeds 0 to 2, and the scores above come from seeds 100 to 104. With $\alpha = 0$ the score is plain BM25.
++
++The vectors are the 300-dimensional GloVe vectors of the preferred model of Lawley et al. (2022) for 1,892 rows of mineral names, of which 1,437 names differ. The original trained the model on about 45,000 publications of the Geological Survey of Canada, provincial surveys and open access journals. The full vocabulary of the model lies on an external server and is not part of this workflow, so only mineral names widen a query. Rock names, processes and the words of drilling and production count as keywords alone.
++
++## Evidence
++
++**Reproduction.** The figure of the original shows the mineral names on the first two principal components of their vectors, coloured by Dana group, with 7 % and 4 % of the variance. The workflow centres the 1,892 rows without scaling and finds 5.5 % and 3.7 %. The layout of the figure is reproduced. Silicates such as plagioclase, biotite and diopside lie at one end of the second component, sulphides such as tetrahedrite, galena and sphalerite at the other, and the common minerals lie far out on the first component. Scaling the columns, using the 1,437 distinct names, normalising the vectors or leaving out a mineral group gives between 4.4 % and 6.8 % for the first component, and none of these gives both 7 % and 4 %. The original does not state its settings for the figure, and it may have used another export of the vectors. The difference is therefore unexplained in detail, while the claim of the figure, that minerals of similar classes plot together, holds. The `mineral_map` operation draws the figure again.
++
++**A number for the claim.** The five nearest names of a mineral predict its Dana group in 69.1 % of the 1,437 names, one left out at a time. Guessing the most common group, the silicates, gives 29.9 %.
++
++**Search quality.** No labelled search test exists for these vectors, so the workflow builds synthetic libraries. A library holds 156 short field notes on 13 deposit types, such as porphyry copper, skarn and evaporite. A note names two or three minerals of its type, drawn at random from textbook lists that were written without the vectors. A query names one or two minerals of a type, and all notes on that type count as relevant. On seeds 100 to 104 the widened search reaches an nDCG at rank 10 of 0.762 to 0.818, mean 0.80, and BM25 alone reaches 0.650 to 0.691, mean 0.67. The widened search wins on all five libraries. The test rewards a search that knows mineral associations by design, so it shows that the vectors hold such associations and not that the search is better on real reports. An added mineral can also bring in passages on another deposit type that shares it.
++
++**Seeds.** The vectors are fixed and nothing is trained, so the seeds vary the synthetic libraries alone.
++
++## Data and terms
++
++The mineral vectors in `Geoscience_GloVe_Embedding_Minerals.csv` come with the original repository under its MIT licence, copyright Her Majesty the Queen in Right of Canada, as represented by the Minister of NRCan, 2020. The full vectors and the training corpus are on an external server and are not used here. The users attach their own documents. The example library, the test libraries and the test PDF files are synthetic and were written for this workflow. The workflow does not use or quote the documents in the saved outputs of the notebooks of the original.
++
++## Files
++
++| File | Content |
++| --- | --- |
++| `geosearch.py` | The method, importable without PERD |
++| `workflow.py` | The operations |
++| `page.py` | The page |
++| `tools/to_json.py` | Makes a library file from PDF and text files |
++| `tests/` | Tests of the method, the operations, the tool and PERD's checks |
++| `Geoscience_GloVe_Embedding_Minerals.csv` | The mineral vectors of the original |
++| `project_tools/` | The code of the original, unchanged |
++
++Run the tests with `python -m pytest tests`.
++
++## References
++
++Lawley, C.J.M., Raimondo, S., Chen, T., Brin, L., Zakharov, A., Kur, D., Hui, J., Newton, G., Burgoyne, S.L., Marquis, G., 2022, Geoscience language models and their intrinsic evaluation, Applied Computing and Geosciences, v. 14, 100084, https://doi.org/10.1016/j.acags.2022.100084
++
++Raimondo, S., Chen, T., Zakharov, A., Brin, L., Kur, D., Hui, J., Burgoyne, S., Newton, G., Lawley, C.J.M., 2022, Datasets to support geoscience language models, Geological Survey of Canada, Open File 8848, https://doi.org/10.4095/329265
++
++Robertson, S., and Zaragoza, H., 2009, The probabilistic relevance framework, BM25 and beyond, Foundations and Trends in Information Retrieval, v. 3, p. 333 to 389.
+diff --git a/docs/UPSTREAM_README.md b/docs/UPSTREAM_README.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..d10effa72434b7ae54f4e77cce16eaafbb61c61a
+--- /dev/null
++++ b/docs/UPSTREAM_README.md
+@@ -0,0 +1,52 @@
++# Geoscience Language Models
++
++## Introduction
++Language models are the foundation for the predictive text tools that billions of people in their everyday lives. Although most of these language models are trained on vast digital corpora, they are often missing the specialized vocabulary and underlying concepts that are important to specific scientific sub-domains. Herein we report two new language models that were re-trained using geoscientific text to address that knoweldge gap. The raw and processed text from the GEOSCAN publications database, which were used to generate these new language models are reported in the Geological Survey of Canada Open File 8848 (below). Language model performance and validation are discussed separately in Lawley et al. (2022). More recently, the language model has been applied to prospectivity modelling and geological mapping applications in Lawley et al. (2023).
++
++
++## Geoscience language modelling methods and evaluation
++Christopher J.M. Lawley, Stefania Raimondo, Tianyi Chen, Lindsay Brin, Anton Zakharov, Daniel Kur, Jenny Hui, Glen Newton, Sari L. Burgoyne, Geneviève Marquis, 2022, Geoscience language models and their intrinsic evaluation, Applied Computing and Geosciences, Volume 14, https://doi.org/10.1016/j.acags.2022.100084
++
++
++## Geoscience language models and corpus
++Raimondo, S., Chen, T., Zakharov, A., Brin, L., Kur, D., Hui, J., Burgoyne, S., Newton, G., Lawley, C.J.M., 2022, Datasets to support geoscience language models, Geological Survey of Canada, Open File 8848, 5 pages, https://doi.org/10.4095/329265
++
++
++## Language model applications
++Lawley, C.J.M., Gadd, M.G., Parsa, M. et al. Applications of Natural Language Processing to Geoscience Text Data and Prospectivity Modeling. Nat Resour Res (2023). https://doi.org/10.1007/s11053-023-10216-1
++
++
++## Text data
++Language models are based, in part, on a variety of geoscientific publications sourced from the Natural Resources Canada (NRCan) GEOSCAN publications database (n = 27,081 documents). Figures, maps, tables, references, irregularly formatted text, and other large sections of documents from poor quality scans were excluded from further analysis (i.e., the total GEOSCAN database contains approximately 83k documents; however <32% were readily available for use as part of the current study). The “pdfminer” library was used to extract text from the remaining pdf documents prior to a number of pre processing steps, including removing punctuation, replacing upper casing, removing French text, removing specific forms of alpha-numeric data (e.g., DOIs, URLs, emails, and phone numbers), converting all non-ascii characters to their ascii equivalent, filtering text boxes that contain an insufficient percentage of detectable words, and merging all of the extracted text for each document. Raw and pre-processed text data from the GEOSCAN publications database will be made avialable in a pending Open File. Additional geoscientific publications that were used to re-train language models were sourced from provincial government publication databases (e.g., Ontario Geological Survey, Alberta Geological Survey, and British Columbia Geological Survey; n = 13,898 documents) and a subset of open access journals (e.g., Materials, Solid Earth, Geosciences, Geochemical Perspective Letters, and Quaternary) available through the Directory of Open Access Journals (DOAJ; n = 3,998 documents).
++
++
++
++## GloVe Model
++The Global Vectors for Word Representation (GloVe) method (Pennington et al., 2014) was used to map each word in the training corpus to a set of numerical vectors in N-dimensional space and was originally trained using billions of words, or sub-words, from the Wikipedia (2014) and the 5th Edition of English Gigaword (Parker et al., 2011). This original GloVe model was then re-trained as part of the current study using the smaller, but domain specific corpora to improve model performance (i.e., the preferred GloVe model). This preferred GloVe model was trained using the AdaGrad algorithm with the most abundant tokens (i.e., minimum frequency of 5), considering a context window of size 15 for 15 iterations, fixed weighing functions (x_max = 10 and alpha = 0.75) and is based on the 300 dimensional vectors as described by Pennington et al. (2014).
++
++
++## BERT Model
++Contextual language models, including the Bidirectional Encoder Representations from Transformers (BERT) method (Devlin et al., 2019), consider words and their neighbours for a more complete representation of their meaning. The original BERT model was pre trained on the Books Corpus (Zhu et al., 2015) and English Wikipedia, comprising billions of words. More recently, the DistilBERT method (Sanh et al., 2019) was proposed to simplify the training process for smaller datasets, produce language models that are less susceptible to overfitting, and yield model performance that are comparable to the original BERT method. The first step for all BERT models is to convert pre processed text to tokens, which may include words, sub-words or punctuation. Sub-word tokenization limits the number of out-of-vocabulary words, which allows BERT models trained on general corpora to be applied to specific sub-domains. A geology specific tokenizer was created as part of the current study by adding geology tokens prior to continued pre-training using the geological corpora. This preferred BERT (i.e., using the geo-tokenizer and geological corpora) model was generated using the “HuggingFace” machine learning library with the same combination of hyper-parameters described in the original Devlin et al. (2019) method (e.g., learning rate =  5e-5 and 2.5e-5; batch size = 48; max steps = 1 and 3 million; warm-up steps: 0, 100k, 300k).
++
++
++
++## Example Application
++Principal component analysis (PCA) biplot of mineral names colour coded to the Dana classification scheme. Word vectors for macthing mineral names (n = 1893) are based on the preferred GloVE model. Minerals with similar classifications plot together in PCA space, reflecting similar vector properties. Word embeddings provide a powerful framework for evaluating and predicting mineral assemblages based on thousands of observations from the natural rock record.
++
++
++
++![Figure](https://github.com/NRCan/Geological_Language_Models/blob/a8e3a23ae3e6f529dbb4bcc4fab1774ddaa530e4/Figure01.jpg)
++
++
++
++## References
++
++Devlin, J., Chang, M.-W., Lee, K., and Toutanova, K., 2019, Bert: Pre-training of deep bidirectional transformers for language understanding: arXiv, v. arXiv:1810, p. 16.
++
++Parker, R., Graff, D., Kong, J., Chen, K., and Maeda, K., 2011, English Gigaword Fifth Edition: English Gigaword Fifth Edition LDC2011T07.
++
++Pennington, J., Socher, R., and Manning, C., 2014, GloVe: Global vectors for word representation: Proceedings of the 2014 Conference on Empirical Methods in Natural Language Processing (EMNLP), p. 1532–1543.
++
++Sanh, V., Debut, L., Chaumond, J., and Wolf, T., 2019, DistilBERT, a distilled version of BERT: smaller, faster, cheaper and lighter: arXiv, v. arXiv:1910, p. 5.
++
++Zhu, Y., Kiros, R., Zemel, R., Salakhutdinov, R., Urtasun, R., Torralba, A., and Fidler, S., 2015, Aligning books and movies: Towards story-like visual explanations by watching movies and reading books: arXiv, v. arXiv:1506, p. 23.
+diff --git a/geosearch.py b/geosearch.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..77581268cdafa67be2fd1ffa06b9c492e08accf8
+--- /dev/null
++++ b/geosearch.py
+@@ -0,0 +1,654 @@
++r"""Search a library of documents by meaning, with geoscience word vectors for mineral names.
++
++The module is the method of the Geoscience Search workflow and imports without PERD. It parses PDF and text files into passages of a few sentences, indexes them with Okapi BM25 and widens a query with the mineral names that lie closest to its own minerals in the GloVe vectors of Lawley et al. (2022). The vectors come from ``Geoscience_GloVe_Embedding_Minerals.csv`` of NRCan's repository and cover 1,437 mineral names alone, so the widening touches the minerals of a query and leaves its other words to BM25.
++
++The score of a passage :math:`d` for a query with the terms :math:`t` and their weights :math:`w_t` is
++
++.. math::
++
++    s(d) = \sum_t w_t \, \mathrm{idf}(t) \, \frac{f_{t,d} (k_1 + 1)}{f_{t,d} + k_1 (1 - b + b \, |d| / \bar{L})}
++
++where:
++
++- :math:`f_{t,d}` is the count of the term in the passage
++- :math:`|d|` is the length of the passage in terms and :math:`\bar{L}` the mean length
++- :math:`k_1` and :math:`b` are the constants of BM25, 1.5 and 0.75 here
++- :math:`\mathrm{idf}(t) = \ln(1 + (N - n_t + 0.5) / (n_t + 0.5))` with :math:`N` passages and :math:`n_t` passages that hold the term
++- :math:`w_t` is 1 for a term of the query and :math:`\alpha \cos(\theta)` for a neighbouring mineral, with :math:`\alpha` the weight of the widening and :math:`\cos(\theta)` the cosine similarity of the two vectors
++
++With :math:`\alpha = 0` the score is plain BM25, the benchmark of the workflow.
++
++The module also reproduces the principal component analysis of the vectors that the original repository shows in its figure, and it builds a synthetic library of exploration reports with known answers, so the search quality can be measured against BM25 alone.
++"""
++
++from __future__ import annotations
++
++import base64
++import binascii
++import csv
++import io
++import json
++import math
++import random
++import re
++import unicodedata
++from collections import Counter
++from collections.abc import Iterable, Iterator
++from dataclasses import dataclass, field
++from functools import lru_cache
++from pathlib import Path
++from typing import Any
++
++import numpy as np
++
++ROOT = Path(__file__).resolve().parent
++#: The mineral vectors of the original repository.
++VECTORS_FILE = ROOT / "Geoscience_GloVe_Embedding_Minerals.csv"
++
++#: The constants of BM25.
++K1 = 1.5
++B = 0.75
++#: Words of a passage at most, before a new passage starts.
++PASSAGE_WORDS = 80
++#: Limits that keep an index within the memory of a small machine.
++MAX_PASSAGES = 300_000
++MAX_FILE_BYTES = 50 * 1024 * 1024
++MAX_PAGES = 5_000
++MAX_QUERY_CHARS = 2_000
++
++#: Common English words that carry no topic. BM25 gives them little weight anyway, and leaving them out keeps the index small.
++STOPWORDS = frozenset(
++    """a about above after again against all also am an and any are as at be because been before being below between both but by
++    can could did do does doing down during each few for from further had has have having he her here hers him his how i if in into
++    is it its itself just me more most my no nor not now of off on once only or other our ours out over own same she should so some
++    such than that the their theirs them then there these they this those through to too under until up very was we were what when
++    where which while who whom why will with would you your yours""".split()
++)
++
++_WORD = re.compile(r"[a-z][a-z0-9]*")
++_SENTENCE = re.compile(r"(?<=[.!?])\s+(?=[A-Z0-9\"'(])")
++
++
++# ---------------------------------------------------------------------- words
++def fold(text: str) -> str:
++    """Text in lower case, with accents and other marks taken off, as the original prepared its corpus."""
++    decomposed = unicodedata.normalize("NFKD", text)
++    return "".join(c for c in decomposed if not unicodedata.combining(c)).lower()
++
++
++def stem(word: str) -> str:
++    """A light stem that joins plural and singular forms, such as garnets and garnet or breccias and breccia."""
++    if len(word) > 4 and word.endswith("ies"):
++        return word[:-3] + "y"
++    if len(word) > 4 and word.endswith("s") and not word.endswith(("ss", "us", "is")):
++        return word[:-1]
++    return word
++
++
++def terms(text: str) -> list[str]:
++    """The index terms of a text, folded, split at all characters but letters and digits, stemmed and without stopwords."""
++    return [stem(w) for w in _WORD.findall(fold(text)) if w not in STOPWORDS and len(w) > 1]
++
++
++# -------------------------------------------------------------------- vectors
++@dataclass
++class MineralVectors:
++    """Unit vectors of mineral names, one per name, with the Dana group of the first row of the name."""
++
++    words: list[str]
++    groups: list[str]
++    names: list[str]
++    unit: np.ndarray
++    raw: np.ndarray
++    rows_raw: np.ndarray
++    rows_group: list[str]
++    rows_word: list[str]
++    index: dict[str, int] = field(default_factory=dict)
++
++    def __post_init__(self) -> None:
++        for number, word in enumerate(self.words):
++            self.index.setdefault(word, number)
++            self.index.setdefault(stem(word), number)
++
++    def __contains__(self, word: str) -> bool:
++        return word in self.index
++
++    def __len__(self) -> int:
++        return len(self.words)
++
++    def find(self, word: str) -> int | None:
++        """The number of a mineral name, folded and stemmed as an index term, or None."""
++        key = fold(word).strip()
++        return self.index.get(key, self.index.get(stem(key)))
++
++    def neighbours(self, word: str, count: int = 5, min_similarity: float = 0.0) -> list[tuple[str, float]]:
++        """The ``count`` mineral names closest to ``word`` by cosine similarity, without the word itself."""
++        number = self.find(word)
++        if number is None:
++            return []
++        similarity = self.unit @ self.unit[number]
++        similarity[number] = -np.inf
++        order = np.argsort(-similarity)[: max(0, int(count))]
++        return [(self.words[i], float(similarity[i])) for i in order if similarity[i] >= min_similarity]
++
++
++def load_vectors(path: str | Path | None = None) -> MineralVectors:
++    """The mineral vectors of the CSV file of the original, by default the bundled one.
++
++    The file has the columns Group, Dana, Mineral, Mineral_Lowercase, word and GLOVE_1 to GLOVE_300. Some names occur in several rows with the same vector, and they are kept once here.
++    """
++    return _load(str(path or VECTORS_FILE))
++
++
++@lru_cache(maxsize=2)
++def _load(path: str) -> MineralVectors:
++    with open(path, encoding="utf-8-sig", newline="") as handle:
++        reader = csv.reader(handle)
++        header = next(reader)
++        if header[:5] != ["Group", "Dana", "Mineral", "Mineral_Lowercase", "word"]:
++            raise ValueError(f"{path} does not have the columns of the mineral vectors of the original.")
++        rows = list(reader)
++    raw = np.array([[float(v) for v in row[5:]] for row in rows], dtype=np.float64)
++    first: dict[str, int] = {}
++    for number, row in enumerate(rows):
++        first.setdefault(row[4], number)
++    keep = list(first.values())
++    vectors = raw[keep]
++    unit = vectors / np.linalg.norm(vectors, axis=1, keepdims=True)
++    return MineralVectors(
++        words=[rows[i][4] for i in keep],
++        groups=[rows[i][0] for i in keep],
++        names=[rows[i][2] for i in keep],
++        unit=unit,
++        raw=vectors,
++        rows_raw=raw,
++        rows_group=[row[0] for row in rows],
++        rows_word=[row[4] for row in rows],
++    )
++
++
++# ------------------------------------------------------------ the PCA figure
++@dataclass
++class MineralMap:
++    """The principal components of the mineral vectors, as in the figure of the original."""
++
++    variance: list[float]
++    scores: np.ndarray
++    groups: list[str]
++    words: list[str]
++
++
++def mineral_map(vectors: MineralVectors, components: int = 4) -> MineralMap:
++    """Principal component analysis of all 1,892 rows of the vector file, centred and not scaled.
++
++    The share of the variance of the components is returned in percent. The figure of the original reports 7 % and 4 % for the first two components, and this procedure gives 5.5 % and 3.7 % (see the README).
++    """
++    centred = vectors.rows_raw - vectors.rows_raw.mean(axis=0)
++    u, s, vt = np.linalg.svd(centred, full_matrices=False)
++    share = s**2 / np.sum(s**2) * 100.0
++    scores = u[:, :components] * s[:components]
++    # The sign of a component is arbitrary. Silicates go up as in the figure, and the common minerals go right.
++    if np.mean(scores[[g == "Silicates" for g in vectors.rows_group], 1]) < 0:
++        scores[:, 1] *= -1
++    if np.median(scores[:, 0]) > 0:
++        scores[:, 0] *= -1
++    return MineralMap([float(v) for v in share[:components]], scores, list(vectors.rows_group), list(vectors.rows_word))
++
++
++def group_accuracy(vectors: MineralVectors, k: int = 5) -> tuple[float, float]:
++    """Leave-one-out accuracy of the Dana group of a mineral from the groups of its ``k`` nearest names, and that of the majority group.
++
++    This puts a number on the claim of the original that minerals of similar classes plot together.
++    """
++    groups = np.array(vectors.groups)
++    similarity = vectors.unit @ vectors.unit.T
++    np.fill_diagonal(similarity, -np.inf)
++    nearest = np.argsort(-similarity, axis=1)[:, :k]
++    correct = 0
++    for number, row in enumerate(nearest):
++        votes = Counter(groups[row].tolist())
++        best = max(votes.values())
++        # A tie goes to the group of the nearest name among the tied ones.
++        winner = next(groups[i] for i in row if votes[groups[i]] == best)
++        correct += winner == groups[number]
++    majority = Counter(groups.tolist()).most_common(1)[0][1]
++    return correct / len(groups), majority / len(groups)
++
++
++def map_svg(found: MineralMap, labels: Iterable[str] = (), width: int = 640, height: int = 440) -> str:
++    """The first two components as an SVG scatter plot, coloured by Dana group, as a data URI."""
++    colours = {
++        "Carbonates, nitrates, and borates": "#2b83e6",
++        "Halides": "#9fe3ec",
++        "Organic": "#2fd400",
++        "Phosphates, arsenates, and vanadates": "#a8f060",
++        "Sulphates, chromates, and selenates": "#e60000",
++        "Native elements": "#ff6000",
++        "Sulphides": "#ffb34d",
++        "Silicates": "#4a1fff",
++        "Oxides and hydroxides": "#c9b3ff",
++    }
++    xy = found.scores[:, :2]
++    left, right, top, bottom = 56, 270, 20, 46
++    x0, x1 = float(xy[:, 0].min()), float(xy[:, 0].max())
++    y0, y1 = float(xy[:, 1].min()), float(xy[:, 1].max())
++
++    def px(x: float) -> float:
++        return left + (x - x0) / (x1 - x0) * (width - left - right)
++
++    def py(y: float) -> float:
++        return top + (y1 - y) / (y1 - y0) * (height - top - bottom)
++
++    parts = [
++        f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" font-family="sans-serif" font-size="11">',
++        f'<rect width="{width}" height="{height}" fill="white"/>',
++        f'<line x1="{px(0):.1f}" y1="{top}" x2="{px(0):.1f}" y2="{height - bottom}" stroke="#999"/>',
++        f'<line x1="{left}" y1="{py(0):.1f}" x2="{width - right}" y2="{py(0):.1f}" stroke="#999"/>',
++    ]
++    order = sorted(range(len(xy)), key=lambda i: found.groups[i] == "Silicates")
++    for i in order:
++        colour = colours.get(found.groups[i], "#777")
++        parts.append(f'<circle cx="{px(xy[i, 0]):.1f}" cy="{py(xy[i, 1]):.1f}" r="3" fill="{colour}" fill-opacity="0.75"/>')
++    wanted = set(labels)
++    if found.words:
++        done = set()
++        for i, word in enumerate(found.words):
++            if word in wanted and word not in done:
++                done.add(word)
++                parts.append(f'<text x="{px(xy[i, 0]) + 4:.1f}" y="{py(xy[i, 1]) - 4:.1f}">{word}</text>')
++    parts.append(f'<text x="{(left + width - right) / 2:.0f}" y="{height - 12}" text-anchor="middle">PC1 ({found.variance[0]:.1f} % of variance)</text>')
++    parts.append(
++        f'<text x="14" y="{(top + height - bottom) / 2:.0f}" text-anchor="middle" transform="rotate(-90 14 {(top + height - bottom) / 2:.0f})">'
++        f"PC2 ({found.variance[1]:.1f} % of variance)</text>"
++    )
++    for number, (group, colour) in enumerate(colours.items()):
++        y = top + 14 + number * 18
++        parts.append(f'<rect x="{width - right + 32}" y="{y - 9}" width="10" height="10" fill="{colour}"/>')
++        parts.append(f'<text x="{width - right + 48}" y="{y}">{group}</text>')
++    parts.append("</svg>")
++    return "data:image/svg+xml;base64," + base64.b64encode("".join(parts).encode()).decode()
++
++
++# ------------------------------------------------------------------ documents
++@dataclass
++class Passage:
++    """A few sentences of one page of one file."""
++
++    file: str
++    page: int
++    text: str
++
++
++class DocumentError(ValueError):
++    """A file or a record that cannot be read, with the reason."""
++
++
++def split_passages(text: str, file: str, page: int, max_words: int = PASSAGE_WORDS) -> list[Passage]:
++    """The passages of the text of one page: whole sentences, joined up to ``max_words`` words."""
++    clean = re.sub(r"-\n(?=[a-z])", "", text)  # A word broken at the end of a line.
++    clean = re.sub(r"\s+", " ", clean).strip()
++    if not clean:
++        return []
++    out: list[Passage] = []
++    current: list[str] = []
++    count = 0
++    for sentence in _SENTENCE.split(clean):
++        words = sentence.split()
++        while len(words) > max_words:  # A sentence without full stops, such as a table.
++            if current:
++                out.append(Passage(file, page, " ".join(current)))
++                current, count = [], 0
++            out.append(Passage(file, page, " ".join(words[:max_words])))
++            words = words[max_words:]
++        if count + len(words) > max_words and current:
++            out.append(Passage(file, page, " ".join(current)))
++            current, count = [], 0
++        if words:
++            current.append(" ".join(words))
++            count += len(words)
++    if current:
++        out.append(Passage(file, page, " ".join(current)))
++    return out
++
++
++def pages_of(name: str, raw: bytes) -> list[tuple[int, str]]:
++    """The pages of a PDF or text file as ``(page number, text)``, counted from 1.
++
++    A file that starts with ``%PDF`` is read with pypdf. Any other file is read as UTF-8 text, and form feeds in it separate its pages.
++    """
++    if len(raw) > MAX_FILE_BYTES:
++        raise DocumentError(f"{name} has {len(raw) / 2**20:.0f} MiB, and the workflow reads files of {MAX_FILE_BYTES // 2**20} MiB at most. Split it into parts.")
++    if raw[:1024].lstrip().startswith(b"%PDF"):
++        return _pdf_pages(name, raw)
++    if b"\x00" in raw[:4096]:
++        raise DocumentError(f"{name} is neither a PDF nor a text file. Convert it to PDF or to plain text.")
++    text = raw.decode("utf-8-sig", errors="replace")
++    return [(number, page) for number, page in enumerate(text.split("\f"), 1) if page.strip()]
++
++
++def _pdf_pages(name: str, raw: bytes) -> list[tuple[int, str]]:
++    import logging
++
++    from pypdf import PdfReader
++    from pypdf.errors import PdfReadError
++
++    logging.getLogger("pypdf").setLevel(logging.ERROR)
++    try:
++        reader = PdfReader(io.BytesIO(raw))
++        if reader.is_encrypted:
++            try:
++                reader.decrypt("")
++            except Exception:  # noqa: BLE001 - pypdf raises several kinds here
++                raise DocumentError(f"{name} is encrypted with a password. Save a copy without the password.") from None
++        if len(reader.pages) > MAX_PAGES:
++            raise DocumentError(f"{name} has {len(reader.pages):,} pages, and the workflow reads {MAX_PAGES:,} at most.")
++        pages = []
++        for number, page in enumerate(reader.pages, 1):
++            try:
++                text = page.extract_text() or ""
++            except Exception:  # noqa: BLE001 - a broken page should not stop the others
++                text = ""
++            if text.strip():
++                pages.append((number, text))
++    except PdfReadError as error:
++        raise DocumentError(f"{name} is not a readable PDF ({error}).") from None
++    if not pages:
++        raise DocumentError(f"{name} has no text layer, as with a scanned PDF. Run text recognition (OCR) on it first.")
++    return pages
++
++
++def passages_of_record(record: Any, number: int) -> list[Passage]:
++    """The passages of one record of a library file.
++
++    A record is an object with the field ``file`` and either ``text``, with an optional ``page``, or ``content_base64``, the bytes of a PDF or text file in Base64. ``tools/to_json.py`` writes such records.
++    """
++    if not isinstance(record, dict):
++        raise DocumentError(f"Record {number} is no object. A record has the fields file and text, or file and content_base64.")
++    name = record.get("file")
++    if not isinstance(name, str) or not name.strip():
++        raise DocumentError(f"Record {number} has no file name in the field file.")
++    name = name.strip()
++    if record.get("content_base64") is not None:
++        content = record["content_base64"]
++        if not isinstance(content, str):
++            raise DocumentError(f"Record {number} ({name}) has a content_base64 that is no text.")
++        try:
++            raw = base64.b64decode(content, validate=True)
++        except (binascii.Error, ValueError):
++            raise DocumentError(f"Record {number} ({name}) has a content_base64 that is not valid Base64.") from None
++        try:
++            pages = pages_of(name, raw)
++        except DocumentError as error:
++            raise DocumentError(f"Record {number}: {error}") from None
++        return [p for page, text in pages for p in split_passages(text, name, page)]
++    text = record.get("text")
++    if not isinstance(text, str):
++        raise DocumentError(f"Record {number} ({name}) has neither text nor content_base64.")
++    page = record.get("page", 1)
++    if page is None:
++        page = 1
++    if isinstance(page, bool) or not isinstance(page, (int, float)) or page != int(page) or page < 1:
++        raise DocumentError(f"Record {number} ({name}) has the page {page!r}, and a page is a whole number from 1.")
++    return split_passages(text, name, int(page))
++
++
++# ---------------------------------------------------------------------- index
++class BM25:
++    """An Okapi BM25 index of passages, kept as one array of term counts per term."""
++
++    def __init__(self, documents: list[list[str]], k1: float = K1, b: float = B):
++        self.k1, self.b = k1, b
++        self.size = len(documents)
++        self.lengths = np.array([len(d) for d in documents], dtype=np.float64)
++        self.mean_length = float(self.lengths.mean()) if self.size else 0.0
++        postings: dict[str, tuple[list[int], list[int]]] = {}
++        for number, document in enumerate(documents):
++            for term, count in Counter(document).items():
++                ids, counts = postings.setdefault(term, ([], []))
++                ids.append(number)
++                counts.append(count)
++        self.postings = {t: (np.array(i, dtype=np.int64), np.array(c, dtype=np.float64)) for t, (i, c) in postings.items()}
++
++    def idf(self, term: str) -> float:
++        found = self.postings.get(term)
++        n = 0 if found is None else len(found[0])
++        return math.log(1.0 + (self.size - n + 0.5) / (n + 0.5))
++
++    def scores(self, weights: dict[str, float]) -> np.ndarray:
++        """The scores of all passages for terms with weights."""
++        out = np.zeros(self.size)
++        if not self.size:
++            return out
++        norm = self.k1 * (1.0 - self.b + self.b * self.lengths / max(self.mean_length, 1e-9))
++        for term, weight in weights.items():
++            found = self.postings.get(term)
++            if found is None or weight == 0:
++                continue
++            ids, counts = found
++            out[ids] += weight * self.idf(term) * counts * (self.k1 + 1.0) / (counts + norm[ids])
++        return out
++
++
++@dataclass
++class Settings:
++    """The settings of a search. The defaults were chosen on the synthetic libraries of seeds 0 to 2 and are scored on other seeds."""
++
++    top_k: int = 10
++    neighbours: int = 10
++    weight: float = 0.25
++    min_similarity: float = 0.2
++
++    def check(self) -> None:
++        if not 1 <= self.top_k <= 100:
++            raise ValueError(f"top_k must lie between 1 and 100, not {self.top_k}.")
++        if not 0 <= self.neighbours <= 50:
++            raise ValueError(f"neighbours must lie between 0 and 50, not {self.neighbours}.")
++        if not (math.isfinite(self.weight) and 0.0 <= self.weight <= 5.0):
++            raise ValueError(f"weight must lie between 0 and 5, not {self.weight}. Use 0 for BM25 alone.")
++        if not (math.isfinite(self.min_similarity) and -1.0 <= self.min_similarity <= 1.0):
++            raise ValueError(f"min_similarity must lie between -1 and 1, not {self.min_similarity}.")
++
++
++@dataclass
++class Expansion:
++    """A mineral name added to a query, with the query term it came from."""
++
++    term: str
++    source: str
++    similarity: float
++    weight: float
++    group: str
++
++
++@dataclass
++class Hit:
++    """A passage found for a query."""
++
++    rank: int
++    score: float
++    keyword_score: float
++    passage: Passage
++    matched: list[str]
++
++
++class Library:
++    """Passages and their BM25 index."""
++
++    def __init__(self, passages: list[Passage]):
++        if not passages:
++            raise ValueError("The library holds no text. Give PDF or text files with a text layer.")
++        if len(passages) > MAX_PASSAGES:
++            raise ValueError(f"The library has {len(passages):,} passages, and the workflow indexes {MAX_PASSAGES:,} at most. Search a part of it.")
++        self.passages = passages
++        self.terms = [terms(p.text) for p in passages]
++        self.index = BM25(self.terms)
++
++    @property
++    def files(self) -> list[str]:
++        return list(dict.fromkeys(p.file for p in self.passages))
++
++    def expand(self, query: str, vectors: MineralVectors | None, settings: Settings) -> tuple[dict[str, float], list[Expansion]]:
++        """The weighted terms of a query, its own and those of the neighbouring minerals."""
++        own = terms(query)
++        weights: dict[str, float] = {}
++        for term in own:
++            weights[term] = weights.get(term, 0.0) + 1.0
++        added: list[Expansion] = []
++        if vectors is None or settings.weight <= 0 or settings.neighbours <= 0:
++            return weights, added
++        for term in dict.fromkeys(own):
++            for word, similarity in vectors.neighbours(term, settings.neighbours, settings.min_similarity):
++                key = stem(word)
++                if key in weights and key not in {e.term for e in added}:
++                    continue  # A word of the query keeps its own weight.
++                weight = settings.weight * max(similarity, 0.0)
++                if weight <= 0:
++                    continue
++                weights[key] = weights.get(key, 0.0) + weight
++                group = vectors.groups[vectors.find(word) or 0]
++                added.append(Expansion(key, term, similarity, weight, group))
++        return weights, added
++
++    def search(self, query: str, vectors: MineralVectors | None = None, settings: Settings | None = None) -> tuple[list[Hit], list[Hit], list[Expansion]]:
++        """The hits of the widened query, the hits of BM25 alone and the added terms."""
++        settings = settings or Settings()
++        settings.check()
++        if not isinstance(query, str) or not query.strip():
++            raise ValueError("The query is empty. Write a few words, such as 'sphalerite in the footwall'.")
++        if len(query) > MAX_QUERY_CHARS:
++            raise ValueError(f"The query has {len(query):,} characters, and the workflow takes {MAX_QUERY_CHARS:,} at most.")
++        plain = {t: float(n) for t, n in Counter(terms(query)).items()}
++        if not plain:
++            raise ValueError("The query has only common words, such as 'the' or 'and'. Add the words of the topic.")
++        weights, added = self.expand(query, vectors, settings)
++        keyword = self.index.scores(plain)
++        widened = self.index.scores(weights) if added else keyword
++        return self._hits(widened, keyword, weights, settings.top_k), self._hits(keyword, keyword, plain, settings.top_k), added
++
++    def _hits(self, scores: np.ndarray, keyword: np.ndarray, weights: dict[str, float], top_k: int) -> list[Hit]:
++        order = np.argsort(-scores, kind="stable")[:top_k]
++        out = []
++        for rank, i in enumerate(order, 1):
++            if scores[i] <= 0:
++                break
++            present = set(self.terms[i])
++            matched = [t for t in weights if t in present]
++            out.append(Hit(rank, float(scores[i]), float(keyword[i]), self.passages[i], matched))
++        return out
++
++
++def read_library(records: Iterable[Any]) -> Iterator[tuple[int, list[Passage] | None, str | None]]:
++    """``(record number, passages, None)`` per readable record, and ``(number, None, problem)`` per record that cannot be read."""
++    for number, record in enumerate(records, 1):
++        try:
++            yield number, passages_of_record(record, number), None
++        except DocumentError as error:
++            yield number, None, str(error)
++
++
++# ---------------------------------------------------------- synthetic library
++#: Deposit types and their characteristic minerals, from textbook descriptions of ore deposits. The synthetic library is built from these lists, and they were written without looking at the vectors.
++DEPOSITS: dict[str, list[str]] = {
++    "volcanogenic massive sulphide": ["sphalerite", "chalcopyrite", "pyrite", "galena", "pyrrhotite", "barite", "tetrahedrite", "chlorite"],
++    "porphyry copper": ["chalcopyrite", "bornite", "molybdenite", "magnetite", "chalcocite", "covellite", "anhydrite"],
++    "orogenic gold": ["gold", "arsenopyrite", "pyrite", "scheelite", "ankerite", "stibnite"],
++    "skarn": ["garnet", "diopside", "wollastonite", "scheelite", "vesuvianite", "epidote", "hedenbergite", "andradite"],
++    "evaporite": ["gypsum", "anhydrite", "halite", "sylvite", "carnallite", "polyhalite", "kieserite"],
++    "rare-element pegmatite": ["spodumene", "lepidolite", "beryl", "columbite", "tantalite", "petalite", "cassiterite"],
++    "carbonatite": ["pyrochlore", "apatite", "monazite", "bastnasite", "calcite", "fluorite"],
++    "kimberlite": ["diamond", "olivine", "pyrope", "ilmenite", "chromite", "phlogopite"],
++    "carbonate-hosted lead-zinc": ["sphalerite", "galena", "fluorite", "barite", "dolomite", "marcasite"],
++    "iron formation": ["hematite", "magnetite", "siderite", "goethite"],
++    "unconformity uranium": ["uraninite", "coffinite", "brannerite"],
++    "advanced argillic alteration": ["kaolinite", "illite", "alunite", "pyrophyllite", "dickite", "smectite"],
++    "magmatic nickel sulphide": ["pentlandite", "pyrrhotite", "chalcopyrite", "olivine", "serpentine", "chromite"],
++}
++
++_OPENINGS = [
++    "During the {year} drilling program at the {site} property, core from hole {hole} showed",
++    "The {year} field season at {site} recorded",
++    "Logging of hole {hole} at {site} in {year} found",
++    "A lesson from the {year} campaign at {site} is that the best intervals contained",
++    "Mapping of the {site} showing in {year} identified",
++    "Assays from trench {hole} at {site} correlate with",
++]
++_CLOSINGS = [
++    "Sampling intervals should be shortened where these minerals appear together.",
++    "The logging geologist recommends thin sections before the next program.",
++    "Recovery was poor in the broken zone and the core should be photographed before splitting.",
++    "The contractor lost two days to a stuck rod string in this interval.",
++    "Further work should test the extension of the zone along strike.",
++    "The assay laboratory reported delays, which postponed the follow-up drilling.",
++    "The interval was logged again after the first descriptions proved inconsistent.",
++]
++_SITES = ["Northern Lights", "Cedar Lake", "Red Ridge", "Moose Hill", "Granite Creek", "Blue Lagoon", "Copper Bluff", "Raven", "Long Valley", "Bear Rock", "Silver Fox", "Echo Bay"]
++
++
++def synthetic_library(seed: int = 0, per_type: int = 12, queries_per_type: int = 3) -> tuple[list[Passage], list[tuple[str, set[int]]]]:
++    """A synthetic library of short field notes with known answers.
++
++    Notes on one deposit type name two or three of its minerals, drawn at random. A query names one or two minerals of a type, and the relevant passages are all notes on that type, also those that do not name the minerals of the query. The task therefore rewards a search that knows mineral associations, which is the claim of the word vectors. Shared minerals such as pyrite and chalcopyrite make the task harder.
++    """
++    rng = random.Random(seed)
++    passages: list[Passage] = []
++    kinds: list[str] = []
++    for kind, minerals in DEPOSITS.items():
++        for _ in range(per_type):
++            chosen = rng.sample(minerals, k=min(len(minerals), rng.choice([2, 2, 3])))
++            names = ", ".join(chosen[:-1]) + f" and {chosen[-1]}"
++            opening = rng.choice(_OPENINGS).format(year=rng.randint(1975, 2024), site=rng.choice(_SITES), hole=f"{rng.choice('ABCDEFGH')}-{rng.randint(1, 120):03d}")
++            text = f"{opening} {names} in altered host rock. {rng.choice(_CLOSINGS)}"
++            number = len(passages)
++            passages.append(Passage(f"field_notes_{number // 10 + 1:02d}.txt", number % 10 + 1, text))
++            kinds.append(kind)
++    queries: list[tuple[str, set[int]]] = []
++    for kind, minerals in DEPOSITS.items():
++        relevant = {i for i, k in enumerate(kinds) if k == kind}
++        for _ in range(queries_per_type):
++            chosen = rng.sample(minerals, k=min(len(minerals), rng.choice([1, 2])))
++            queries.append((" ".join(chosen), relevant))
++    return passages, queries
++
++
++@dataclass
++class Quality:
++    """Mean scores of a set of queries."""
++
++    ndcg: float
++    mrr: float
++    recall: float
++    queries: int
++
++
++def quality(library: Library, queries: list[tuple[str, set[int]]], vectors: MineralVectors | None, settings: Settings, k: int = 10) -> Quality:
++    """nDCG, reciprocal rank of the first relevant passage and recall, all at rank ``k``."""
++    position = {id(p): i for i, p in enumerate(library.passages)}
++    ndcg = mrr = recall = 0.0
++    run = Settings(k, settings.neighbours, settings.weight, settings.min_similarity)
++    for query, relevant in queries:
++        hits = library.search(query, vectors, run)[0] if settings.weight > 0 else library.search(query, None, run)[1]
++        found = [position[id(h.passage)] in relevant for h in hits]
++        gain = sum(1.0 / math.log2(r + 2) for r, ok in enumerate(found) if ok)
++        ideal = sum(1.0 / math.log2(r + 2) for r in range(min(k, len(relevant))))
++        ndcg += gain / ideal
++        mrr += next((1.0 / (r + 1) for r, ok in enumerate(found) if ok), 0.0)
++        recall += sum(found) / min(k, len(relevant))
++    n = len(queries)
++    return Quality(ndcg / n, mrr / n, recall / n, n)
++
++
++def example_documents() -> list[dict[str, Any]]:
++    """A small library of synthetic lessons learned, as records of a library file, for a first run without a file."""
++    passages, _ = synthetic_library(seed=7, per_type=4, queries_per_type=0)
++    return [{"file": p.file, "page": p.page, "text": p.text} for p in passages]
++
++
++def documents_of(text: str) -> list[Any]:
++    """The records of a library given as JSON text."""
++    try:
++        records = json.loads(text)
++    except json.JSONDecodeError as error:
++        raise ValueError(f"The documents are not valid JSON ({error.msg} at character {error.pos}). Give a list of records with file and text.") from None
++    if not isinstance(records, list):
++        raise ValueError("The documents must be a JSON list of records with file and text, or file and content_base64.")
++    return records
+diff --git a/page.py b/page.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..1d29aca282a413aa44f9f66a221c5924cb9f234f
+--- /dev/null
++++ b/page.py
+@@ -0,0 +1,172 @@
++"""The page of the Geoscience Search workflow, with the library and the settings on the left.
++
++The Search tab runs ``search`` and quotes the passages that match a query, beside the passages of BM25 alone. The Search quality tab runs ``evaluate`` on synthetic libraries with known answers. The Mineral map tab runs ``mineral_map``, the principal component analysis of the word vectors in the original repository.
++"""
++
++import perdlit as pl
++from pydantic import BaseModel, Field
++
++from workflow import evaluate, mineral_map, search
++
++
++class SearchSettings(BaseModel):
++    """The settings of the page that a user can save and open again."""
++
++    query: str = "sphalerite and galena"
++    top_k: int = Field(10, ge=1, le=100)
++    neighbours: int = Field(10, ge=0, le=50)
++    weight: float = Field(0.25, ge=0.0, le=5.0)
++    min_similarity: float = Field(0.2, ge=-1.0, le=1.0)
++
++
++def run_line(run: pl.Run, idle: str) -> None:
++    """The state of a run in words."""
++    if run.state == "running":
++        pl.caption("Running. The results fill in as the answers arrive.")
++    elif run.state == "error":
++        pl.markdown(f"**The run failed.** {run.error}")
++    elif run.state == "done" and run.started_at and run.finished_at:
++        pl.caption(f"Finished in {run.finished_at - run.started_at:.1f} s.")
++    elif run.state == "detached":
++        pl.caption("The page restarted during this run. Run it again for its results.")
++    else:
++        pl.caption(idle)
++
++
++# --------------------------------------------------------------------- sidebar
++data = None
++with pl.sidebar:
++    pl.header("Library")
++    source = pl.radio("Source", ["Synthetic example library", "My library file"], key="source")
++    if source == "My library file":
++        data = pl.get_data(
++            "Library",
++            type="json",
++            key="library",
++            help="A JSON list of records, one per file or page. A record is {\"file\": \"report.pdf\", \"content_base64\": \"...\"} for a whole PDF or text file, or {\"file\": \"notes.txt\", \"page\": 3, \"text\": \"...\"} for text. tools/to_json.py in the workflow's repository makes such a file from a folder of PDF and text files.",
++        )
++    else:
++        pl.caption("52 short field notes on 13 deposit types, written for this workflow. They are synthetic.")
++
++    opened = pl.get_data("Open settings", type="state", key="open_settings", help="Settings saved earlier with Save settings.")
++    if opened is not None and pl.session_state.get("opened") is not opened:
++        pl.session_state["opened"] = opened
++        try:
++            saved = opened.state(SearchSettings)
++        except Exception as error:  # noqa: BLE001 - the file manager names the problem
++            pl.caption(f"The settings could not be opened. {error}")
++        else:
++            for name, value in saved.model_dump().items():
++                pl.set_value(name, value)
++
++    pl.header("Search")
++    top_k = pl.number_input("Passages to quote", 1, 100, 10, 1, key="top_k")
++    neighbours = pl.number_input(
++        "Neighbouring minerals per mineral", 0, 50, 10, 1, key="neighbours", help="Mineral names added to the query for each mineral in it. 0 gives BM25 alone."
++    )
++    weight = pl.number_input(
++        "Weight of the added minerals", 0.0, 5.0, 0.25, 0.05, key="weight", help="An added mineral counts this much times its cosine similarity, against 1 for a word of the query. 0 gives BM25 alone."
++    )
++    min_similarity = pl.number_input("Minimum cosine similarity", -1.0, 1.0, 0.2, 0.05, key="min_similarity")
++    pl.caption("The defaults were chosen on synthetic libraries that the Search quality tab leaves out.")
++
++# ------------------------------------------------------------------------ page
++pl.title("Geoscience Search")
++pl.markdown(
++    "The workflow searches a library of reports by meaning and quotes the matching passages with their file and page. "
++    "It ranks passages with **BM25**, a standard keyword index, and widens the query with the mineral names that lie closest to the minerals of the query in the geoscience word vectors of the Geological Survey of Canada. "
++    "A search for sphalerite thus also finds passages on galena and chalcopyrite, with a lower weight. The vectors cover 1,437 mineral names alone, so other words of a query count as keywords."
++)
++
++search_tab, quality_tab, map_tab = pl.tabs(["Search", "Search quality", "Mineral map"], key="tabs")
++
++with search_tab:
++    query = pl.text_input("Query", "sphalerite and galena", key="query", placeholder="Minerals, rocks or problems, such as 'stuck rods in pyrrhotite'")
++    ready = source != "My library file" or data is not None
++    settings = {
++        "query": query,
++        "top_k": int(top_k),
++        "neighbours": int(neighbours),
++        "weight": float(weight),
++        "min_similarity": float(min_similarity),
++    }
++    run = pl.button(
++        "Search",
++        callable=search,
++        kwargs={**settings, **({} if data is None else {"data": data})},
++        key="search",
++        disabled=not ready or not query.strip(),
++    )
++    if not ready:
++        pl.caption("Choose a file with Library in the sidebar to begin.")
++    run_line(run, "The example library takes under a second. A library of 100 PDF reports of 50 pages took 13 seconds in a test, most of it to read the PDF files. Reports with complex layouts take longer.")
++    pl.progress(run, field=1, total=float(len(data)) if data is not None and data.is_records else 52.0, where=(0, "status"), label=6, key="search_progress")
++    pl.save_state("Save settings", lambda: SearchSettings(**settings), name="geoscience-search-settings", key="save_settings")
++
++    a, b, c = pl.columns(3)
++    a.metric("Passages indexed", run, field=1, where=(0, "library"))
++    b.metric("Mineral names added", run, field=2, where=(0, "done"), fmt=".0f")
++    c.metric("Hits shared with BM25 alone", run, field=3, where=(0, "done"), fmt=".0f")
++
++    left, right = pl.columns([3, 2])
++    with left:
++        pl.subheader("Widened with the mineral vectors")
++        pl.feed(run, fields=[1, 4, 5, 6, 7], labels=["Rank", "File", "Page", "Passage", "Matched"], where=(0, "hit"), height=420, key="hits", empty="The passages appear after the search.")
++    with right:
++        pl.subheader("BM25 alone, the benchmark")
++        pl.feed(run, fields=[1, 4, 5, 6], labels=["Rank", "File", "Page", "Passage"], where=(0, "keyword"), height=420, key="keyword_hits", empty="The passages appear after the search.")
++    pl.caption(
++        "On held-out synthetic libraries the widened search reaches a mean nDCG at rank 10 of 0.80, against 0.67 for BM25 alone (Search quality tab). "
++        "On real reports the gain is unmeasured, and an added mineral can bring in passages on a different deposit."
++    )
++    pl.subheader("Mineral names added to the query")
++    pl.feed(run, fields=[4, 6, 2, 3, 7], labels=["Added", "From", "Cosine similarity", "Weight", "Dana group"], where=(0, "expansion"), height=220, key="expansion", empty="Minerals of the query and their neighbours appear here.")
++    pl.feed(run, fields=[1, 6], labels=["Record", "Problem"], where=(0, "problem"), height=140, key="problems", empty="All records could be read.")
++
++with quality_tab:
++    pl.markdown(
++        "The test builds synthetic libraries of 156 field notes on 13 deposit types. A query names one or two minerals of a type, and all notes on that type count as relevant, also those without the minerals of the query. "
++        "The deposit types and their minerals come from textbook descriptions and were written without the vectors. The settings of the search were chosen on seeds 0 to 2, so seeds 100 and up are held out."
++    )
++    a, b = pl.columns(2)
++    first_seed = a.number_input("First seed", 0, 2**31 - 101, 100, 1, key="first_seed")
++    seeds = b.number_input("Libraries", 1, 100, 5, 1, key="seeds")
++    study = pl.button(
++        "Measure the search quality",
++        callable=evaluate,
++        kwargs={"first_seed": int(first_seed), "seeds": int(seeds), "neighbours": int(neighbours), "weight": float(weight), "min_similarity": float(min_similarity)},
++        key="evaluate",
++    )
++    run_line(study, "About half a second per library, so the default five take a few seconds.")
++    a, b = pl.columns(2)
++    a.metric("Mean nDCG at 10, widened", study, field=2, where=(0, "summary"), fmt=".3f")
++    b.metric("Mean nDCG at 10, BM25 alone", study, field=3, where=(0, "summary"), fmt=".3f")
++    pl.line_chart(study, x=1, y=[2, 3], where=(0, "seed"), labels=["Seed", "nDCG at 10"], legend=["Widened with mineral vectors", "BM25 alone"], height=260, key="quality_chart")
++    pl.feed(
++        study, fields=[1, 2, 3, 4, 5, 6, 7], where=(0, "seed"),
++        labels=["Seed", "nDCG widened", "nDCG BM25", "MRR widened", "MRR BM25", "Recall widened", "Recall BM25"], height=220, key="quality_feed",
++        empty="The scores appear library by library.",
++    )
++    pl.caption("The notes are short and name minerals on purpose, so the test shows the value of mineral associations and no more. It is no measure of the search on real reports.")
++
++with map_tab:
++    pl.markdown(
++        "The original repository shows the mineral names on the first two principal components of their vectors, coloured by Dana group. "
++        "Silicates and sulphides lie apart, and common minerals lie far to the right. The run repeats that analysis and measures the share of minerals whose five nearest names agree with their Dana group."
++    )
++    mapped = pl.button("Draw the mineral map", callable=mineral_map, kwargs={}, key="map")
++    run_line(mapped, "About one second.")
++    left, right = pl.columns([3, 1])
++    with left:
++        pl.image(mapped, field=4, where=(0, "image"), caption="Mineral names on the first two principal components")
++    with right:
++        pl.feed(mapped, fields=[1, 2, 3], labels=["Component", "Reproduced %", "Published %"], where=(0, "variance"), height=200, key="variance")
++        pl.metric("Group from 5 nearest names", mapped, field=2, where=(0, "accuracy"), fmt=".1%")
++        pl.metric("Majority group, benchmark", mapped, field=3, where=(0, "accuracy"), fmt=".1%")
++    pl.caption(
++        "The figure of the original reports 7 % and 4 % of the variance for the first two components. The vectors in the repository give 5.5 % and 3.7 % with the same layout of the groups. The README of the workflow discusses the difference."
++    )
++
++pl.caption(
++    "Word vectors by C.J.M. Lawley and co-authors, Natural Resources Canada, from NRCan/geoscience_language_models, MIT licence. The example library and the test libraries are synthetic."
++)
+diff --git a/perd.toml b/perd.toml
+new file mode 100644
+index 0000000000000000000000000000000000000000..442da78cb3b598ed190609e3b0abe8d68a343332
+--- /dev/null
++++ b/perd.toml
+@@ -0,0 +1,19 @@
++# PERD's build and Store settings for this workflow.
++# Guide: https://perd.app/docs/workflows/publishing/#compute-class-perdtoml
++
++[compute]
++# small is 2 vCPU and 8 GiB. The search parses PDF files with pypdf and ranks
++# passages with BM25 in numpy, without a GPU. Measured on the session machine,
++# search took 13 s on a library of 100 synthetic PDF files of 50 pages each
++# (5,000 pages, 30,000 passages, 33 MB of JSON), with a peak of 420 MB for the
++# whole Python process, the test library in memory included. The example
++# library takes 0.2 s, evaluate about 0.5 s per synthetic library and
++# mineral_map about 1 s.
++class = "small"
++
++[workflow]
++summary = "Search your own PDF and text reports by meaning and quote the matching passages with file and page, with BM25 widened by the geoscience mineral word vectors of the Geological Survey of Canada."
++tags = ["oil-and-gas", "geoscience", "search", "nlp", "word-vectors", "glove", "bm25", "lessons-learned", "minerals"]
++category = "Knowledge management"
++license = "MIT"
++homepage = "https://github.com/Mechtanium/perd-geoscience-search"
+diff --git a/requirements.txt b/requirements.txt
+new file mode 100644
+index 0000000000000000000000000000000000000000..d91e5b613aedfc1ddcc10b3d2eb59892d16c844f
+--- /dev/null
++++ b/requirements.txt
+@@ -0,0 +1,6 @@
++# The workflow's own Python dependencies. The build installs perd-worker
++# itself, so it is not listed here. The original lists its dependencies in
++# project_tools/pyproject.toml, which the workflow does not need.
++numpy==2.4.1
++pypdf==7.4.2
++pydantic==2.14.4
+diff --git a/tests/conftest.py b/tests/conftest.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..8982b6e723c8f9c8eb6cfa4a95bdec6838e8abcf
+--- /dev/null
++++ b/tests/conftest.py
+@@ -0,0 +1,5 @@
++import sys
++from pathlib import Path
++
++# The workflow and the page import as top-level modules, as on PERD.
++sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+diff --git a/tests/pdf_maker.py b/tests/pdf_maker.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..67e26c51ff34558d297af57549237695597eeb1e
+--- /dev/null
++++ b/tests/pdf_maker.py
+@@ -0,0 +1,33 @@
++"""Small PDF files with a text layer, written by hand for the tests."""
++
++from __future__ import annotations
++
++
++def _escape(text: str) -> str:
++    return text.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
++
++
++def make_pdf(pages: list[str]) -> bytes:
++    """A PDF with one page per text, in Helvetica. Lines of a text are separated by newlines."""
++    objects: list[bytes] = []
++    kids = " ".join(f"{3 + 2 * i} 0 R" for i in range(len(pages)))
++    objects.append(b"<< /Type /Catalog /Pages 2 0 R >>")
++    objects.append(f"<< /Type /Pages /Kids [{kids}] /Count {len(pages)} >>".encode())
++    font = 3 + 2 * len(pages)
++    for i, text in enumerate(pages):
++        lines = [f"({_escape(line)}) Tj 0 -14 Td" for line in text.split("\n")]
++        stream = ("BT /F1 11 Tf 50 750 Td " + " ".join(lines) + " ET").encode("latin-1")
++        objects.append(f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents {4 + 2 * i} 0 R /Resources << /Font << /F1 {font} 0 R >> >> >>".encode())
++        objects.append(f"<< /Length {len(stream)} >>\nstream\n".encode() + stream + b"\nendstream")
++    objects.append(b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>")
++    out = bytearray(b"%PDF-1.4\n")
++    offsets = []
++    for number, body in enumerate(objects, 1):
++        offsets.append(len(out))
++        out += f"{number} 0 obj\n".encode() + body + b"\nendobj\n"
++    start = len(out)
++    out += f"xref\n0 {len(objects) + 1}\n0000000000 65535 f \n".encode()
++    for offset in offsets:
++        out += f"{offset:010d} 00000 n \n".encode()
++    out += f"trailer\n<< /Size {len(objects) + 1} /Root 1 0 R >>\nstartxref\n{start}\n%%EOF\n".encode()
++    return bytes(out)
+diff --git a/tests/test_geosearch.py b/tests/test_geosearch.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..5688d5d47d3530c612ac0f1abdcf71fa82096008
+--- /dev/null
++++ b/tests/test_geosearch.py
+@@ -0,0 +1,153 @@
++"""Tests of the method in geosearch.py, without PERD."""
++
++import math
++
++import numpy as np
++import pytest
++
++import geosearch as g
++from pdf_maker import make_pdf
++
++
++@pytest.fixture(scope="module")
++def vectors():
++    return g.load_vectors()
++
++
++def test_terms_fold_stem_and_drop_stopwords():
++    assert g.terms("The Garnets of Sphalérite-rich ore, and the BRECCIAS") == ["garnet", "sphalerite", "rich", "ore", "breccia"]
++    assert g.stem("gneiss") == "gneiss" and g.stem("pyrites") == "pyrite" and g.stem("bodies") == "body"
++
++
++def test_the_vectors_of_the_original_load(vectors):
++    assert len(vectors) == 1437
++    assert vectors.unit.shape == (1437, 300)
++    assert vectors.rows_raw.shape == (1892, 300)
++    assert np.allclose(np.linalg.norm(vectors.unit, axis=1), 1.0)
++    assert vectors.find("Sphalerite") is not None and vectors.find("sphalerites") is not None
++    assert vectors.find("granite") is None
++
++
++def test_neighbours_of_a_sulphide_are_sulphides(vectors):
++    found = vectors.neighbours("sphalerite", 5)
++    assert [w for w, _ in found][:2] == ["chalcopyrite", "galena"]
++    assert all(vectors.groups[vectors.find(w)] == "Sulphides" for w, _ in found)
++    assert all(a >= b for (_, a), (_, b) in zip(found, found[1:]))
++    assert vectors.neighbours("not-a-mineral") == []
++
++
++def test_the_pca_of_the_figure_is_reproduced_in_its_layout(vectors):
++    found = g.mineral_map(vectors)
++    # The figure reports 7 % and 4 %. These are the values of the bundled vectors, see the README.
++    assert found.variance[0] == pytest.approx(5.45, abs=0.01)
++    assert found.variance[1] == pytest.approx(3.70, abs=0.01)
++    groups = np.array(found.groups)
++    pc2 = found.scores[:, 1]
++    assert pc2[groups == "Silicates"].mean() > 0 > pc2[groups == "Sulphides"].mean()
++    words = found.words
++    assert found.scores[words.index("plagioclase"), 1] > 1.5
++    assert found.scores[words.index("tetrahedrite"), 1] < -1.5
++    assert found.scores[words.index("galena"), 0] > 1.5 and found.scores[words.index("quartz"), 0] > 0
++
++
++def test_the_dana_groups_cluster_well_above_the_majority_class(vectors):
++    accuracy, majority = g.group_accuracy(vectors, 5)
++    assert majority == pytest.approx(0.2985, abs=1e-3)
++    assert accuracy > 0.65
++
++
++def test_the_map_is_an_svg_data_uri(vectors):
++    uri = g.map_svg(g.mineral_map(vectors), ["quartz"])
++    assert uri.startswith("data:image/svg+xml;base64,")
++
++
++def test_passages_keep_whole_sentences_and_respect_the_length():
++    text = " ".join(f"Sentence number {i} mentions pyrite in the core." for i in range(40))
++    found = g.split_passages(text, "a.txt", 4, max_words=30)
++    assert all(p.page == 4 and p.file == "a.txt" for p in found)
++    assert all(len(p.text.split()) <= 30 for p in found)
++    assert all(p.text.endswith(".") for p in found)
++    assert " ".join(p.text for p in found) == text
++    assert g.split_passages("   ", "a.txt", 1) == []
++    long_line = " ".join(["word"] * 200)
++    assert [len(p.text.split()) for p in g.split_passages(long_line, "t", 1, 80)] == [80, 80, 40]
++
++
++def test_pdf_and_text_files_are_read_page_by_page():
++    pdf = make_pdf(["Chalcopyrite and bornite occur in the potassic zone.", "Page two has gypsum."])
++    assert g.pages_of("r.pdf", pdf) == [(1, "Chalcopyrite and bornite occur in the potassic zone."), (2, "Page two has gypsum.")]
++    assert g.pages_of("n.txt", "First page.\fSecond page.\f\f".encode()) == [(1, "First page."), (2, "Second page.")]
++    with pytest.raises(g.DocumentError, match="neither a PDF nor a text file"):
++        g.pages_of("x.bin", b"\x00\x01\x02")
++    with pytest.raises(g.DocumentError, match="not a readable PDF|no text layer"):
++        g.pages_of("broken.pdf", b"%PDF-1.4\nnothing else")
++    with pytest.raises(g.DocumentError, match="no text layer"):
++        g.pages_of("scan.pdf", make_pdf([""]))
++
++
++def test_records_are_checked_and_named_by_number():
++    assert g.passages_of_record({"file": "a.txt", "page": 2, "text": "Some text."}, 1)[0].page == 2
++    for record, message in [
++        ([1, 2], "Record 5 is no object"),
++        ({"text": "x"}, "Record 5 has no file name"),
++        ({"file": "a"}, r"Record 5 \(a\) has neither text"),
++        ({"file": "a", "text": "x", "page": 0}, "page 0"),
++        ({"file": "a", "text": "x", "page": 1.5}, "page 1.5"),
++        ({"file": "a", "content_base64": "%%%"}, "not valid Base64"),
++    ]:
++        with pytest.raises(g.DocumentError, match=message):
++            g.passages_of_record(record, 5)
++
++
++def test_bm25_ranks_an_exact_match_first_and_weight_zero_is_bm25_alone(vectors):
++    passages = [
++        g.Passage("a", 1, "Galena and sphalerite fill the breccia."),
++        g.Passage("b", 1, "Chalcopyrite veins cut the granodiorite."),
++        g.Passage("c", 1, "Gypsum and anhydrite form the cap rock."),
++    ]
++    library = g.Library(passages)
++    hits, keyword, added = library.search("sphalerite", vectors, g.Settings(top_k=3))
++    assert hits[0].passage.file == "a" and keyword[0].passage.file == "a"
++    assert len(keyword) == 1  # BM25 alone finds only the passage with the word.
++    assert "b" in [h.passage.file for h in hits]  # The neighbour chalcopyrite brings in passage b.
++    assert "c" not in [h.passage.file for h in hits]
++    assert {e.term for e in added} >= {"chalcopyrite", "galena"}
++    plain, _, none = library.search("sphalerite", vectors, g.Settings(top_k=3, weight=0.0))
++    assert none == [] and [h.passage.file for h in plain] == ["a"]
++    assert math.isclose(plain[0].score, keyword[0].score)
++
++
++def test_bad_queries_and_settings_raise_value_errors(vectors):
++    library = g.Library([g.Passage("a", 1, "Pyrite cubes.")])
++    for query, message in [("", "empty"), ("the and of", "only common words"), ("x" * 3000, "characters")]:
++        with pytest.raises(ValueError, match=message):
++            library.search(query, vectors)
++    with pytest.raises(ValueError, match="top_k"):
++        library.search("pyrite", vectors, g.Settings(top_k=0))
++    with pytest.raises(ValueError, match="no text"):
++        g.Library([])
++
++
++def test_widened_search_beats_bm25_on_a_held_out_synthetic_library(vectors):
++    passages, queries = g.synthetic_library(seed=100)
++    assert len(passages) == 156 and len(queries) == 39
++    library = g.Library(passages)
++    widened = g.quality(library, queries, vectors, g.Settings())
++    plain = g.quality(library, queries, None, g.Settings(weight=0.0))
++    assert 0.0 <= plain.ndcg <= 1.0 and 0.0 <= widened.ndcg <= 1.0
++    assert widened.ndcg > plain.ndcg + 0.05
++    assert widened.recall > plain.recall
++
++
++def test_the_example_library_is_small_and_synthetic():
++    records = g.example_documents()
++    assert len(records) == 52
++    assert all(set(r) == {"file", "page", "text"} for r in records)
++
++
++def test_documents_as_json_text():
++    assert g.documents_of('[{"file": "a", "text": "b"}]') == [{"file": "a", "text": "b"}]
++    with pytest.raises(ValueError, match="not valid JSON"):
++        g.documents_of("[")
++    with pytest.raises(ValueError, match="JSON list"):
++        g.documents_of('{"file": "a"}')
+diff --git a/tests/test_perd_checks.py b/tests/test_perd_checks.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..7d76b5e4b00b1a2a0d9e74994c8056f10ee14892
+--- /dev/null
++++ b/tests/test_perd_checks.py
+@@ -0,0 +1,44 @@
++"""PERD's pre-publish checks, run locally. Copy this file unchanged."""
++
++import tomllib
++from pathlib import Path
++
++from perd_worker.compiler import compile_contract
++
++import workflow
++
++ROOT = Path(__file__).resolve().parents[1]
++
++
++def test_the_operations_compile_as_on_perd():
++    assert workflow.workflow.ops
++    assert compile_contract("rework", workflow.workflow) is not None
++
++
++def test_perd_toml_passes_the_build_schema():
++    data = tomllib.loads((ROOT / "perd.toml").read_text())
++    assert set(data) <= {"compute", "workflow"}
++    assert set(data["compute"]) <= {"class", "disk"}
++    assert data["compute"]["class"] in {"small", "medium", "large", "gpu_t4"}
++    meta = data["workflow"]
++    assert set(meta) <= {"summary", "tags", "category", "license", "homepage"}
++    assert 0 < len(meta["summary"]) <= 500
++    assert len(meta["tags"]) <= 12 and all(len(tag) <= 32 for tag in meta["tags"])
++    assert all(len(meta.get(key, "")) <= 200 for key in ("category", "license", "homepage"))
++
++
++def test_the_requirements_leave_perd_worker_to_the_build():
++    lines = (ROOT / "requirements.txt").read_text().splitlines()
++    assert not any(line.strip().lower().startswith(("perd-worker", "perd_worker")) for line in lines)
++
++
++def test_the_icon_is_within_the_limit():
++    icon = ROOT / "favicon.ico"
++    assert not icon.exists() or icon.stat().st_size <= 256 * 1024
++
++
++def test_the_page_renders_and_runs_an_operation():
++    from perdlit._script import check_page
++
++    summary = check_page("page", "workflow")
++    assert summary["buttons"]
+diff --git a/tests/test_to_json.py b/tests/test_to_json.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..a8975afcef43d9198c6f4e41212732912e3f4bf6
+--- /dev/null
++++ b/tests/test_to_json.py
+@@ -0,0 +1,57 @@
++"""Tests of tools/to_json.py, which makes a library file from PDF and text files."""
++
++import json
++import runpy
++import sys
++from pathlib import Path
++
++import pytest
++from perd_worker import WorkflowData
++
++import workflow as w
++from pdf_maker import make_pdf
++from test_workflow import collect, kinds
++
++TOOL = Path(__file__).resolve().parents[1] / "tools" / "to_json.py"
++
++
++def run_tool(*arguments):
++    saved = sys.argv
++    sys.argv = [str(TOOL), *map(str, arguments)]
++    try:
++        runpy.run_path(str(TOOL), run_name="__main__")
++    finally:
++        sys.argv = saved
++
++
++@pytest.fixture
++def folder(tmp_path):
++    (tmp_path / "docs").mkdir()
++    (tmp_path / "docs" / "report.pdf").write_bytes(make_pdf(["Cover page.", "Scheelite and garnet in the skarn."]))
++    (tmp_path / "docs" / "notes.txt").write_text("Gypsum beds above halite.\fPage two on sylvite.", encoding="utf-8")
++    (tmp_path / "docs" / "image.png").write_bytes(b"\x89PNG")
++    return tmp_path
++
++
++def test_files_are_embedded_and_the_workflow_parses_them(folder):
++    target = folder / "library.json"
++    run_tool(folder / "docs", "-o", target)
++    records = json.loads(target.read_text())
++    assert sorted(r["file"] for r in records) == ["notes.txt", "report.pdf"]
++    rows = collect(w.search("scheelite", data=WorkflowData.from_file(target)))
++    hit = kinds(rows, "hit")[0]
++    assert (hit[4], hit[5]) == ("report.pdf", 2)
++
++
++def test_text_mode_writes_one_record_per_page(folder):
++    target = folder / "pages.json"
++    run_tool(folder / "docs", "--text", "-o", target)
++    records = json.loads(target.read_text())
++    assert [(r["file"], r["page"]) for r in records] == [("notes.txt", 1), ("notes.txt", 2), ("report.pdf", 1), ("report.pdf", 2)]
++    rows = collect(w.search("sylvite", data=WorkflowData.from_file(target)))
++    assert (kinds(rows, "hit")[0][4], kinds(rows, "hit")[0][5]) == ("notes.txt", 2)
++
++
++def test_a_missing_path_stops_with_a_message(folder):
++    with pytest.raises(SystemExit, match="neither a file nor a folder"):
++        run_tool(folder / "nothing")
+diff --git a/tests/test_workflow.py b/tests/test_workflow.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..ee850606de2782994cc6620cbae9165d624ffe60
+--- /dev/null
++++ b/tests/test_workflow.py
+@@ -0,0 +1,158 @@
++"""Tests of the operations in workflow.py, with files made by WorkflowData.from_records."""
++
++import asyncio
++import base64
++import json
++import math
++
++import pytest
++from perd_worker import WorkflowData
++
++import workflow as w
++from pdf_maker import make_pdf
++
++
++def collect(generator):
++    async def run():
++        return [row async for row in generator]
++
++    return asyncio.run(run())
++
++
++async def items(values):
++    for value in values:
++        yield value
++
++
++def b64(raw: bytes) -> str:
++    return base64.b64encode(raw).decode()
++
++
++def kinds(rows, kind):
++    return [r for r in rows if r[0] == kind]
++
++
++def test_search_runs_on_the_example_library_without_a_file():
++    rows = collect(w.search())
++    assert kinds(rows, "library")[0][1] == 52
++    hits, keyword = kinds(rows, "hit"), kinds(rows, "keyword")
++    assert len(hits) == 10 and 1 <= len(keyword) <= 10
++    assert all(len(r) == 8 for r in rows)
++    assert [h[1] for h in hits] == list(range(1, 11))
++    assert all(a[2] >= b[2] for a, b in zip(hits, hits[1:]))
++    assert all(h[4].startswith("field_notes_") and h[5] >= 1 for h in hits)
++    assert {r[4] for r in kinds(rows, "expansion")} >= {"chalcopyrite"}
++    assert kinds(rows, "done")[0][1] == 10
++
++
++def test_search_reads_pdf_and_text_files_of_a_users_library():
++    pdf = make_pdf(["Logging notes.", "Chalcopyrite veins cut the granodiorite near hole B-12."])
++    data = WorkflowData.from_records([
++        {"file": "report.pdf", "content_base64": b64(pdf)},
++        {"file": "notes.txt", "page": 7, "text": "Molybdenite and bornite occur in the potassic zone."},
++        {"file": "cap.txt", "content_base64": b64(b"Gypsum and anhydrite form the cap rock.")},
++        {"file": "broken.pdf", "content_base64": b64(b"%PDF-1.4 nothing")},
++        {"name": "no file field"},
++    ])
++    rows = collect(w.search("chalcopyrite", data=data))
++    problems = kinds(rows, "problem")
++    assert [p[1] for p in problems] == [4, 5]
++    assert "broken.pdf" in problems[0][6] and "no file name" in problems[1][6]
++    library = kinds(rows, "library")[0]
++    assert library[2] == 3.0 and library[3] == 2.0
++    hits = kinds(rows, "hit")
++    assert (hits[0][4], hits[0][5]) == ("report.pdf", 2)
++    assert "granodiorite" in hits[0][6]
++    assert ("notes.txt", 7) in [(h[4], h[5]) for h in hits]
++    assert "cap.txt" not in [h[4] for h in hits]
++    assert [k[4] for k in kinds(rows, "keyword")] == ["report.pdf"]
++
++
++def test_search_takes_documents_as_json_text():
++    documents = json.dumps([{"file": "a.txt", "text": "Pyrrhotite and pentlandite in the basal zone."}])
++    rows = collect(w.search("pentlandite", documents=documents))
++    assert kinds(rows, "hit")[0][4] == "a.txt"
++
++
++def test_a_library_without_any_readable_record_is_refused():
++    data = WorkflowData.from_records([{"file": "a"}, {"file": "b", "content_base64": "%%"}])
++    with pytest.raises(ValueError, match="No record of data.json could be read.*neither text"):
++        collect(w.search("pyrite", data=data))
++    with pytest.raises(ValueError, match="one JSON document"):
++        collect(w.search("pyrite", data=WorkflowData.from_bytes(b'{"file": "a"}', name="one.json")))
++
++
++@pytest.mark.parametrize(
++    "arguments, message",
++    [
++        ({"query": ""}, "query is empty"),
++        ({"top_k": 0}, "top_k"),
++        ({"neighbours": 51}, "neighbours"),
++        ({"weight": -1.0}, "weight"),
++        ({"weight": math.nan}, "weight"),
++        ({"min_similarity": 2.0}, "min_similarity"),
++        ({"documents": "["}, "not valid JSON"),
++    ],
++)
++def test_search_checks_its_arguments(arguments, message):
++    with pytest.raises(ValueError, match=message):
++        collect(w.search(**arguments))
++
++
++def test_evaluate_reports_both_searches_on_held_out_seeds():
++    rows = collect(w.evaluate(first_seed=100, seeds=3))
++    seeds = kinds(rows, "seed")
++    assert [r[1] for r in seeds] == [100, 101, 102]
++    assert all(r[2] > r[3] for r in seeds)
++    summary = kinds(rows, "summary")[0]
++    assert summary[1] == 3 and summary[2] > summary[3]
++    assert "3 of 3" in summary[8]
++    with pytest.raises(ValueError, match="seeds"):
++        collect(w.evaluate(seeds=0))
++
++
++def test_mineral_map_reports_the_published_and_reproduced_variance():
++    rows = collect(w.mineral_map())
++    variance = kinds(rows, "variance")
++    assert variance[0][2] == pytest.approx(5.45, abs=0.01) and variance[0][3] == 7.0
++    assert variance[1][2] == pytest.approx(3.70, abs=0.01) and variance[1][3] == 4.0
++    accuracy = kinds(rows, "accuracy")[0]
++    assert accuracy[2] > 0.65 and accuracy[3] < 0.31
++    assert kinds(rows, "image")[0][4].startswith("data:image/svg+xml;base64,")
++
++
++def test_similar_minerals():
++    found = json.loads(w.similar_minerals("Galena", 3))
++    assert len(found) == 3 and found[0]["group"] == "Sulphides"
++    with pytest.raises(ValueError, match="not among"):
++        w.similar_minerals("granite")
++    with pytest.raises(ValueError, match="count"):
++        w.similar_minerals("galena", 0)
++
++
++def test_search_passages_takes_a_stream_of_pages():
++    stream = items([("a.txt", 1, "Galena and sphalerite fill the breccia."), ("b.txt", 3, "Chalcopyrite veins cut the granodiorite.")])
++    result = json.loads(asyncio.run(w.search_passages(stream, query="sphalerite", top_k=5)))
++    assert result["passages"] == 2
++    assert result["hits"][0]["file"] == "a.txt"
++    assert ("b.txt", 3) in [(h["file"], h["page"]) for h in result["hits"]]
++    assert [h["file"] for h in result["keyword_hits"]] == ["a.txt"]
++    with pytest.raises(ValueError, match="three values"):
++        asyncio.run(w.search_passages(items([("a.txt", 1)]), query="pyrite"))
++
++
++def test_search_queries_answers_a_stream_of_queries():
++    rows = collect(w.search_queries(items(["gypsum", "the", ("molybdenite",)]), top_k=2))
++    assert all(len(r) == 6 for r in rows)
++    assert [r[0] for r in rows if r[1] == 1] == ["gypsum", "molybdenite"]
++    assert any(r[0] == "the" and r[1] == 0 for r in rows)
++
++
++def test_importing_the_workflow_reads_no_data():
++    import subprocess
++    import sys
++    from pathlib import Path
++
++    code = "import sys, workflow; assert 'geosearch' not in sys.modules and 'numpy' not in sys.modules and 'pypdf' not in sys.modules"
++    done = subprocess.run([sys.executable, "-c", code], cwd=Path(__file__).resolve().parents[1], capture_output=True, text=True)
++    assert done.returncode == 0, done.stderr
+diff --git a/tools/to_json.py b/tools/to_json.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..25b699c85aeffc173293cc8c2416e7759eff9fcf
+--- /dev/null
++++ b/tools/to_json.py
+@@ -0,0 +1,78 @@
++"""Turn PDF and text files into a library file for PERD's file manager.
++
++    python tools/to_json.py reports/                 # writes library.json
++    python tools/to_json.py reports/ a.pdf b.txt -o my_library.json
++    python tools/to_json.py reports/ --text          # extracts the text here, page by page
++
++The result is a JSON list with one record per file, {"file": "report.pdf", "content_base64": "..."}, and the workflow reads the PDF or the text itself. With --text the script reads the files here and writes one record per page, {"file": "report.pdf", "page": 3, "text": "..."}, which gives a smaller file and needs pypdf. Folders are searched for files ending in .pdf, .txt, .md and .text. The default mode needs Python alone.
++"""
++
++from __future__ import annotations
++
++import argparse
++import base64
++import json
++import sys
++from pathlib import Path
++
++SUFFIXES = (".pdf", ".txt", ".md", ".text")
++
++
++def files_of(paths: list[str]) -> list[Path]:
++    """The files named and those in the folders named, in a stable order."""
++    found: list[Path] = []
++    for name in paths:
++        path = Path(name)
++        if path.is_dir():
++            found += sorted(p for p in path.rglob("*") if p.is_file() and p.suffix.lower() in SUFFIXES)
++        elif path.is_file():
++            found.append(path)
++        else:
++            raise SystemExit(f"{path} is neither a file nor a folder.")
++    return found
++
++
++def records_of(files: list[Path], text: bool) -> list[dict]:
++    """The records of the library, as described above."""
++    records: list[dict] = []
++    if text:
++        sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
++        from geosearch import DocumentError, pages_of
++
++        for path in files:
++            try:
++                pages = pages_of(path.name, path.read_bytes())
++            except DocumentError as error:
++                print(f"Left out: {error}", file=sys.stderr)
++                continue
++            records += [{"file": path.name, "page": number, "text": page} for number, page in pages]
++        return records
++    for path in files:
++        records.append({"file": path.name, "content_base64": base64.b64encode(path.read_bytes()).decode("ascii")})
++    return records
++
++
++def json_text(records: list[dict]) -> str:
++    """Records as a JSON list with one record per line, which the file manager reads piece by piece."""
++    return "[\n" + ",\n".join(json.dumps(r, ensure_ascii=False) for r in records) + "\n]\n"
++
++
++def main(arguments: list[str]) -> None:
++    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
++    parser.add_argument("paths", nargs="+", help="PDF and text files, or folders that hold them")
++    parser.add_argument("-o", "--output", default="library.json", help="the JSON file to write")
++    parser.add_argument("--text", action="store_true", help="extract the text here, one record per page")
++    args = parser.parse_args(arguments)
++    files = files_of(args.paths)
++    if not files:
++        raise SystemExit("No PDF or text file was found.")
++    target = Path(args.output)
++    if any(target.resolve() == f.resolve() for f in files):
++        raise SystemExit("The result needs another name than its sources.")
++    records = records_of(files, args.text)
++    target.write_text(json_text(records), encoding="utf-8")
++    print(f"{target}: {len(records):,} records from {len(files):,} files")
++
++
++if __name__ == "__main__":
++    main(sys.argv[1:])
+diff --git a/workflow.py b/workflow.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..6b5dbbdaebe3ff1bb635a47a058237abb366a32f
+--- /dev/null
++++ b/workflow.py
+@@ -0,0 +1,399 @@
++"""Geoscience Search as a PERD workflow.
++
++The operations search a library of PDF and text files by meaning and quote the matching passages with their file and page. ``search`` widens the query with the mineral names closest to its own in the geoscience GloVe vectors of NRCan and ranks passages with BM25, beside BM25 alone as the benchmark. ``evaluate`` measures both on synthetic libraries with known answers. ``mineral_map`` repeats the principal component analysis of the vectors shown in the original repository. ``similar_minerals`` lists the neighbours of one mineral, ``search_passages`` searches passages sent as a stream, and ``search_queries`` answers a stream of queries. The method itself lives in ``geosearch.py``.
++"""
++
++from __future__ import annotations
++
++import asyncio
++import json
++import math
++import threading
++from typing import Any, AsyncIterator, Iterator
++
++from perd_worker import WorkflowData, WorkflowStreamInput, WorkflowStreamOutput, workflow
++
++#: The rows of ``search``: kind, number, score, keyword score, file, page, text, note.
++SearchRow = WorkflowStreamOutput[str, int, float, float, str, int, str, str]
++#: The rows of ``evaluate``: kind, seed, then nDCG, MRR and recall of the widened search and of BM25 alone, and a message.
++QualityRow = WorkflowStreamOutput[str, int, float, float, float, float, float, float, str]
++#: The rows of ``mineral_map``: kind, name, value, reference, text.
++MapRow = WorkflowStreamOutput[str, str, float, float, str]
++
++#: Variance shares of the first two components in the figure of the original, in percent.
++PUBLISHED_VARIANCE = (7.0, 4.0)
++#: Minerals named in the figure of the original.
++FIGURE_LABELS = "plagioclase,biotite,diopside,muscovite,quartz,calcite,dolomite,gypsum,barite,pyrite,galena,sphalerite,chalcopyrite,tetrahedrite,magnetite,hematite"
++
++
++def _check(name: str, value: float, low: float, high: float) -> None:
++    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or not low <= value <= high:
++        raise ValueError(f"{name} must lie between {low} and {high}, not {value!r}.")
++
++
++def _settings(top_k: int, neighbours: int, weight: float, min_similarity: float) -> Any:
++    import geosearch as g
++
++    _check("top_k", top_k, 1, 100)
++    _check("neighbours", neighbours, 0, 50)
++    _check("weight", weight, 0.0, 5.0)
++    _check("min_similarity", min_similarity, -1.0, 1.0)
++    settings = g.Settings(int(top_k), int(neighbours), float(weight), float(min_similarity))
++    settings.check()
++    return settings
++
++
++async def _from_thread(items: Iterator[Any]) -> AsyncIterator[Any]:
++    """Run a blocking iterator in a thread, so the worker stays responsive. The thread stops at its next item after the caller cancels the job."""
++    loop = asyncio.get_running_loop()
++    queue: asyncio.Queue[Any] = asyncio.Queue()
++    cancelled = threading.Event()
++    finished = object()
++
++    def work() -> None:
++        try:
++            for item in items:
++                if cancelled.is_set():
++                    return
++                loop.call_soon_threadsafe(queue.put_nowait, item)
++        finally:
++            if not cancelled.is_set():
++                loop.call_soon_threadsafe(queue.put_nowait, finished)
++
++    task = asyncio.ensure_future(asyncio.to_thread(work))
++    try:
++        while (item := await queue.get()) is not finished:
++            yield item
++        await task  # Raises the error of the thread, if any.
++    finally:
++        cancelled.set()
++
++
++def _records(data: WorkflowData | None, documents: str) -> tuple[Iterator[Any], int, str]:
++    """The records of the library, their count and a name for the source."""
++    import geosearch as g
++
++    if data is not None:
++        if not data.is_records:
++            raise ValueError(f"{data.name} is one JSON document, and the library is a list of records with file and text, or file and content_base64. tools/to_json.py makes one from a folder of PDF and text files.")
++        return data.records(), len(data), data.name
++    if documents.strip():
++        records = g.documents_of(documents)
++        return iter(records), len(records), "the documents of the call"
++    records = g.example_documents()
++    return iter(records), len(records), "the synthetic example library"
++
++
++def _library_rows(records: Iterator[Any], total: int, source: str, holder: list) -> Iterator[tuple]:
++    """Read the library, report its progress and problems, and leave the library in ``holder``."""
++    import geosearch as g
++
++    passages: list[Any] = []
++    problems = 0
++    first_problem = ""
++    yield "status", 0, 0.0, float(total), "", 0, f"Reading {total:,} records of {source}.", ""
++    for number, found, problem in g.read_library(records):
++        if problem is not None:
++            problems += 1
++            first_problem = first_problem or problem
++            yield "problem", number, 0.0, 0.0, "", 0, problem, ""
++        else:
++            passages.extend(found)
++            if len(passages) > g.MAX_PASSAGES:
++                raise ValueError(f"The library has more than {g.MAX_PASSAGES:,} passages, and the workflow indexes that many at most. Search a part of it.")
++        if number % 25 == 0:
++            yield "status", number, 0.0, float(total), "", 0, f"Read {number:,} of {total:,} records.", ""
++    if not passages:
++        raise ValueError(f"No record of {source} could be read. The first problem is this. {first_problem}" if first_problem else f"{source} holds no text.")
++    library = g.Library(passages)
++    holder.append(library)
++    message = f"Indexed {len(passages):,} passages of {len(library.files):,} files from {source}."
++    if problems:
++        message += f" {problems:,} record{'' if problems == 1 else 's'} could not be read and {'is' if problems == 1 else 'are'} listed as problems."
++    yield "library", len(passages), float(len(library.files)), float(problems), "", 0, message, ""
++
++
++def _hit_row(kind: str, hit: Any) -> tuple:
++    return kind, hit.rank, hit.score, hit.keyword_score, hit.passage.file, hit.passage.page, hit.passage.text, " ".join(hit.matched)
++
++
++def _search_rows(query: str, data: WorkflowData | None, documents: str, settings: Any) -> Iterator[tuple]:
++    import geosearch as g
++
++    records, total, source = _records(data, documents)
++    holder: list = []
++    yield from _library_rows(records, total, source, holder)
++    hits, keyword, added = holder[0].search(query, g.load_vectors(), settings)
++    for number, e in enumerate(added, 1):
++        yield "expansion", number, e.similarity, e.weight, e.term, 0, e.source, e.group
++    for hit in hits:
++        yield _hit_row("hit", hit)
++    for hit in keyword:
++        yield _hit_row("keyword", hit)
++    overlap = len({id(h.passage) for h in hits} & {id(h.passage) for h in keyword})
++    yield "done", len(hits), float(len(added)), float(overlap), "", 0, f"{len(hits)} passages found, {overlap} of them also among the top {settings.top_k} of BM25 alone. The query was widened by {len(added)} mineral names.", ""
++
++
++@workflow.output_stream
++async def search(
++    query: str = "sphalerite and galena",
++    data: WorkflowData = None,
++    documents: str = "",
++    top_k: int = 10,
++    neighbours: int = 10,
++    weight: float = 0.25,
++    min_similarity: float = 0.2,
++) -> SearchRow:
++    """Search a library by meaning and quote the matching passages with file and page.
++
++    The library is ``data``, a JSON file from PERD's file manager, or ``documents``, the same records as JSON text. Records are ``{"file": "report.pdf", "content_base64": "..."}`` for a whole PDF or text file, or ``{"file": "notes.txt", "page": 3, "text": "..."}`` for text. Without either, the search runs on a small synthetic library. The query is widened with up to ``neighbours`` mineral names per mineral of the query whose cosine similarity is at least ``min_similarity``, with the weight ``weight`` times the similarity. A weight of 0 gives BM25 alone.
++
++    The answers are rows of eight fields, and field 0 names their kind.
++
++    - ``("status", records read, 0, records, "", 0, message, "")``
++    - ``("problem", record, 0, 0, "", 0, reason, "")`` for a record that cannot be read
++    - ``("library", passages, files, problems, "", 0, message, "")``
++    - ``("expansion", number, cosine similarity, weight, added mineral, 0, query term, Dana group)``
++    - ``("hit", rank, score, BM25 score, file, page, passage, matched terms)`` for the widened search
++    - ``("keyword", rank, score, BM25 score, file, page, passage, matched terms)`` for BM25 alone, the benchmark
++    - ``("done", hits, added terms, hits shared with BM25, "", 0, message, "")``
++    """
++    settings = _settings(top_k, neighbours, weight, min_similarity)
++    if not isinstance(query, str) or not query.strip():
++        raise ValueError("The query is empty. Write a few words, such as 'sphalerite in the footwall'.")
++    async for row in _from_thread(_search_rows(query, data, documents, settings)):
++        yield row
++
++
++@workflow.result(search, title="Geoscience search", columns=12)
++def search_report(run: Any) -> None:
++    import perdlit as pl
++
++    query = str((run.params or {}).get("query", "")) if hasattr(run, "params") else ""
++    with pl.cell(1, 1, width=12, height=1):
++        pl.markdown(f"**Query.** {query}" if query else "**Query.** Not recorded.")
++    with pl.cell(1, 2, width=4, height=2):
++        pl.metric("Passages indexed", run, field=1, where=(0, "library"))
++    with pl.cell(5, 2, width=4, height=2):
++        pl.metric("Mineral names added", run, field=2, where=(0, "done"), fmt=".0f")
++    with pl.cell(9, 2, width=4, height=2):
++        pl.metric("Hits shared with BM25 alone", run, field=3, where=(0, "done"), fmt=".0f")
++    with pl.cell(1, 4, width=7, height=7):
++        pl.feed(run, fields=[1, 4, 5, 6, 2], labels=["Rank", "File", "Page", "Passage", "Score"], where=(0, "hit"), empty="No passage was found.")
++    with pl.cell(8, 4, width=5, height=7):
++        pl.feed(run, fields=[1, 4, 5, 6], labels=["Rank", "File", "Page", "Passage"], where=(0, "keyword"), empty="BM25 alone found no passage.")
++    with pl.cell(1, 11, width=12, height=4):
++        pl.feed(run, fields=[4, 6, 2, 7], labels=["Added mineral", "From", "Cosine similarity", "Dana group"], where=(0, "expansion"), empty="The query named no mineral of the vectors, so BM25 alone ranked it.")
++
++
++def _quality_rows(first_seed: int, seeds: int, settings: Any) -> Iterator[tuple]:
++    import geosearch as g
++
++    vectors = g.load_vectors()
++    plain = g.Settings(10, 0, 0.0, settings.min_similarity)
++    widened_scores, plain_scores = [], []
++    for seed in range(first_seed, first_seed + seeds):
++        passages, queries = g.synthetic_library(seed)
++        library = g.Library(passages)
++        w = g.quality(library, queries, vectors, settings)
++        p = g.quality(library, queries, None, plain)
++        widened_scores.append(w.ndcg)
++        plain_scores.append(p.ndcg)
++        yield "seed", seed, w.ndcg, p.ndcg, w.mrr, p.mrr, w.recall, p.recall, f"{len(passages)} passages and {w.queries} queries."
++    better = sum(a > b for a, b in zip(widened_scores, plain_scores))
++    yield (
++        "summary", seeds, sum(widened_scores) / seeds, sum(plain_scores) / seeds, min(widened_scores), max(widened_scores), min(plain_scores), max(plain_scores),
++        f"The widened search beats BM25 alone on {better} of {seeds} synthetic libraries in nDCG at rank 10.",
++    )
++
++
++@workflow.output_stream
++async def evaluate(
++    first_seed: int = 100,
++    seeds: int = 5,
++    neighbours: int = 10,
++    weight: float = 0.25,
++    min_similarity: float = 0.2,
++) -> QualityRow:
++    """Measure the search on synthetic libraries with known answers, beside BM25 alone.
++
++    A library holds 156 field notes on 13 deposit types, and its 39 queries name one or two minerals of a type. All notes on that type count as relevant. The defaults of the search were chosen on seeds 0 to 2, so the default seeds 100 and up are held out. The scores are at rank 10.
++
++    - ``("seed", seed, nDCG widened, nDCG BM25, MRR widened, MRR BM25, recall widened, recall BM25, message)``
++    - ``("summary", seeds, mean nDCG widened, mean nDCG BM25, lowest widened, highest widened, lowest BM25, highest BM25, message)``
++    """
++    _check("first_seed", first_seed, 0, 2**31 - 1 - 100)
++    _check("seeds", seeds, 1, 100)
++    settings = _settings(10, neighbours, weight, min_similarity)
++    async for row in _from_thread(_quality_rows(int(first_seed), int(seeds), settings)):
++        yield row
++
++
++@workflow.result(evaluate, title="Search quality against BM25 alone", columns=12)
++def evaluate_report(run: Any) -> None:
++    import perdlit as pl
++
++    with pl.cell(1, 1, width=4, height=2):
++        pl.metric("Mean nDCG at 10, widened", run, field=2, where=(0, "summary"), fmt=".3f")
++    with pl.cell(5, 1, width=4, height=2):
++        pl.metric("Mean nDCG at 10, BM25 alone", run, field=3, where=(0, "summary"), fmt=".3f")
++    with pl.cell(9, 1, width=4, height=2):
++        pl.metric("Libraries", run, field=1, where=(0, "summary"))
++    with pl.cell(1, 3, width=12, height=5):
++        pl.line_chart(run, x=1, y=[2, 3], where=(0, "seed"), labels=["Seed", "nDCG at 10"], legend=["Widened with mineral vectors", "BM25 alone"])
++    with pl.cell(1, 8, width=12, height=4):
++        pl.feed(run, fields=[1, 2, 3, 4, 5, 6, 7], labels=["Seed", "nDCG widened", "nDCG BM25", "MRR widened", "MRR BM25", "Recall widened", "Recall BM25"], where=(0, "seed"))
++    with pl.cell(1, 12, width=12, height=1):
++        pl.caption("The libraries are synthetic. The scores show the gain from mineral associations on short notes and are no measure of the search on real reports.")
++
++
++def _map_rows(labels: str) -> Iterator[tuple]:
++    import geosearch as g
++
++    vectors = g.load_vectors()
++    found = g.mineral_map(vectors)
++    for number, share in enumerate(found.variance[:2], 1):
++        yield "variance", f"PC{number}", share, PUBLISHED_VARIANCE[number - 1], "percent of the variance, reproduced and published"
++    for number, share in enumerate(found.variance[2:], 3):
++        yield "variance", f"PC{number}", share, math.nan, "percent of the variance, not published"
++    accuracy, majority = g.group_accuracy(vectors, 5)
++    yield "accuracy", "5 nearest names", accuracy, majority, f"Dana group of {len(vectors):,} names, left out one at a time, beside the majority group"
++    wanted = [w.strip().lower() for w in labels.split(",") if w.strip()]
++    yield "image", "PC1 and PC2", 0.0, 0.0, g.map_svg(found, wanted)
++
++
++@workflow.output_stream
++async def mineral_map(labels: str = FIGURE_LABELS) -> MapRow:
++    """Repeat the principal component analysis of the mineral vectors in the figure of the original.
++
++    ``labels`` names the minerals to label, separated by commas.
++
++    - ``("variance", "PC1", reproduced percent, published percent, note)``
++    - ``("accuracy", "5 nearest names", accuracy, majority share, note)``
++    - ``("image", "PC1 and PC2", 0, 0, SVG data URI)``
++    """
++    if not isinstance(labels, str) or len(labels) > 5000:
++        raise ValueError("labels is text of mineral names separated by commas, of 5,000 characters at most.")
++    async for row in _from_thread(_map_rows(labels)):
++        yield row
++
++
++@workflow.result(mineral_map, title="Mineral map of the word vectors", columns=12)
++def map_report(run: Any) -> None:
++    import perdlit as pl
++
++    with pl.cell(1, 1, width=8, height=8):
++        pl.image(run, field=4, where=(0, "image"), caption="Mineral names on the first two principal components, coloured by Dana group")
++    with pl.cell(9, 1, width=4, height=4):
++        pl.feed(run, fields=[1, 2, 3], labels=["Component", "Reproduced %", "Published %"], where=(0, "variance"))
++    with pl.cell(9, 5, width=4, height=2):
++        pl.metric("Group from 5 nearest names", run, field=2, where=(0, "accuracy"), fmt=".1%")
++    with pl.cell(9, 7, width=4, height=2):
++        pl.metric("Majority group, benchmark", run, field=3, where=(0, "accuracy"), fmt=".1%")
++
++
++@workflow.unary
++def similar_minerals(mineral: str = "sphalerite", count: int = 10) -> str:
++    """The mineral names closest to ``mineral`` in the vectors, as JSON text: a list of objects with mineral, similarity and group."""
++    import geosearch as g
++
++    _check("count", count, 1, 100)
++    if not isinstance(mineral, str) or not mineral.strip():
++        raise ValueError("mineral is empty. Give a mineral name, such as sphalerite.")
++    vectors = g.load_vectors()
++    if vectors.find(mineral) is None:
++        raise ValueError(f"{mineral!r} is not among the {len(vectors):,} mineral names of the vectors. Check the spelling, such as barite for baryte.")
++    return json.dumps(
++        [{"mineral": w, "similarity": round(s, 4), "group": vectors.groups[vectors.find(w)]} for w, s in vectors.neighbours(mineral, int(count))]
++    )
++
++
++def _passage_of(item: Any, number: int) -> Any:
++    import geosearch as g
++
++    values = tuple(item) if isinstance(item, (tuple, list)) else (item,)
++    if len(values) != 3:
++        raise ValueError(f"Passage {number} needs three values (file, page, text), and it has {len(values)}.")
++    file, page, text = values
++    return g.passages_of_record({"file": str(file), "page": int(page) if isinstance(page, (int, float)) and not isinstance(page, bool) else page, "text": text}, number)
++
++
++@workflow.input_stream
++async def search_passages(
++    passages: WorkflowStreamInput[str, int, str],
++    query: str = "sphalerite and galena",
++    top_k: int = 10,
++    neighbours: int = 10,
++    weight: float = 0.25,
++    min_similarity: float = 0.2,
++) -> str:
++    """Search text sent as a stream of ``(file, page, text)`` items, such as pages that another program has extracted.
++
++    The result is JSON text with the hits of the widened search, the hits of BM25 alone and the added mineral names. Hits carry the rank, the score, the BM25 score, the file, the page, the passage and the matched terms.
++    """
++    import geosearch as g
++
++    settings = _settings(top_k, neighbours, weight, min_similarity)
++    if not isinstance(query, str) or not query.strip():
++        raise ValueError("The query is empty. Write a few words, such as 'sphalerite in the footwall'.")
++    found: list[Any] = []
++    number = 0
++    async for item in passages:
++        number += 1
++        found.extend(_passage_of(item, number))
++        if len(found) > g.MAX_PASSAGES:
++            raise ValueError(f"The stream has more than {g.MAX_PASSAGES:,} passages, and the workflow indexes that many at most.")
++
++    def work() -> str:
++        library = g.Library(found)
++        hits, keyword, added = library.search(query, g.load_vectors(), settings)
++
++        def plain(h: Any) -> dict:
++            return {"rank": h.rank, "score": h.score, "keyword_score": h.keyword_score, "file": h.passage.file, "page": h.passage.page, "text": h.passage.text, "matched": h.matched}
++
++        return json.dumps({
++            "passages": len(found),
++            "hits": [plain(h) for h in hits],
++            "keyword_hits": [plain(h) for h in keyword],
++            "expansion": [{"mineral": e.term, "from": e.source, "similarity": e.similarity, "weight": e.weight, "group": e.group} for e in added],
++        })
++
++    return await asyncio.to_thread(work)
++
++
++@workflow.bi_di
++async def search_queries(
++    queries: WorkflowStreamInput[str],
++    data: WorkflowData = None,
++    documents: str = "",
++    top_k: int = 5,
++    neighbours: int = 10,
++    weight: float = 0.25,
++    min_similarity: float = 0.2,
++) -> WorkflowStreamOutput[str, int, float, str, int, str]:
++    """Answer a stream of queries on one library, indexed once.
++
++    The library is given as for ``search``. The answers are ``(query, rank, score, file, page, passage)`` for the widened search, with rank 0 and the reason in the passage field for a query without any hit.
++    """
++    import geosearch as g
++
++    settings = _settings(top_k, neighbours, weight, min_similarity)
++    records, total, source = _records(data, documents)
++    holder: list = []
++
++    def build() -> None:
++        for _ in _library_rows(records, total, source, holder):
++            pass
++
++    await asyncio.to_thread(build)
++    library, vectors = holder[0], g.load_vectors()
++    async for item in queries:
++        query = item[0] if isinstance(item, (tuple, list)) else item
++        if not isinstance(query, str) or not query.strip() or not g.terms(query):
++            yield str(query), 0, 0.0, "", 0, "The query has no words of a topic."
++            continue
++        hits = (await asyncio.to_thread(library.search, query, vectors, settings))[0]
++        if not hits:
++            yield query, 0, 0.0, "", 0, "No passage holds a word of the query or of its neighbouring minerals."
++        for h in hits:
++            yield query, h.rank, h.score, h.passage.file, h.passage.page, h.passage.text
