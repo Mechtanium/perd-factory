@@ -1,0 +1,2536 @@
+diff --git a/.gitignore b/.gitignore
+new file mode 100644
+index 0000000000000000000000000000000000000000..6c56ff1bd9054f9e9a0147f85233c996b06536d7
+--- /dev/null
++++ b/.gitignore
+@@ -0,0 +1,2 @@
++__pycache__/
++.pytest_cache/
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..ef718c763386e1443cf060142ddd0c7bdbc5a296
+--- /dev/null
++++ b/CHANGELOG.md
+@@ -0,0 +1,9 @@
++# Changelog
++
++## 0.1.0
++
++- First version as a PERD workflow, built on the PDF Report Table Extractor of Mohammad Hossein Najafi.
++- `extract_tables` splits a document into its reports, finds the titled sections of a layout in each and streams the boxes, the cropped pictures and the annotated pages. `table_bundle` returns the `table_bundle` folder of the original for one report as a ZIP file.
++- `benchmark` reproduces the published crops of the four examples and scores the method on 100 held-out reports beside a title band and the table finder of pdfplumber.
++- The pages are rendered with PDFium, so Poppler is no longer needed. The boxes are the same as those of the original.
++- A PDF of the user's comes from PERD's file manager as JSON, made with `tools/to_json.py`.
+diff --git a/README.md b/README.md
+index cdbfbb400b7f2374222b4968c5c9d67143fdc52b..4f4f168c6bbc378c366845fa19a58dd50849bad9 100644
+--- a/README.md
++++ b/README.md
+@@ -1,426 +1,86 @@
+-# PDF Report Table Extractor
++# Report Table Extractor
+ 
+-A preprocessing pipeline for splitting complex **Daily Drilling Report** PDFs into smaller, meaningful table images before sending them to OCR models.
++Daily drilling reports pack many tables onto a page, such as the bit data, the mud properties, the pumps, the surveys and the time log. An OCR model that reads the whole page often mixes the sections and loses the table structure. This workflow cuts each report into one picture per titled section, so that an OCR model reads one table at a time.
+ 
+-The project is designed around a practical problem: dense engineering reports usually contain several tables, columns, merged cells, labels, and narrative sections on the same page. Sending the complete page directly to an OCR model often produces incorrect reading order, mixed sections, or broken table structures.
++The method is the PDF Report Table Extractor of Mohammad Hossein Najafi, at [github.com/mhnajafi7/pdf-report-table-extractor](https://github.com/mhnajafi7/pdf-report-table-extractor), under the Apache License 2.0. The description of the original is kept in `docs/UPSTREAM_README.md`.
+ 
+-This pipeline separates each report into clearly defined regions first, making the resulting images easier to inspect, compare, and process with OCR.
++## Method
+ 
+----
++A layout lists the section titles of a report template, one per line, with `[page 2]` lines for the later pages of a report. The four layouts of the original are in `Types/`. For each report the pipeline
+ 
+-## The Problem
++1. reads the words of the PDF text layer with pdfplumber and groups them into visual lines,
++2. detects the table cells from the ruling lines of the page,
++3. finds each title of the layout among the words and maps it to the cell that holds it,
++4. widens the title cells to the stable column lanes of the page,
++5. closes each section at the next overlapping title below it, at an explicit end marker, or at numbered border lines,
++6. adds one slice per page for the text below the lowest table, and
++7. crops the sections from the page rendered at 250 dpi.
+ 
+-Daily Drilling Reports are visually dense and highly structured. A single page may contain:
++`TITLE -- NEXT` ends a section before the cell `NEXT`, `TITLE --- END` ends it after the cell `END`, and `TITLE /// L2 D2` picks the second border line from the left and from the bottom. The method needs a PDF with a text layer. Scanned pictures without text need OCR first.
+ 
+-- operational summaries;
+-- drilling parameters;
+-- bit and BHA information;
+-- mud properties;
+-- pump and flow data;
+-- hourly activity tables;
+-- cost and chemical usage sections;
+-- merged cells and multi-column layouts.
++## Operations
+ 
+-Different document sources may also use different report templates.
++| Operation | Use |
++| --- | --- |
++| `extract_tables` | Splits a document into reports and streams the sections of each, with boxes, cropped pictures and annotated pages |
++| `table_bundle` | Returns the `table_bundle` folder of the original for one report as a ZIP file, with PNG crops at 250 dpi, `map__all_tables.pdf` and `data__tables.json` |
++| `benchmark` | Reproduces the published crops and scores the method on held-out reports beside two simple benchmarks |
++| `example_pdf`, `example_layout` | Hand out the bundled documents and their layouts |
+ 
+-### Example source documents
++The boxes are in pixels at 250 dpi, measured from the top left corner of the page. A report with a title that cannot be found fails, as in the original, unless `allow_missing` is on. Pictures are streamed for the first 10 reports of a run, and `save_files` saves the bundles of up to 50 reports as one ZIP file in the file manager. Three reports take about 5 seconds and the 59 reports of Palm Valley 13 about 80 seconds.
+ 
+-<table>
+-  <tr>
+-    <td align="center">
+-      <img src="samples/sam1.png" alt="Daily Drilling Report sample 1" width="100%">
+-      <br><strong>Sample 1</strong>
+-    </td>
+-    <td align="center">
+-      <img src="samples/sam2.png" alt="Daily Drilling Report sample 2" width="100%">
+-      <br><strong>Sample 2</strong>
+-    </td>
+-  </tr>
+-  <tr>
+-    <td align="center">
+-      <img src="samples/sam3.png" alt="Daily Drilling Report sample 3" width="100%">
+-      <br><strong>Sample 3</strong>
+-    </td>
+-    <td align="center">
+-      <img src="samples/sam4.png" alt="Daily Drilling Report sample 4" width="100%">
+-      <br><strong>Sample 4</strong>
+-    </td>
+-  </tr>
+-</table>
++## Your own reports
+ 
+-Instead of asking an OCR model to understand each complete page at once, the project first detects and crops the important sections.
++PERD's file manager keeps JSON files alone, so a PDF travels as a list of records that carry its bytes in base64 text, in order.
+ 
+----
+-
+-## Pipeline
+-
+-```text
+-Source PDFs
+-    │
+-    ▼
+-Split multi-report documents
+-    │
+-    ▼
+-Select the matching report layout
+-    │
+-    ▼
+-Detect titled sections and table boundaries
+-    │
+-    ▼
+-Export one image per section
+-    │
+-    ├── Annotated validation map
+-    ├── JSON metadata
+-    └── Text-layer cache
+-    │
+-    ▼
+-Send the cropped images to OCR models
+-    │
+-    ▼
+-Compare structured Markdown / HTML outputs
+-```
+-
+-The current repository covers the preprocessing and table-extraction stages. OCR model outputs are included as a qualitative comparison, but OCR execution is not yet integrated into the main scripts.
+-
+----
+-
+-## Installation
+-
+-### Requirements
+-
+-- Python 3.10 or newer
+-- Poppler
+-- Python packages listed in `requirements.txt`
+-
+-### 1. Clone the repository
+-
+-```bash
+-git clone https://github.com/mhnajafi7/pdf-report-table-extractor.git
+-cd pdf-report-table-extractor
+-```
+-
+-
+-### 2. Create a virtual environment
+-
+-Linux or macOS:
+-
+-```bash
+-python3 -m venv .venv
+-source .venv/bin/activate
+-```
+-
+-Windows PowerShell:
+-
+-```powershell
+-python -m venv .venv
+-.venv\Scripts\Activate.ps1
+-```
+-
+-### 3. Install Python dependencies
+-
+-```bash
+-python -m pip install --upgrade pip
+-pip install -r requirements.txt
+-```
+-
+-### 4. Install Poppler
+-
+-Ubuntu or Debian:
+-
+-```bash
+-sudo apt-get update
+-sudo apt-get install poppler-utils
+-```
+-
+-macOS:
+-
+-```bash
+-brew install poppler
+-```
+-
+-Fedora:
+-
+-```bash
+-sudo dnf install poppler-utils
+-```
+-
+-Arch Linux:
+-
+-```bash
+-sudo pacman -S poppler
+-```
+-
+-On Windows, install a Poppler build and add its `bin` directory to `PATH`.
+-
+-Verify the installation:
+-
+-```bash
+-pdftoppm -h
+-```
+-
+----
+-
+-## Quick Start
+-
+-### Step 1 — Add the source PDFs
+-
+-Place the original multi-report PDF files inside:
+-
+-```text
+-Docs/
+-```
+-
+-### Step 2 — Split the source documents
+-
+-```bash
+-chmod +x 01_split_docs.sh
+-./01_split_docs.sh
+-```
+-
+-For each PDF, the script asks:
+-
+-```text
+-Start page [1]:
+-End page [last page]:
+-Pages per report:
+-```
+-
+-Press Enter to use the first page as the default start or the final PDF page as the default end.
+-
+-The generated reports are placed inside `splits/`, with one folder per report.
+-
+-### Step 3 — Extract table regions
+-
+-```bash
+-chmod +x 02_extract_tables.sh
+-./02_extract_tables.sh
+-```
+-
+-For each document group, choose the matching definition from:
+-
+-```text
+-Types/
+-├── type1.txt
+-├── type2.txt
+-├── type3.txt
+-└── type4.txt
+-```
+-
+-The selected Type file describes the titles and boundaries expected in that report layout (you can add your own documents types).
+-
+-### Step 4 — Review the generated outputs
+-
+-Each processed report receives a `table_bundle/` directory:
+-
+-```text
+-splits/
+-└── source-document/
+-    └── source-document_001/
+-        ├── source-document_001.pdf
+-        └── table_bundle/
+-            ├── slice__0001__p001__DAILY-DRILLING-REPORT.png
+-            ├── slice__0002__p001__BIT-INFORMATION.png
+-            ├── slice__0003__p001__BHA-1.png
+-            ├── ...
+-            ├── map__all_tables.pdf
+-            ├── data__tables.json
+-            └── cache__text_layer.json
+-```
+-
+-The `slice__*.png` files are the table and section images prepared for OCR.
+-
+----
+-
+-## Visual Validation Maps
+-
+-For every processed report, the pipeline generates an annotated map showing the detected regions on the original page.
+-
+-These maps make it possible to verify the section boundaries before sending the cropped images to OCR.
+-
+-<table>
+-  <tr>
+-    <td align="center">
+-      <img src="samples/sam1all.png" alt="Detected sections for sample 1" width="100%">
+-      <br><strong>Sample 1 — detected regions</strong>
+-    </td>
+-    <td align="center">
+-      <img src="samples/sam2all.png" alt="Detected sections for sample 2" width="100%">
+-      <br><strong>Sample 2 — detected regions</strong>
+-    </td>
+-  </tr>
+-  <tr>
+-    <td align="center">
+-      <img src="samples/sam3all.png" alt="Detected sections for sample 3" width="100%">
+-      <br><strong>Sample 3 — detected regions</strong>
+-    </td>
+-    <td align="center">
+-      <img src="samples/sam4all.png" alt="Detected sections for sample 4" width="100%">
+-      <br><strong>Sample 4 — detected regions</strong>
+-    </td>
+-  </tr>
+-</table>
+-
+-Each blue region corresponds to a separate PNG slice.
+-
+----
+-
+-## Layout Definitions
+-
+-The files inside `Types/` define which sections should be extracted from each report layout.
+-
+-Example:
+-
+-```text
+-DAILY DRILLING REPORT
+-BIT INFORMATION
+-BHA # 1
+-MUD PROPERTIES
+-OPERATION
+-FLOW DATA
+-PUMP DATA
+-SURVEYS
+-CHEMICAL USAGE
+-PRODUCTS: USED | REC | ON SITE
+-HOURLY OPERATIONS SUMMARY 0000 to 2400
+-MAXIMUM GAS --- TRIP GAS
+-```
+-
+-A plain title uses automatic boundary detection:
+-
+-```text
+-MUD PROPERTIES
+-```
+-
+-Two hyphens define an exclusive ending marker:
+-
+-```text
+-MUD PROPERTIES -- ADDITIVES
+-```
+-
+-The ending section is used as a boundary but is not included in the crop.
+-
+-Three hyphens define an inclusive ending marker:
+-
+-```text
+-MAXIMUM GAS --- TRIP GAS
+-```
+-
+-The ending section is included in the crop.
+-
+-Optional line selectors can refine the final boundaries:
+-
+-```text
+-COSTS /// U1 D1 L2 R1
++```json
++[{"file": "report.pdf", "part": 0, "parts": 2, "base64": "JVBERi0xLjQK..."}, {"file": "report.pdf", "part": 1, "parts": 2, "base64": "..."}]
+ ```
+ 
+-This configuration-based approach allows multiple report layouts to use the same extraction pipeline.
+-
+----
+-
+-## OCR Comparison
+-
+-After the report sections are extracted, individual slices can be sent to OCR or vision-language models.
+-
+-The following image was used as a shared OCR input:
+-
+-<p align="center">
+-  <img
+-    src="ocr-comparison/slice__0001__p001__DAILY-DRILLING-REPORT.png"
+-    alt="Shared Daily Drilling Report OCR input"
+-    width="900"
+-  >
+-</p>
+-
+-The same image was processed by several document-understanding and OCR systems.
+-
+-| Model / system | Extracted output |
+-|---|---|
+-| AllenAI olmOCR 2 7B 1025 | [`allenaiolmOCR-2-7B-1025.md`](ocr-comparison/allenaiolmOCR-2-7B-1025.md) |
+-| Datalab / ToChandra OCR | [`datalab-tochandraOCR.md`](ocr-comparison/datalab-tochandraOCR.md) |
+-| MinerU | [`mineru.md`](ocr-comparison/mineru.md) |
+-| PaddleOCR | [`paddleOCR16.md`](ocr-comparison/paddleOCR16.md) |
+-| Baidu Unlimited OCR | [`baiduUnlimitedOCR.md`](ocr-comparison/baiduUnlimitedOCR.md) |
+-
+-The comparison highlights differences in text recognition, reading order, table reconstruction, merged-cell handling, and Markdown/HTML structure.
+-
+-This is currently a qualitative comparison rather than a formal benchmark. No OCR model is installed or executed by the main pipeline.
+-
+----
+-
+-## Output Files
+-
+-### Table slices
+-
+-```text
+-slice__NNNN__pPPP__section-title.png
+-```
+-
+-Each file contains one detected table or semantic report section.
+-
+-### Validation map
+-
+-```text
+-map__all_tables.pdf
+-```
+-
+-An annotated version of the report showing every extracted region.
+-
+-### Metadata
+-
+-```text
+-data__tables.json
+-```
+-
+-Contains the source document, section title, page number, crop coordinates, boundary strategy, output filename, and pipeline settings.
+-
+-### Text cache
+-
+-```text
+-cache__text_layer.json
+-```
+-
+-Stores extracted text and coordinates so repeated runs can reuse the PDF text layer.
+-
+----
+-## References and Data Sources
+-
+-### OCR Projects
+-
+-The extracted table image was evaluated using outputs from the following OCR and document-understanding projects:
++`python tools/to_json.py report.pdf` makes such a file. Upload it with the type JSON, pick it with **PDF report** on the page, and write the layout of the template in the sidebar. The workflow reads PDFs of up to 60 MiB. Set the pages per report to cut a document with many reports.
+ 
+-- [AllenAI olmOCR](https://github.com/allenai/olmocr)
+-- [Datalab Chandra OCR](https://github.com/datalab-to/chandra)
+-- [MinerU](https://github.com/opendatalab/MinerU)
+-- [PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR)
+-- [Baidu Unlimited-OCR](https://github.com/baidu/Unlimited-OCR)
++## Evidence
+ 
++**Reproduction.** The original publishes the `table_bundle` folder of one report of each document in `splits/`. The workflow computes the same 67 slices, with an intersection over union of 1.000 for all of them and no shift at all. The Palm Valley 13 report in `splits/` has Letter pages while the document in `Docs/` has A4 pages, so the reproduction reads the PDF in `splits/`.
+ 
+-### Document Sources
++**Held-out reports.** Each layout was written for the published report of its document. The other 100 reports of the four documents played no part in the layouts, and they are the held-out set. There are no hand-drawn boxes, so the scores count titles and words.
+ 
+-The sample documents used to develop and demonstrate the extraction pipeline were obtained from the following sources:
++- Recall is the share of the requested titles with a section.
++- Purity is the share of the requested titles whose section holds its own title and no other title of the page, apart from its own inclusive end marker.
++- Coverage is the share of the words of the titled pages inside a section, and duplication the share inside two sections or more.
+ 
+-1. Federal Aviation Administration, *FAA Form 337: Major Repair and Alteration*, 2006.
+-2. D. G. Jackson, *Annual Report for EL 18/91 – Mangana, 30 May 1999 to 29 May 2000*, Defiance Mining NL, 2000.
+-3. John McLennan, *Utah FORGE: Well 78B-32 Daily Drilling Reports and Logs*, 2021.
+-4. Central Petroleum, *Palm Valley 13 Well Completion Report: Appendix F – Daily Drilling Reports*, 2018.
+-5. Teikoku Oil, *Sunbird-1 Well Completion Report: Appendix 1 – Daily Drilling Reports*, 1994.
+-6. Tri-Star Energy, *New Crown 1 Well Completion Report: Appendix 8 – Daily Drilling Reports*, 2014.
+-7. Armour Energy, *Myrtle Basin 1 Well Completion Report Appendices: Daily Drilling Report*, 2013.
++**Benchmarks.** The title band is a full-width band from each title down to the next title below it. The table finder is the table of pdfplumber's default detector that holds the title. Both use the title positions that the pipeline found, so the three methods share the recall and differ in the boundaries.
+ 
++| Held-out reports | Pipeline | Title band | Table finder |
++| --- | --- | --- | --- |
++| Purity, all 100 reports | 0.917 | 0.666 | 0.066 |
++| Purity, Utah FORGE 78B-32 (4) | 0.854 | 0.958 | 0.083 |
++| Purity, New Crown 1 (19) | 1.000 | 0.643 | 0.071 |
++| Purity, Myrtle Basin 1 (19) | 1.000 | 0.524 | 0.048 |
++| Purity, Palm Valley 13 (58) | 0.867 | 0.700 | 0.069 |
++| Duplication, all 100 reports | 0.121 | 0.197 | 0.835 |
++| Coverage, all 100 reports | 0.969 | 0.971 | 0.984 |
+ 
+----
++Recall is 0.981 for the held-out reports, and 87 of the 100 have all their titles. The misses are 11 Palm Valley 13 reports, where BHA # 1, MUD PROPERTIES or OPERATION cannot be mapped to a table cell, and two Utah FORGE reports where Comments or Safety Information is not found. The title band beats the pipeline on the one-column Utah FORGE template, and the pipeline beats both benchmarks on the multi-column templates. On the four development reports the pipeline has a purity of 0.958. The method has no random parts, so seeds play no role. The **Benchmark** tab and the `benchmark` operation repeat these numbers.
+ 
+-## Limitations
++## Data and terms
+ 
+-The current extraction stage works best with text-based PDFs where the text can be selected or extracted.
++The examples in `Docs/` and `splits/` come from the original repository, and the owner of this workflow decided to keep them all as examples.
+ 
+-Image-only scans may require OCR before title matching can be performed.
++- **Utah FORGE 78B-32.** J. McLennan, *Utah FORGE: Well 78B-32 Daily Drilling Reports and Logs*, 2021, from the Geothermal Data Repository of the US Department of Energy, under CC BY 4.0.
++- **New Crown 1.** Tri-Star Energy, *New Crown 1 Well Completion Report, Appendix 8, Daily Drilling Reports*, 2014, an Australian well completion report. The operator states no terms.
++- **Myrtle Basin 1.** Armour Energy, *Myrtle Basin 1 Well Completion Report Appendices, Daily Drilling Report*, 2013, an Australian well completion report. The operator states no terms.
++- **Palm Valley 13.** Central Petroleum, *Palm Valley 13 Well Completion Report, Appendix F, Daily Drilling Reports*, 2018, an Australian well completion report. The operator states no terms.
+ 
+-Each new report design may require a new file inside `Types/` or adjustments to an existing definition.
++The OCR outputs in `ocr-comparison/` come from the original as well and are not used by the workflow.
+ 
+----
++## Changes from the original
+ 
++- `report_tables.py` runs the pipeline of `table_crop_bundle_pipeline.py` on PDF bytes in memory, without an output folder and without the text cache. The pipeline file itself is unchanged.
++- PDFium renders the pages in place of Poppler, so the workflow needs no system package. The boxes are the same, and the pixels of the crops may differ slightly.
++- The interactive shell scripts are replaced by the parameters of `extract_tables`.
++- The workflow adds the reproduction, the held-out scores and the benchmarks.
+ 
+-## License
++## Credits and licence
+ 
+-See [`LICENSE`](LICENSE) for licensing information.
++The method, the layouts and the examples are the work of Mohammad Hossein Najafi, published under the Apache License 2.0 in `LICENSE`. The PERD workflow adds `report_tables.py`, `pdf_files.py`, `workflow.py`, `page.py`, `tools/to_json.py` and the tests under the same licence.
+diff --git a/docs/UPSTREAM_README.md b/docs/UPSTREAM_README.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..cdbfbb400b7f2374222b4968c5c9d67143fdc52b
+--- /dev/null
++++ b/docs/UPSTREAM_README.md
+@@ -0,0 +1,426 @@
++# PDF Report Table Extractor
++
++A preprocessing pipeline for splitting complex **Daily Drilling Report** PDFs into smaller, meaningful table images before sending them to OCR models.
++
++The project is designed around a practical problem: dense engineering reports usually contain several tables, columns, merged cells, labels, and narrative sections on the same page. Sending the complete page directly to an OCR model often produces incorrect reading order, mixed sections, or broken table structures.
++
++This pipeline separates each report into clearly defined regions first, making the resulting images easier to inspect, compare, and process with OCR.
++
++---
++
++## The Problem
++
++Daily Drilling Reports are visually dense and highly structured. A single page may contain:
++
++- operational summaries;
++- drilling parameters;
++- bit and BHA information;
++- mud properties;
++- pump and flow data;
++- hourly activity tables;
++- cost and chemical usage sections;
++- merged cells and multi-column layouts.
++
++Different document sources may also use different report templates.
++
++### Example source documents
++
++<table>
++  <tr>
++    <td align="center">
++      <img src="samples/sam1.png" alt="Daily Drilling Report sample 1" width="100%">
++      <br><strong>Sample 1</strong>
++    </td>
++    <td align="center">
++      <img src="samples/sam2.png" alt="Daily Drilling Report sample 2" width="100%">
++      <br><strong>Sample 2</strong>
++    </td>
++  </tr>
++  <tr>
++    <td align="center">
++      <img src="samples/sam3.png" alt="Daily Drilling Report sample 3" width="100%">
++      <br><strong>Sample 3</strong>
++    </td>
++    <td align="center">
++      <img src="samples/sam4.png" alt="Daily Drilling Report sample 4" width="100%">
++      <br><strong>Sample 4</strong>
++    </td>
++  </tr>
++</table>
++
++Instead of asking an OCR model to understand each complete page at once, the project first detects and crops the important sections.
++
++---
++
++## Pipeline
++
++```text
++Source PDFs
++    │
++    ▼
++Split multi-report documents
++    │
++    ▼
++Select the matching report layout
++    │
++    ▼
++Detect titled sections and table boundaries
++    │
++    ▼
++Export one image per section
++    │
++    ├── Annotated validation map
++    ├── JSON metadata
++    └── Text-layer cache
++    │
++    ▼
++Send the cropped images to OCR models
++    │
++    ▼
++Compare structured Markdown / HTML outputs
++```
++
++The current repository covers the preprocessing and table-extraction stages. OCR model outputs are included as a qualitative comparison, but OCR execution is not yet integrated into the main scripts.
++
++---
++
++## Installation
++
++### Requirements
++
++- Python 3.10 or newer
++- Poppler
++- Python packages listed in `requirements.txt`
++
++### 1. Clone the repository
++
++```bash
++git clone https://github.com/mhnajafi7/pdf-report-table-extractor.git
++cd pdf-report-table-extractor
++```
++
++
++### 2. Create a virtual environment
++
++Linux or macOS:
++
++```bash
++python3 -m venv .venv
++source .venv/bin/activate
++```
++
++Windows PowerShell:
++
++```powershell
++python -m venv .venv
++.venv\Scripts\Activate.ps1
++```
++
++### 3. Install Python dependencies
++
++```bash
++python -m pip install --upgrade pip
++pip install -r requirements.txt
++```
++
++### 4. Install Poppler
++
++Ubuntu or Debian:
++
++```bash
++sudo apt-get update
++sudo apt-get install poppler-utils
++```
++
++macOS:
++
++```bash
++brew install poppler
++```
++
++Fedora:
++
++```bash
++sudo dnf install poppler-utils
++```
++
++Arch Linux:
++
++```bash
++sudo pacman -S poppler
++```
++
++On Windows, install a Poppler build and add its `bin` directory to `PATH`.
++
++Verify the installation:
++
++```bash
++pdftoppm -h
++```
++
++---
++
++## Quick Start
++
++### Step 1 — Add the source PDFs
++
++Place the original multi-report PDF files inside:
++
++```text
++Docs/
++```
++
++### Step 2 — Split the source documents
++
++```bash
++chmod +x 01_split_docs.sh
++./01_split_docs.sh
++```
++
++For each PDF, the script asks:
++
++```text
++Start page [1]:
++End page [last page]:
++Pages per report:
++```
++
++Press Enter to use the first page as the default start or the final PDF page as the default end.
++
++The generated reports are placed inside `splits/`, with one folder per report.
++
++### Step 3 — Extract table regions
++
++```bash
++chmod +x 02_extract_tables.sh
++./02_extract_tables.sh
++```
++
++For each document group, choose the matching definition from:
++
++```text
++Types/
++├── type1.txt
++├── type2.txt
++├── type3.txt
++└── type4.txt
++```
++
++The selected Type file describes the titles and boundaries expected in that report layout (you can add your own documents types).
++
++### Step 4 — Review the generated outputs
++
++Each processed report receives a `table_bundle/` directory:
++
++```text
++splits/
++└── source-document/
++    └── source-document_001/
++        ├── source-document_001.pdf
++        └── table_bundle/
++            ├── slice__0001__p001__DAILY-DRILLING-REPORT.png
++            ├── slice__0002__p001__BIT-INFORMATION.png
++            ├── slice__0003__p001__BHA-1.png
++            ├── ...
++            ├── map__all_tables.pdf
++            ├── data__tables.json
++            └── cache__text_layer.json
++```
++
++The `slice__*.png` files are the table and section images prepared for OCR.
++
++---
++
++## Visual Validation Maps
++
++For every processed report, the pipeline generates an annotated map showing the detected regions on the original page.
++
++These maps make it possible to verify the section boundaries before sending the cropped images to OCR.
++
++<table>
++  <tr>
++    <td align="center">
++      <img src="samples/sam1all.png" alt="Detected sections for sample 1" width="100%">
++      <br><strong>Sample 1 — detected regions</strong>
++    </td>
++    <td align="center">
++      <img src="samples/sam2all.png" alt="Detected sections for sample 2" width="100%">
++      <br><strong>Sample 2 — detected regions</strong>
++    </td>
++  </tr>
++  <tr>
++    <td align="center">
++      <img src="samples/sam3all.png" alt="Detected sections for sample 3" width="100%">
++      <br><strong>Sample 3 — detected regions</strong>
++    </td>
++    <td align="center">
++      <img src="samples/sam4all.png" alt="Detected sections for sample 4" width="100%">
++      <br><strong>Sample 4 — detected regions</strong>
++    </td>
++  </tr>
++</table>
++
++Each blue region corresponds to a separate PNG slice.
++
++---
++
++## Layout Definitions
++
++The files inside `Types/` define which sections should be extracted from each report layout.
++
++Example:
++
++```text
++DAILY DRILLING REPORT
++BIT INFORMATION
++BHA # 1
++MUD PROPERTIES
++OPERATION
++FLOW DATA
++PUMP DATA
++SURVEYS
++CHEMICAL USAGE
++PRODUCTS: USED | REC | ON SITE
++HOURLY OPERATIONS SUMMARY 0000 to 2400
++MAXIMUM GAS --- TRIP GAS
++```
++
++A plain title uses automatic boundary detection:
++
++```text
++MUD PROPERTIES
++```
++
++Two hyphens define an exclusive ending marker:
++
++```text
++MUD PROPERTIES -- ADDITIVES
++```
++
++The ending section is used as a boundary but is not included in the crop.
++
++Three hyphens define an inclusive ending marker:
++
++```text
++MAXIMUM GAS --- TRIP GAS
++```
++
++The ending section is included in the crop.
++
++Optional line selectors can refine the final boundaries:
++
++```text
++COSTS /// U1 D1 L2 R1
++```
++
++This configuration-based approach allows multiple report layouts to use the same extraction pipeline.
++
++---
++
++## OCR Comparison
++
++After the report sections are extracted, individual slices can be sent to OCR or vision-language models.
++
++The following image was used as a shared OCR input:
++
++<p align="center">
++  <img
++    src="ocr-comparison/slice__0001__p001__DAILY-DRILLING-REPORT.png"
++    alt="Shared Daily Drilling Report OCR input"
++    width="900"
++  >
++</p>
++
++The same image was processed by several document-understanding and OCR systems.
++
++| Model / system | Extracted output |
++|---|---|
++| AllenAI olmOCR 2 7B 1025 | [`allenaiolmOCR-2-7B-1025.md`](ocr-comparison/allenaiolmOCR-2-7B-1025.md) |
++| Datalab / ToChandra OCR | [`datalab-tochandraOCR.md`](ocr-comparison/datalab-tochandraOCR.md) |
++| MinerU | [`mineru.md`](ocr-comparison/mineru.md) |
++| PaddleOCR | [`paddleOCR16.md`](ocr-comparison/paddleOCR16.md) |
++| Baidu Unlimited OCR | [`baiduUnlimitedOCR.md`](ocr-comparison/baiduUnlimitedOCR.md) |
++
++The comparison highlights differences in text recognition, reading order, table reconstruction, merged-cell handling, and Markdown/HTML structure.
++
++This is currently a qualitative comparison rather than a formal benchmark. No OCR model is installed or executed by the main pipeline.
++
++---
++
++## Output Files
++
++### Table slices
++
++```text
++slice__NNNN__pPPP__section-title.png
++```
++
++Each file contains one detected table or semantic report section.
++
++### Validation map
++
++```text
++map__all_tables.pdf
++```
++
++An annotated version of the report showing every extracted region.
++
++### Metadata
++
++```text
++data__tables.json
++```
++
++Contains the source document, section title, page number, crop coordinates, boundary strategy, output filename, and pipeline settings.
++
++### Text cache
++
++```text
++cache__text_layer.json
++```
++
++Stores extracted text and coordinates so repeated runs can reuse the PDF text layer.
++
++---
++## References and Data Sources
++
++### OCR Projects
++
++The extracted table image was evaluated using outputs from the following OCR and document-understanding projects:
++
++- [AllenAI olmOCR](https://github.com/allenai/olmocr)
++- [Datalab Chandra OCR](https://github.com/datalab-to/chandra)
++- [MinerU](https://github.com/opendatalab/MinerU)
++- [PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR)
++- [Baidu Unlimited-OCR](https://github.com/baidu/Unlimited-OCR)
++
++
++### Document Sources
++
++The sample documents used to develop and demonstrate the extraction pipeline were obtained from the following sources:
++
++1. Federal Aviation Administration, *FAA Form 337: Major Repair and Alteration*, 2006.
++2. D. G. Jackson, *Annual Report for EL 18/91 – Mangana, 30 May 1999 to 29 May 2000*, Defiance Mining NL, 2000.
++3. John McLennan, *Utah FORGE: Well 78B-32 Daily Drilling Reports and Logs*, 2021.
++4. Central Petroleum, *Palm Valley 13 Well Completion Report: Appendix F – Daily Drilling Reports*, 2018.
++5. Teikoku Oil, *Sunbird-1 Well Completion Report: Appendix 1 – Daily Drilling Reports*, 1994.
++6. Tri-Star Energy, *New Crown 1 Well Completion Report: Appendix 8 – Daily Drilling Reports*, 2014.
++7. Armour Energy, *Myrtle Basin 1 Well Completion Report Appendices: Daily Drilling Report*, 2013.
++
++
++---
++
++## Limitations
++
++The current extraction stage works best with text-based PDFs where the text can be selected or extracted.
++
++Image-only scans may require OCR before title matching can be performed.
++
++Each new report design may require a new file inside `Types/` or adjustments to an existing definition.
++
++---
++
++
++## License
++
++See [`LICENSE`](LICENSE) for licensing information.
+diff --git a/docs/UPSTREAM_requirements.txt b/docs/UPSTREAM_requirements.txt
+new file mode 100644
+index 0000000000000000000000000000000000000000..c7b0e4b8d27af56eda033eb8b386c74db93a6229
+--- /dev/null
++++ b/docs/UPSTREAM_requirements.txt
+@@ -0,0 +1,15 @@
++# Python dependencies for PDF splitting and table extraction
++
++pypdf>=4.2,<7
++pdfplumber>=0.11,<0.12
++pdf2image>=1.17,<2
++Pillow>=10.2,<12
++
++# System dependency (not installed by pip):
++# Poppler must be installed and `pdftoppm` must be available on PATH.
++#
++# macOS:
++#   brew install poppler
++#
++# Ubuntu / Debian:
++#   sudo apt-get install poppler-utils
+diff --git a/page.py b/page.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..0bcf73f10c52f67b9d506398586a65c556d13fe2
+--- /dev/null
++++ b/page.py
+@@ -0,0 +1,183 @@
++"""The page of the report table extractor, with the document and the layout on the left.
++
++The Tables tab runs ``extract_tables`` and shows the cropped sections and the annotated pages. The Benchmark tab runs ``benchmark`` and shows the method beside two simple benchmarks on held-out reports.
++"""
++
++import json
++
++import perdlit as pl
++
++from report_tables import DEFAULT_EXAMPLE, EXAMPLES, parse_layout
++from workflow import benchmark, example_layout, example_pdf, extract_tables, table_bundle
++
++NAMES = {"pipeline": "Pipeline", "title_band": "Title band", "table_finder": "Table finder"}
++
++
++def run_line(run: pl.Run, idle: str) -> None:
++    """The state of a run in words."""
++    if run.state == "running":
++        pl.caption("Running. The results fill in as the answers arrive.")
++    elif run.state == "error":
++        pl.markdown(f"**The run failed.** `{run.error}`")
++    elif run.state == "done" and run.started_at and run.finished_at:
++        pl.caption(f"Finished in {run.finished_at - run.started_at:.0f} s.")
++    elif run.state == "detached":
++        pl.caption("The page restarted during this run. Run it again for its results.")
++    else:
++        pl.caption(idle)
++
++
++def rows_of(run: pl.Run, kind: str) -> list:
++    return [row for row in run.outputs if isinstance(row, (list, tuple)) and row and row[0] == kind]
++
++
++# --------------------------------------------------------------------- sidebar
++document = None
++layout_problem = None
++with pl.sidebar:
++    pl.header("Document")
++    source = pl.radio("Source", ["Example document", "My file"], key="source")
++    example = DEFAULT_EXAMPLE
++    if source == "My file":
++        document = pl.get_data(
++            "PDF report",
++            type="json",
++            key="pdf",
++            help="A PDF with a text layer, stored as JSON records with the fields file, part, parts and base64. tools/to_json.py in the workflow's repository makes such a file from a PDF. Scanned pictures without text cannot be read.",
++        )
++        layout = pl.text_area("Layout", "", key="own_layout", height=220, monospace=True, help="One section title per line as printed in the report, with [page 2] lines for later pages. TITLE -- NEXT ends before NEXT, TITLE --- END ends after END, and TITLE /// L2 D2 picks numbered border lines.")
++        pages_per_report = pl.number_input("Pages per report (0 for one report)", 0, 20, 0, 1, key="own_pages")
++    else:
++        example = pl.selectbox("Example document", list(EXAMPLES), list(EXAMPLES).index(DEFAULT_EXAMPLE), key="example", help="Four bundled documents with several daily drilling reports, each with the layout of its template.")
++        chosen = EXAMPLES[example]
++        pl.caption(f"{chosen.well}. {chosen.source}. Terms of use: {chosen.terms}.")
++        layout = pl.text_area("Layout", chosen.layout_text(), key=f"layout_{example}", height=220, monospace=True, help="The section titles of the template. Edit them to see the effect.")
++        pages_per_report = pl.number_input("Pages per report", 1, 20, chosen.pages_per_report, 1, key=f"pages_{example}")
++    c1, c2 = pl.columns(2)
++    start_page = c1.number_input("First page", 1, 100000, 1, 1, key="start_page")
++    end_page = c2.number_input("Last page (0 for the end)", 0, 100000, 0, 1, key="end_page")
++    max_reports = pl.number_input("Reports to process (0 for all)", 0, 200, 3, 1, key="max_reports")
++    allow_missing = pl.checkbox("Crop the other sections when a title is missing", False, key="allow_missing")
++    trailing = pl.checkbox("Add a slice for the text below the last table", True, key="trailing")
++    save_files = pl.checkbox("Save the bundles as a ZIP file in my files", False, key="save_files")
++    if layout.strip():
++        try:
++            parse_layout(layout, 20)
++        except ValueError as error:
++            layout_problem = str(error)
++            pl.markdown(f"**The layout has a problem.** {layout_problem}")
++    no_document = source == "My file" and (document is None or not layout.strip())
++    args = {
++        **({} if document is None else {"data": document}),
++        "example": example,
++        "layout": layout,
++        "pages_per_report": int(pages_per_report),
++        "start_page": int(start_page),
++        "end_page": int(end_page),
++        "allow_missing": allow_missing,
++        "trailing_content": trailing,
++    }
++
++# ------------------------------------------------------------------------ page
++pl.title("Report table extractor")
++pl.markdown(
++    "Cuts the **daily drilling reports** of a PDF into one picture per titled section, such as the bit data, "
++    "the mud properties or the time log, so that an OCR model reads one table at a time. The sections come from "
++    "a **layout** with the titles of the report template, which are found in the text layer of the PDF."
++)
++if source == "My file" and document is None:
++    pl.caption("Choose a file with PDF report in the sidebar, or an example document.")
++elif source == "My file" and not layout.strip():
++    pl.caption("Write the layout of your report template in the sidebar.")
++
++tables_tab, bench_tab = pl.tabs(["Tables", "Benchmark"], key="tabs")
++
++with tables_tab:
++    run = pl.button(
++        "Extract the tables",
++        callable=extract_tables,
++        kwargs={**args, "max_reports": int(max_reports), "pictures": True, "save_files": save_files},
++        key="extract",
++        disabled=no_document or layout_problem is not None,
++    )
++    run_line(run, "A report takes one to two seconds, so three reports take about five seconds and the 59 reports of Palm Valley 13 about 90 seconds.")
++    starts = rows_of(run, "start")
++    pl.progress(run, total=starts[-1][1] if starts else None, field=1, where=(0, "report"), key="extract_progress")
++    m1, m2, m3 = pl.columns(3)
++    m1.metric("Reports", run, field=1, where=(0, "done"))
++    m2.metric("Complete reports", run, field=2, where=(0, "done"))
++    m3.metric("Slices", run, field=4, fmt=".0f", where=(0, "done"))
++    reports = rows_of(run, "report")
++    if reports:
++        pl.table([
++            {
++                "Report": r[1],
++                "Pages": r[2],
++                "State": r[3],
++                "Slices": int(r[4]),
++                "Problem": json.loads(r[8]).get("error", "") or ", ".join(json.loads(r[8]).get("missing_titles", [])),
++            }
++            for r in reports
++        ])
++    pl.feed(run, fields=[1, 2, 3, 4, 5, 6, 7], labels=["Report", "Page", "Section", "Left", "Top", "Right", "Bottom"], where=(0, "slice"), height=220, key="slices", empty="The sections appear as the reports are cut. Boxes are in pixels at 250 dpi.")
++    slices = [r for r in rows_of(run, "slice") if r[9]]
++    maps = [r for r in rows_of(run, "map") if r[9]]
++    if slices:
++        labels = [f"Report {r[1]}, page {r[2]}, {r[3]}" for r in slices]
++        picked = pl.selectbox("Section", labels, 0, key="picked_slice")
++        chosen_slice = slices[labels.index(picked)] if picked in labels else slices[0]
++        pl.image(chosen_slice[9], caption=chosen_slice[3])
++    if maps:
++        page_labels = [f"Report {r[1]}, page {r[2]}" for r in maps]
++        picked_page = pl.selectbox("Annotated page", page_labels, 0, key="picked_map")
++        chosen_map = maps[page_labels.index(picked_page)] if picked_page in page_labels else maps[0]
++        pl.image(chosen_map[9], caption="The sections in blue, as in map__all_tables.pdf of the original")
++    pl.subheader("Files")
++    report_number = pl.number_input("Report for the bundle", 1, 200, 1, 1, key="bundle_report")
++    bundled = pl.button(
++        "Make the table bundle",
++        callable=table_bundle,
++        kwargs={**args, "report": int(report_number), "allow_missing": True},
++        key="bundle",
++        type="secondary",
++        disabled=no_document or layout_problem is not None,
++    )
++    run_line(bundled, "Makes the table_bundle folder of the original for one report, with PNG crops at 250 dpi, in about five seconds.")
++    if bundled.state == "done" and isinstance(bundled.result, bytes):
++        pl.download("Download the bundle", lambda: bundled.result, filename=f"table_bundle_{int(report_number):03d}.zip", mime="application/zip", key="bundle_download")
++    if source != "My file":
++        pl.download("Download the example PDF", lambda: example_pdf(example), filename=f"{example}.pdf", mime="application/pdf", key="example_download")
++        pl.download("Download the example layout", lambda: example_layout(example).encode(), filename=f"{example}.txt", mime="text/plain", key="layout_download")
++
++with bench_tab:
++    pl.markdown(
++        "The layout of each example was written for one published report. The benchmark first checks that the "
++        "published crops come out again, and then cuts the **other reports** of the same documents, which played no "
++        "part in the layouts. There are no hand-drawn boxes, so the scores count titles and words. **Purity** is the "
++        "share of titles whose section holds its own title and no other title of the page. Two simple benchmarks run "
++        "on the same reports, a **title band** from each title down to the next title across the full page width, "
++        "and the **table finder** of pdfplumber with its defaults."
++    )
++    b1, b2 = pl.columns(2)
++    bench_example = b1.selectbox("Examples", ["all", *EXAMPLES], 0, key="bench_example")
++    bench_reports = b2.number_input("Held-out reports per example (0 for all)", 0, 100, 5, 1, key="bench_reports")
++    scored = pl.button("Run the benchmark", callable=benchmark, kwargs={"example": bench_example, "max_reports": int(bench_reports)}, key="benchmark")
++    run_line(scored, "With five held-out reports per example the run takes about 25 seconds, and with all 100 held-out reports about two minutes.")
++    g1, g2, g3 = pl.columns(3)
++    g1.metric("Pipeline purity, held out", scored, field=6, fmt=".3f", where=[(0, "summary"), (1, "all"), (3, "held_out"), (4, "pipeline")])
++    g2.metric("Title band purity", scored, field=6, fmt=".3f", where=[(0, "summary"), (1, "all"), (3, "held_out"), (4, "title_band")])
++    g3.metric("Table finder purity", scored, field=6, fmt=".3f", where=[(0, "summary"), (1, "all"), (3, "held_out"), (4, "table_finder")])
++    pl.feed(scored, fields=[1, 2, 5, 6, 7], labels=["Example", "Published report", "Slices matched", "Smallest IoU", "Largest shift (px)"], where=(0, "reproduction"), height=150, key="reproduction", empty="The reproduction of the published crops appears first.")
++    summary = rows_of(scored, "summary")
++    if summary:
++        pl.table([
++            {"Example": r[1], "Split": r[3], "Method": NAMES.get(r[4], r[4]), "Reports": r[2], "Recall": round(r[5], 3), "Purity": round(r[6], 3), "Coverage": round(r[7], 3), "Duplication": round(r[8], 3)}
++            for r in summary
++        ])
++    pl.caption(
++        "Results with all 100 held-out reports: purity 0.917 for the pipeline, 0.666 for the title band and 0.066 for the table finder. "
++        "The title band wins on the one-column Utah FORGE reports (0.958 against 0.854), and the pipeline wins on the multi-column templates. "
++        "Recall is 0.981 for all three, since they share the titles found in the text. 87 of the 100 held-out reports have all their titles."
++    )
++
++pl.caption("Method and examples from the PDF Report Table Extractor of Mohammad Hossein Najafi (Apache-2.0). The Utah FORGE report is CC BY 4.0. The reports of Tri-Star Energy, Armour Energy and Central Petroleum carry no stated terms.")
+diff --git a/pdf_files.py b/pdf_files.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..14f9d8d4d24c0ee10e5f7c3ebaa6d9fc6e750091
+--- /dev/null
++++ b/pdf_files.py
+@@ -0,0 +1,70 @@
++"""PDF reports from PERD's file manager.
++
++The file manager keeps files as JSON, so a PDF is stored there as a list of records that carry its bytes in base64 text, in order, such as ``[{"file": "report.pdf", "part": 0, "parts": 2, "base64": "JVBERi0..."}, ...]``. ``tools/to_json.py`` makes such a file from a PDF, and :func:`pdf_bytes` puts the PDF together again in the workflow.
++"""
++
++from __future__ import annotations
++
++import base64
++import binascii
++import json
++from pathlib import Path
++from typing import Any
++
++#: Characters of base64 text per record, about 48 KiB of PDF.
++PART = 65536
++#: The largest PDF put together from a file, in bytes.
++MAX_BYTES = 60 * 1024 * 1024
++HINT = "tools/to_json.py in this workflow's repository makes such a file from a PDF."
++
++
++def records_of_pdf(content: bytes, name: str) -> list[dict[str, Any]]:
++    """The records of a PDF for the file manager."""
++    text = base64.b64encode(content).decode("ascii")
++    parts = max(1, -(-len(text) // PART))
++    return [{"file": Path(name).name, "part": i, "parts": parts, "base64": text[i * PART:(i + 1) * PART]} for i in range(parts)]
++
++
++def json_text(records: list[dict[str, Any]]) -> str:
++    """Records as a JSON list with one record per line, which the file manager reads piece by piece."""
++    return "[\n" + ",\n".join(json.dumps(r) for r in records) + "\n]\n"
++
++
++def pdf_bytes(data: Any) -> bytes:
++    """The PDF of the file behind a ``WorkflowData``. A ``ValueError`` names the first wrong record."""
++    if not data.is_records:
++        raise ValueError(f"{data.name} is one JSON document, and the workflow needs a list of records with the parts of a PDF. {HINT}")
++    pieces: list[bytes] = []
++    size = 0
++    expected = None
++    for number, record in enumerate(data.records(), 1):
++        if not isinstance(record, dict) or not isinstance(record.get("base64"), str):
++            raise ValueError(f"Record {number} of {data.name} has no text field base64 with a part of the PDF. {HINT}")
++        part, parts = record.get("part"), record.get("parts")
++        if part is not None and part != number - 1:
++            raise ValueError(f"Record {number} of {data.name} holds part {part}, and the parts must come in order from 0.")
++        if parts is not None:
++            if expected is not None and parts != expected:
++                raise ValueError(f"Record {number} of {data.name} gives {parts} parts, and an earlier record gives {expected}.")
++            expected = parts
++        try:
++            piece = base64.b64decode(record["base64"], validate=True)
++        except (binascii.Error, ValueError):
++            raise ValueError(f"Record {number} of {data.name} holds text that is not base64.") from None
++        size += len(piece)
++        if size > MAX_BYTES:
++            raise ValueError(f"The PDF in {data.name} is larger than {MAX_BYTES // 2**20} MiB, the limit of the workflow. Split it first.")
++        pieces.append(piece)
++    if not pieces:
++        raise ValueError(f"{data.name} holds no records. {HINT}")
++    if expected is not None and expected != len(pieces):
++        raise ValueError(f"{data.name} holds {len(pieces)} parts of a PDF with {expected} parts. Make the file again with tools/to_json.py.")
++    content = b"".join(pieces)
++    if not content.lstrip()[:5].startswith(b"%PDF"):
++        raise ValueError(f"The parts in {data.name} do not make a PDF, since they do not start with %PDF.")
++    return content
++
++
++def pdf_of(pdf_file: bytes, data: Any) -> bytes:
++    """The PDF of a call: that of the user's file if one came with it, else ``pdf_file``."""
++    return pdf_file if data is None else pdf_bytes(data)
+diff --git a/perd.toml b/perd.toml
+new file mode 100644
+index 0000000000000000000000000000000000000000..7c04d9785e6a17382a1404d5ac5ef90eef24ce47
+--- /dev/null
++++ b/perd.toml
+@@ -0,0 +1,17 @@
++# PERD's build and Store settings for this workflow.
++# Guide: https://perd.app/docs/workflows/publishing/#compute-class-perdtoml
++
++[compute]
++# small is 2 vCPU and 8 GiB. The work runs on one core. Measured on a 4-core
++# machine, the main operation extract_tables takes about 5 s for its default
++# of three reports with pictures, and 82 s for all 59 reports of Palm Valley 13.
++# The worker peaks at 210 MB. benchmark takes 23 s with five held-out reports
++# per example and about 100 s with all 100 held-out reports.
++class = "small"
++
++[workflow]
++summary = "Cuts the daily drilling reports of a PDF into one picture per titled section, such as bit data, mud properties or the time log, from a layout of the template and the PDF text layer, ready for OCR."
++tags = ["oil-and-gas", "drilling", "daily-drilling-report", "pdf", "tables", "ocr", "document-processing", "legacy-records"]
++category = "Drilling"
++license = "Apache-2.0"
++homepage = "https://github.com/mhnajafi7/pdf-report-table-extractor"
+diff --git a/report_tables.py b/report_tables.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..a991f3b75399fa59cfec48b14ddaf0de7afb33fe
+--- /dev/null
++++ b/report_tables.py
+@@ -0,0 +1,543 @@
++"""Titled tables of daily drilling reports, found and cropped from the PDF text layer.
++
++This module wraps the pipeline of Mohammad Hossein Najafi in ``table_crop_bundle_pipeline.py`` so that it works on PDF bytes in memory, without Poppler and without an output folder. A layout, the text of a file in ``Types/``, lists the section titles of a report template page by page. The pipeline finds each title in the text layer, maps it to a table cell that pdfplumber detects, and closes the section at the next title below it, at an explicit end marker, or at numbered border lines.
++
++The module also scores the method on held-out reports and compares it with two simple benchmarks. It imports without PERD.
++"""
++
++from __future__ import annotations
++
++import base64
++import io
++import json
++import zipfile
++from dataclasses import asdict, dataclass
++from pathlib import Path
++from typing import Any, Iterator
++
++ROOT = Path(__file__).resolve().parent
++
++#: The largest PDF that the workflow reads, in bytes.
++MAX_PDF_BYTES = 60 * 1024 * 1024
++#: The most pages in one report.
++MAX_PAGES_PER_REPORT = 20
++#: The resolution of the coordinates and the crops, as in the original.
++DEFAULT_DPI = 250
++
++
++@dataclass(frozen=True)
++class Example:
++    """A bundled source document with its layout and the published report."""
++
++    key: str
++    well: str
++    pdf: str
++    layout: str
++    pages_per_report: int
++    published_report: int
++    source: str
++    terms: str
++
++    def pdf_bytes(self) -> bytes:
++        return (ROOT / self.pdf).read_bytes()
++
++    def layout_text(self) -> str:
++        return (ROOT / self.layout).read_text(encoding="utf-8-sig")
++
++    def published_bundle(self) -> Path:
++        stem = Path(self.pdf).stem
++        name = f"{stem}_{self.published_report:03d}"
++        return ROOT / "splits" / stem / name / "table_bundle" / "data__tables.json"
++
++
++EXAMPLES: dict[str, Example] = {
++    example.key: example
++    for example in (
++        Example(
++            "utah-forge-78b-32", "Utah FORGE 78B-32", "Docs/78B-32-DailyDrillingReports-6-27thru7-31.pdf",
++            "Types/type3.txt", 3, 5,
++            "J. McLennan, Utah FORGE: Well 78B-32 Daily Drilling Reports and Logs, 2021, Geothermal Data Repository of the US Department of Energy",
++            "CC BY 4.0",
++        ),
++        Example(
++            "new-crown-1", "New Crown 1", "Docs/Appendix_8_Daily_Drilling_Reports.pdf",
++            "Types/type2.txt", 1, 20,
++            "Tri-Star Energy, New Crown 1 Well Completion Report, Appendix 8, Daily Drilling Reports, 2014, an Australian well completion report",
++            "No terms stated by the operator",
++        ),
++        Example(
++            "myrtle-basin-1", "Myrtle Basin 1", "Docs/PR20140005_Daily_Drilling_Report.pdf",
++            "Types/type4.txt", 3, 20,
++            "Armour Energy, Myrtle Basin 1 Well Completion Report Appendices, Daily Drilling Report, 2013, an Australian well completion report",
++            "No terms stated by the operator",
++        ),
++        Example(
++            "palm-valley-13", "Palm Valley 13", "Docs/PR2019W019_Appendix_F_Daily_Drilling_Reports.pdf",
++            "Types/type1.txt", 1, 1,
++            "Central Petroleum, Palm Valley 13 Well Completion Report, Appendix F, Daily Drilling Reports, 2018, an Australian well completion report",
++            "No terms stated by the operator",
++        ),
++    )
++}
++DEFAULT_EXAMPLE = "utah-forge-78b-32"
++
++
++def example_of(key: str) -> Example:
++    """The bundled example with the key ``key``."""
++    if key not in EXAMPLES:
++        raise ValueError(f"example must be one of {', '.join(EXAMPLES)}, not {key!r}.")
++    return EXAMPLES[key]
++
++
++# ---------------------------------------------------------------- the pipeline
++def _pipeline():
++    import table_crop_bundle_pipeline as pipeline
++
++    return pipeline
++
++
++class _Text:
++    """Layout text in the place of a TXT path, for ``load_titles_from_txt``."""
++
++    def __init__(self, text: str):
++        self._text = text
++
++    def read_text(self, encoding: str | None = None) -> str:
++        return self._text
++
++
++def config_of(dpi: int = DEFAULT_DPI, allow_missing: bool = False, trailing: bool = True):
++    """The settings of the original pipeline, with its defaults."""
++    if not 72 <= dpi <= 400:
++        raise ValueError(f"dpi must lie between 72 and 400, not {dpi}.")
++    return _pipeline().PipelineConfig(
++        target_dpi=int(dpi),
++        allow_missing_titles=bool(allow_missing),
++        use_text_cache=False,
++        extract_trailing_content=bool(trailing),
++    )
++
++
++def parse_layout(text: str, page_count: int) -> list[list[Any]]:
++    """The title requests of a layout, one list per page of a report.
++
++    A ``ValueError`` names the problem, such as a page that the report does not have.
++    """
++    if not text or not text.strip():
++        raise ValueError("The layout is empty. Give one section title per line, with [page N] lines for later pages.")
++    if len(text) > 20000:
++        raise ValueError("The layout is longer than 20,000 characters. A report template needs a few dozen titles.")
++    try:
++        return _pipeline().load_titles_from_txt(_Text(text), page_count)
++    except ValueError as error:
++        raise ValueError(f"The layout cannot be read. {error}") from None
++
++
++def check_pdf(content: bytes) -> None:
++    """Raise ``ValueError`` unless ``content`` looks like a PDF of a usable size."""
++    if not content:
++        raise ValueError("The PDF is empty. Choose an example or a file.")
++    if len(content) > MAX_PDF_BYTES:
++        raise ValueError(f"The PDF has {len(content) / 2**20:.0f} MiB, and the workflow reads {MAX_PDF_BYTES // 2**20} MiB at most. Split it first.")
++    if not content.lstrip()[:5].startswith(b"%PDF"):
++        raise ValueError("The file is no PDF. Its content does not start with %PDF.")
++
++
++def _quiet_pypdf() -> None:
++    import logging
++
++    logging.getLogger("pypdf").setLevel(logging.ERROR)
++
++
++def page_count_of(content: bytes) -> int:
++    from pypdf import PdfReader
++
++    _quiet_pypdf()
++    check_pdf(content)
++    try:
++        return len(PdfReader(io.BytesIO(content)).pages)
++    except Exception as error:  # noqa: BLE001 - pypdf raises many kinds
++        raise ValueError(f"The PDF cannot be read: {error}") from None
++
++
++def split_reports(content: bytes, pages_per_report: int, start: int = 1, end: int = 0) -> list[bytes]:
++    """The reports of a document with several reports, as PDF bytes, as ``splitpdfs.py`` cuts them.
++
++    ``start`` and ``end`` are page numbers from 1, and ``end`` 0 stands for the last page.
++    """
++    from pypdf import PdfReader, PdfWriter
++
++    total = page_count_of(content)
++    if not 1 <= pages_per_report <= MAX_PAGES_PER_REPORT:
++        raise ValueError(f"pages_per_report must lie between 1 and {MAX_PAGES_PER_REPORT}, not {pages_per_report}.")
++    end = total if end in (0, None) else end
++    if not 1 <= start <= total:
++        raise ValueError(f"start_page must lie between 1 and {total}, the pages of the PDF, not {start}.")
++    if not start <= end <= total:
++        raise ValueError(f"end_page must lie between start_page {start} and {total}, or be 0 for the last page, not {end}.")
++    reader = PdfReader(io.BytesIO(content))
++    reports = []
++    for first in range(start - 1, end, pages_per_report):
++        writer = PdfWriter()
++        for page in range(first, min(first + pages_per_report, end)):
++            writer.add_page(reader.pages[page])
++        out = io.BytesIO()
++        writer.write(out)
++        reports.append(out.getvalue())
++    return reports
++
++
++def _text_layer(pdf: Any, config: Any) -> list[Any]:
++    """``extract_text_layer`` of the original, on an open pdfplumber document."""
++    p = _pipeline()
++    scale = config.target_dpi / config.pdf_coordinate_dpi
++    pages = []
++    for page in pdf.pages:
++        words = page.extract_words(use_text_flow=False, keep_blank_chars=False, x_tolerance=2, y_tolerance=2) or []
++        segments = []
++        for visual_line in p.group_words_by_visual_line(words, config.line_y_tolerance_points):
++            for segment_words in p.split_line_on_large_gaps(visual_line, config.horizontal_gap_split_points):
++                segment = p.segment_to_text_segment(segment_words, scale)
++                if segment is not None:
++                    segments.append(segment)
++        segments.sort(key=lambda item: (item.bbox[1], item.bbox[0]))
++        scaled = sorted((p.scale_pdf_word(word, scale) for word in words), key=lambda w: (float(w["top"]), float(w["x0"])))
++        pages.append(p.PageText(text_segments=segments, words=scaled))
++    return pages
++
++
++def _cells(pdf: Any, config: Any) -> tuple[list, list]:
++    """``find_cells_and_page_sizes`` of the original, on an open pdfplumber document."""
++    scale = config.target_dpi / config.pdf_coordinate_dpi
++    cells, sizes = [], []
++    for page in pdf.pages:
++        cells.append([[float(c) * scale for c in cell] for cell in page.debug_tablefinder().cells])
++        sizes.append([float(page.width) * scale, float(page.height) * scale])
++    return cells, sizes
++
++
++def find_sections(content: bytes, layout: str, config: Any = None) -> dict[str, Any]:
++    """The sections of one report, as the original writes them to ``data__tables.json``.
++
++    The answer holds ``tables``, ``trailing_content_slices``, ``all_slices`` (both in reading order), ``missing_titles``, ``missing_end_markers`` and ``page_count``. Boxes are in pixels at ``config.target_dpi``, measured from the top left corner of the page. A ``RuntimeError`` reports titles that are missing while ``config.allow_missing_titles`` is off, or a page without a text layer.
++    """
++    import pdfplumber
++
++    p = _pipeline()
++    config = config or config_of()
++    check_pdf(content)
++    with pdfplumber.open(io.BytesIO(content)) as pdf:
++        page_count = len(pdf.pages)
++        titles = parse_layout(layout, page_count)
++        text_pages = _text_layer(pdf, config)
++        p.validate_text_layer_strength(text_pages, titles, config)
++        cells, sizes = _cells(pdf, config)
++    title_cells, missing, missing_markers = p.find_title_cells(text_pages, cells, titles, config)
++    title_cells, lanes, guide_tops = p.expand_title_cell_widths(title_cells, cells, sizes, config)
++    tables = p.compute_table_records(title_cells, cells, sizes, lanes, config)
++    trailing = p.compute_trailing_content_records(text_pages, tables, cells, sizes, config)
++    slices = sorted([*tables, *trailing], key=lambda item: int(item["sequence"]))
++    for record in slices:
++        record["crop_path"] = record["crop_filename"]
++    return {
++        "pipeline": "single_folder_table_bundle_v9_txt_line_selectors",
++        "pipeline_version": p.PIPELINE_VERSION,
++        "config": asdict(config),
++        "page_count": page_count,
++        "page_sizes": sizes,
++        "titles_per_page": p.title_requests_to_json(titles),
++        "missing_titles": missing,
++        "missing_end_markers": missing_markers,
++        "column_lanes_by_page": {str(k + 1): v for k, v in lanes.items()},
++        "tables": tables,
++        "table_count": len(tables),
++        "trailing_content_slices": trailing,
++        "trailing_content_count": len(trailing),
++        "all_slices": slices,
++        "slice_count": len(slices),
++        "_text_pages": text_pages,
++        "_cells": cells,
++    }
++
++
++def public(result: dict[str, Any]) -> dict[str, Any]:
++    """The answer of :func:`find_sections` without the private parts, ready for JSON."""
++    return {k: v for k, v in result.items() if not k.startswith("_")}
++
++
++# ------------------------------------------------------------------ rendering
++def render_pages(content: bytes, dpi: int = DEFAULT_DPI, pages: list[int] | None = None) -> Iterator[tuple[int, Any]]:
++    """``(page index, PIL image)`` of the pages of a PDF, rendered with PDFium."""
++    import pypdfium2 as pdfium
++
++    document = pdfium.PdfDocument(content)
++    try:
++        for index in range(len(document)) if pages is None else pages:
++            page = document[index]
++            try:
++                yield index, page.render(scale=dpi / 72.0).to_pil().convert("RGB")
++            finally:
++                page.close()
++    finally:
++        document.close()
++
++
++def crop_box(record: dict[str, Any], size: tuple[int, int], padding: int = 3) -> list[int]:
++    """The padded and clamped crop of a slice, as ``save_crops_and_all_tables_map`` cuts it."""
++    return _pipeline().clamp_bbox(
++        [float(record["table_bbox"][0]) - padding, float(record["table_bbox"][1]) - padding,
++         float(record["table_bbox"][2]) + padding, float(record["table_bbox"][3]) + padding],
++        size[0], size[1],
++    )
++
++
++def crops(content: bytes, result: dict[str, Any]) -> Iterator[tuple[dict[str, Any], Any]]:
++    """``(slice, PIL image)`` for all slices of a report, in reading order."""
++    config = result["config"]
++    by_page: dict[int, list] = {}
++    for record in result["all_slices"]:
++        by_page.setdefault(record["page_number"], []).append(record)
++    images = dict(render_pages(content, config["target_dpi"], sorted(by_page)))
++    for record in result["all_slices"]:
++        image = images[record["page_number"]]
++        box = crop_box(record, image.size, config["crop_padding_pixels"])
++        record["crop_bbox_with_padding"] = list(box)
++        yield record, image.crop(box)
++
++
++def annotated_pages(content: bytes, result: dict[str, Any], dpi: int | None = None) -> Iterator[tuple[int, Any]]:
++    """The pages with the slices drawn in blue and labelled, as ``map__all_tables.pdf`` shows them."""
++    p = _pipeline()
++    config = result["config"]
++    dpi = dpi or config["target_dpi"]
++    factor = dpi / config["target_dpi"]
++    font = p.load_annotation_font(max(14, int(dpi) // 14))
++    by_page: dict[int, list] = {}
++    for record in result["all_slices"]:
++        by_page.setdefault(record["page_number"], []).append(record)
++    for index, image in render_pages(content, dpi, sorted(by_page)):
++        for record in by_page[index]:
++            scaled = {**record, "table_bbox": [v * factor for v in record["table_bbox"]]}
++            p.draw_table_annotation(image, scaled, font)
++        yield index, image
++
++
++def png_bytes(image: Any) -> bytes:
++    out = io.BytesIO()
++    image.save(out, format="PNG", optimize=True)
++    return out.getvalue()
++
++
++def data_uri(image: Any, max_width: int = 900, kind: str = "PNG") -> str:
++    """A picture as a data URI, scaled down to ``max_width`` pixels for a page."""
++    if image.width > max_width:
++        image = image.resize((max_width, max(1, round(image.height * max_width / image.width))))
++    out = io.BytesIO()
++    if kind == "JPEG":
++        image.save(out, format="JPEG", quality=80)
++        return "data:image/jpeg;base64," + base64.b64encode(out.getvalue()).decode()
++    image.save(out, format="PNG", optimize=True)
++    return "data:image/png;base64," + base64.b64encode(out.getvalue()).decode()
++
++
++def bundle(content: bytes, result: dict[str, Any], name: str = "report") -> bytes:
++    """A ZIP file of the ``table_bundle`` folder of the original, with the crops, the map and the metadata."""
++    out = io.BytesIO()
++    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as archive:
++        for record, image in crops(content, result):
++            archive.writestr(f"{name}/table_bundle/{record['crop_filename']}", png_bytes(image))
++        pages = [image for _, image in annotated_pages(content, result)]
++        if pages:
++            buffer = io.BytesIO()
++            pages[0].save(buffer, format="PDF", save_all=True, append_images=pages[1:], resolution=float(result["config"]["target_dpi"]))
++            archive.writestr(f"{name}/table_bundle/map__all_tables.pdf", buffer.getvalue())
++        archive.writestr(f"{name}/table_bundle/data__tables.json", json.dumps(public(result), indent=2, ensure_ascii=False))
++        archive.writestr(f"{name}/{name}.pdf", content)
++    return out.getvalue()
++
++
++# ----------------------------------------------------------------- evaluation
++def _center(box: list[float]) -> tuple[float, float]:
++    return (box[0] + box[2]) / 2, (box[1] + box[3]) / 2
++
++
++def _inside(point: tuple[float, float], box: list[float]) -> bool:
++    return box[0] <= point[0] <= box[2] and box[1] <= point[1] <= box[3]
++
++
++def iou(a: list[float], b: list[float]) -> float:
++    """The intersection over union of two boxes."""
++    left, top, right, bottom = max(a[0], b[0]), max(a[1], b[1]), min(a[2], b[2]), min(a[3], b[3])
++    inter = max(0.0, right - left) * max(0.0, bottom - top)
++    union = (a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - inter
++    return inter / union if union > 0 else 0.0
++
++
++def reference_titles(result: dict[str, Any]) -> dict[int, list[dict[str, Any]]]:
++    """The titles found in the text layer, by page, with the box of their words and of their end marker."""
++    found: dict[int, list] = {}
++    for record in result["tables"]:
++        found.setdefault(record["page_number"], []).append({
++            "title": record["title"],
++            "occurrence": record["occurrence_index"],
++            "text": record["title_text_bbox"],
++            "marker": record.get("end_marker_text_bbox") if record.get("end_marker_mode") == "inclusive" else None,
++        })
++    return found
++
++
++def band_baseline(result: dict[str, Any]) -> list[dict[str, Any]]:
++    """The first benchmark, a full-width band from each title down to the next title below it."""
++    sizes = result["page_sizes"]
++    boxes = []
++    for page, titles in reference_titles(result).items():
++        tops = sorted(t["text"][1] for t in titles)
++        for title in titles:
++            top = title["text"][1]
++            below = [y for y in tops if y > top + 2]
++            bottom = min(below) - 1 if below else sizes[page][1]
++            boxes.append({"page": page, "title": title["title"], "occurrence": title["occurrence"], "box": [0.0, top - 2, sizes[page][0], bottom]})
++    return boxes
++
++
++def table_finder_baseline(content: bytes, result: dict[str, Any]) -> list[dict[str, Any]]:
++    """The second benchmark, the table of pdfplumber's default detector that holds the title."""
++    import pdfplumber
++
++    scale = result["config"]["target_dpi"] / 72.0
++    titles = reference_titles(result)
++    boxes = []
++    with pdfplumber.open(io.BytesIO(content)) as pdf:
++        for page, page_titles in titles.items():
++            tables = [[v * scale for v in t.bbox] for t in pdf.pages[page].find_tables()]
++            for title in page_titles:
++                point = _center(title["text"])
++                holding = [t for t in tables if _inside(point, t)]
++                if holding:
++                    best = min(holding, key=lambda t: (t[2] - t[0]) * (t[3] - t[1]))
++                    boxes.append({"page": page, "title": title["title"], "occurrence": title["occurrence"], "box": best})
++    return boxes
++
++
++def method_boxes(result: dict[str, Any]) -> list[dict[str, Any]]:
++    return [{"page": r["page_number"], "title": r["title"], "occurrence": r["occurrence_index"], "box": r["table_bbox"]} for r in result["tables"]]
++
++
++def score_boxes(result: dict[str, Any], boxes: list[dict[str, Any]], extra: list[list[Any]] = ()) -> dict[str, Any]:
++    """The quality of the sections of one report, without hand-drawn boxes.
++
++    ``recall`` is the share of the requested titles with a section. ``purity`` is the share of the requested titles whose section holds its own title and no other title of the page, apart from its own inclusive end marker. ``coverage`` is the share of the words on the titled pages that lie in a section or in ``extra`` slices, and ``duplication`` the share of the words that lie in two sections or more.
++    """
++    requested = sum(len(page) for page in result["titles_per_page"])
++    titles = reference_titles(result)
++    pure = 0
++    for box in boxes:
++        page_titles = titles.get(box["page"], [])
++        own = next((t for t in page_titles if t["title"] == box["title"] and t["occurrence"] == box["occurrence"]), None)
++        if own is None or not _inside(_center(own["text"]), box["box"]):
++            continue
++        others = [t for t in page_titles if t is not own and _inside(_center(t["text"]), box["box"])]
++        if own["marker"] is not None:
++            others = [t for t in others if iou(t["text"], own["marker"]) < 0.5]
++        pure += not others
++    text_pages = result["_text_pages"]
++    titled = [i for i, page in enumerate(result["titles_per_page"]) if page]
++    words = covered = doubled = 0
++    for page in titled:
++        page_boxes = [b["box"] for b in boxes if b["page"] == page] + [e[1] for e in extra if e[0] == page]
++        for word in text_pages[page].words:
++            if not str(word.get("text", "")).strip():
++                continue
++            point = ((word["x0"] + word["x1"]) / 2, (word["top"] + word["bottom"]) / 2)
++            hits = sum(_inside(point, b) for b in page_boxes)
++            words += 1
++            covered += hits >= 1
++            doubled += hits >= 2
++    return {
++        "requested": requested,
++        "sections": len(boxes),
++        "recall": len(boxes) / requested if requested else 0.0,
++        "purity": pure / requested if requested else 0.0,
++        "coverage": covered / words if words else 0.0,
++        "duplication": doubled / words if words else 0.0,
++    }
++
++
++METHODS = ("pipeline", "title_band", "table_finder")
++
++
++def score_report(content: bytes, layout: str, dpi: int = DEFAULT_DPI) -> dict[str, dict[str, Any]]:
++    """The scores of the pipeline and of the two benchmarks on one report, with missing titles allowed."""
++    result = find_sections(content, layout, config_of(dpi, allow_missing=True, trailing=True))
++    trailing = [[r["page_number"], r["table_bbox"]] for r in result["trailing_content_slices"]]
++    scores = {
++        "pipeline": score_boxes(result, method_boxes(result), trailing),
++        "title_band": score_boxes(result, band_baseline(result)),
++        "table_finder": score_boxes(result, table_finder_baseline(content, result)),
++    }
++    missing = [m["title"] for m in result["missing_titles"]]
++    for value in scores.values():
++        value["missing"] = missing
++    return scores
++
++
++def reproduce(example: Example, dpi: int = DEFAULT_DPI) -> dict[str, Any]:
++    """Compare the slices of the published report of an example with those computed now.
++
++    The published report is the PDF that the original keeps next to its bundle in ``splits/``. For Palm Valley 13 that PDF has Letter pages, while the bundled document has A4 pages, so the reproduction reads the PDF in ``splits/``.
++    """
++    bundle_json = example.published_bundle()
++    published = json.loads(bundle_json.read_text(encoding="utf-8"))
++    content = next(bundle_json.parent.parent.glob("*.pdf")).read_bytes()
++    result = find_sections(content, example.layout_text(), config_of(dpi))
++    old = {(s["page"], s["title"], s.get("occurrence_index", 0)): s["table_bbox"] for s in published["all_slices"]}
++    new = {(s["page"], s["title"], s.get("occurrence_index", 0)): s["table_bbox"] for s in result["all_slices"]}
++    shared = [k for k in old if k in new]
++    return {
++        "example": example.key,
++        "published": len(old),
++        "computed": len(new),
++        "matched": len(shared),
++        "min_iou": min((iou(old[k], new[k]) for k in shared), default=0.0),
++        "max_shift_px": max((max(abs(a - b) for a, b in zip(old[k], new[k])) for k in shared), default=0.0),
++    }
++
++
++def evaluate(examples: list[str] | None = None, max_reports: int = 0, dpi: int = DEFAULT_DPI) -> Iterator[dict[str, Any]]:
++    """Score the three methods on the reports of the bundled examples, one report at a time.
++
++    The published report of an example served to write its layout, so it is the development split, and all other reports of the document are held out. ``max_reports`` limits the held-out reports per example, evenly spread, and 0 takes them all.
++    """
++    for key in examples or list(EXAMPLES):
++        example = example_of(key)
++        reports = split_reports(example.pdf_bytes(), example.pages_per_report)
++        layout = example.layout_text()
++        held = [n for n in range(1, len(reports) + 1) if n != example.published_report]
++        if max_reports and len(held) > max_reports:
++            step = len(held) / max_reports
++            held = [held[int(i * step)] for i in range(max_reports)]
++        for number in [example.published_report, *held]:
++            split = "development" if number == example.published_report else "held_out"
++            try:
++                scores = score_report(reports[number - 1], layout, dpi)
++            except (RuntimeError, ValueError) as error:
++                scores = {m: {"requested": 0, "sections": 0, "recall": 0.0, "purity": 0.0, "coverage": 0.0, "duplication": 0.0, "missing": [], "error": str(error)} for m in METHODS}
++            yield {"example": key, "report": number, "split": split, "reports": len(reports), "scores": scores}
++
++
++def summarise(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
++    """The mean scores by example, split and method, weighted by report."""
++    groups: dict[tuple, list] = {}
++    for row in rows:
++        for method, score in row["scores"].items():
++            groups.setdefault((row["example"], row["split"], method), []).append(score)
++            groups.setdefault(("all", row["split"], method), []).append(score)
++    out = []
++    for (example, split, method), scores in groups.items():
++        n = len(scores)
++        out.append({
++            "example": example, "split": split, "method": method, "reports": n,
++            **{k: sum(s[k] for s in scores) / n for k in ("recall", "purity", "coverage", "duplication")},
++            "complete_reports": sum(1 for s in scores if not s["missing"] and not s.get("error")),
++        })
++    return out
+diff --git a/requirements.txt b/requirements.txt
+index c7b0e4b8d27af56eda033eb8b386c74db93a6229..5a8fc608baa2a3d8a33d571a623e47bcb5262e25 100644
+--- a/requirements.txt
++++ b/requirements.txt
+@@ -1,15 +1,10 @@
+-# Python dependencies for PDF splitting and table extraction
+-
+-pypdf>=4.2,<7
+-pdfplumber>=0.11,<0.12
+-pdf2image>=1.17,<2
+-Pillow>=10.2,<12
+-
+-# System dependency (not installed by pip):
+-# Poppler must be installed and `pdftoppm` must be available on PATH.
+-#
+-# macOS:
+-#   brew install poppler
+-#
+-# Ubuntu / Debian:
+-#   sudo apt-get install poppler-utils
++# The workflow's own Python dependencies. The build installs perd-worker
++# itself, so it is not listed here. PDFium, through pypdfium2, renders the
++# pages, so Poppler is not needed. pdf2image stays because the original
++# pipeline module imports it, although the workflow never calls it.
++pdfplumber==0.11.9
++pdfminer.six==20251230
++pypdfium2==5.16.1
++pypdf==6.21.4
++Pillow==11.3.0
++pdf2image==1.17.0
+diff --git a/tests/conftest.py b/tests/conftest.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..8982b6e723c8f9c8eb6cfa4a95bdec6838e8abcf
+--- /dev/null
++++ b/tests/conftest.py
+@@ -0,0 +1,5 @@
++import sys
++from pathlib import Path
++
++# The workflow and the page import as top-level modules, as on PERD.
++sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+diff --git a/tests/test_pdf_files.py b/tests/test_pdf_files.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..54d9308a7610bf896fa2bb0dcf009ad3be1b9ba0
+--- /dev/null
++++ b/tests/test_pdf_files.py
+@@ -0,0 +1,50 @@
++"""Tests of PDF files from PERD's file manager and of tools/to_json.py."""
++
++import json
++import subprocess
++import sys
++from pathlib import Path
++
++import pytest
++from perd_worker import WorkflowData
++
++from pdf_files import PART, json_text, pdf_bytes, pdf_of, records_of_pdf
++
++ROOT = Path(__file__).resolve().parents[1]
++PDF = ROOT / "Docs" / "Appendix_8_Daily_Drilling_Reports.pdf"
++
++
++def test_a_pdf_goes_through_json_and_back():
++    content = PDF.read_bytes()
++    records = records_of_pdf(content, "report.pdf")
++    assert len(records) > 1 and len(records[0]["base64"]) == PART
++    data = WorkflowData.from_bytes(json_text(records).encode(), name="report.json")
++    assert pdf_bytes(data) == content
++    assert pdf_of(b"", data) == content
++    assert pdf_of(b"%PDF-x", None) == b"%PDF-x"
++
++
++def test_wrong_records_are_named():
++    good = records_of_pdf(b"%PDF-1.4 tiny", "a.pdf")
++    with pytest.raises(ValueError, match="no text field base64"):
++        pdf_bytes(WorkflowData.from_records([{"x": 1}], name="f.json"))
++    with pytest.raises(ValueError, match="not base64"):
++        pdf_bytes(WorkflowData.from_records([{"part": 0, "base64": "%%%"}], name="f.json"))
++    with pytest.raises(ValueError, match="do not make a PDF"):
++        pdf_bytes(WorkflowData.from_records([{"part": 0, "base64": "aGVsbG8="}], name="f.json"))
++    with pytest.raises(ValueError, match="parts of a PDF with 3 parts"):
++        pdf_bytes(WorkflowData.from_records([{**good[0], "parts": 3}], name="f.json"))
++    with pytest.raises(ValueError, match="in order"):
++        pdf_bytes(WorkflowData.from_records([{**good[0], "part": 1}], name="f.json"))
++    with pytest.raises(ValueError, match="one JSON document"):
++        pdf_bytes(WorkflowData.from_bytes(b'{"a": 1}', name="f.json"))
++
++
++def test_the_tool_writes_a_file_that_the_workflow_reads(tmp_path):
++    target = tmp_path / "report.json"
++    done = subprocess.run([sys.executable, str(ROOT / "tools" / "to_json.py"), str(PDF), str(target)], capture_output=True, text=True)
++    assert done.returncode == 0, done.stderr
++    records = json.loads(target.read_text())
++    assert records[0]["file"] == PDF.name
++    data = WorkflowData.from_bytes(target.read_bytes(), name="report.json")
++    assert pdf_bytes(data) == PDF.read_bytes()
+diff --git a/tests/test_perd_checks.py b/tests/test_perd_checks.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..7d76b5e4b00b1a2a0d9e74994c8056f10ee14892
+--- /dev/null
++++ b/tests/test_perd_checks.py
+@@ -0,0 +1,44 @@
++"""PERD's pre-publish checks, run locally. Copy this file unchanged."""
++
++import tomllib
++from pathlib import Path
++
++from perd_worker.compiler import compile_contract
++
++import workflow
++
++ROOT = Path(__file__).resolve().parents[1]
++
++
++def test_the_operations_compile_as_on_perd():
++    assert workflow.workflow.ops
++    assert compile_contract("rework", workflow.workflow) is not None
++
++
++def test_perd_toml_passes_the_build_schema():
++    data = tomllib.loads((ROOT / "perd.toml").read_text())
++    assert set(data) <= {"compute", "workflow"}
++    assert set(data["compute"]) <= {"class", "disk"}
++    assert data["compute"]["class"] in {"small", "medium", "large", "gpu_t4"}
++    meta = data["workflow"]
++    assert set(meta) <= {"summary", "tags", "category", "license", "homepage"}
++    assert 0 < len(meta["summary"]) <= 500
++    assert len(meta["tags"]) <= 12 and all(len(tag) <= 32 for tag in meta["tags"])
++    assert all(len(meta.get(key, "")) <= 200 for key in ("category", "license", "homepage"))
++
++
++def test_the_requirements_leave_perd_worker_to_the_build():
++    lines = (ROOT / "requirements.txt").read_text().splitlines()
++    assert not any(line.strip().lower().startswith(("perd-worker", "perd_worker")) for line in lines)
++
++
++def test_the_icon_is_within_the_limit():
++    icon = ROOT / "favicon.ico"
++    assert not icon.exists() or icon.stat().st_size <= 256 * 1024
++
++
++def test_the_page_renders_and_runs_an_operation():
++    from perdlit._script import check_page
++
++    summary = check_page("page", "workflow")
++    assert summary["buttons"]
+diff --git a/tests/test_report_tables.py b/tests/test_report_tables.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..b2d157b82c68cdf782cf117339f9296fc93b9bb1
+--- /dev/null
++++ b/tests/test_report_tables.py
+@@ -0,0 +1,107 @@
++"""Tests of the method, without PERD."""
++
++import io
++import json
++import zipfile
++
++import pytest
++
++import report_tables as rt
++
++
++@pytest.mark.parametrize("key", list(rt.EXAMPLES))
++def test_the_published_crops_are_reproduced(key):
++    found = rt.reproduce(rt.EXAMPLES[key])
++    assert found["published"] == found["computed"] == found["matched"] > 10
++    assert found["min_iou"] == pytest.approx(1.0)
++    assert found["max_shift_px"] < 0.01
++
++
++def test_the_examples_split_into_their_reports():
++    counts = {key: len(rt.split_reports(e.pdf_bytes(), e.pages_per_report)) for key, e in rt.EXAMPLES.items()}
++    assert counts == {"utah-forge-78b-32": 5, "new-crown-1": 20, "myrtle-basin-1": 20, "palm-valley-13": 59}
++
++
++def test_a_page_range_limits_the_reports():
++    content = rt.EXAMPLES["new-crown-1"].pdf_bytes()
++    assert len(rt.split_reports(content, 1, 3, 7)) == 5
++    assert len(rt.split_reports(content, 2, 1, 0)) == 10
++    with pytest.raises(ValueError, match="end_page"):
++        rt.split_reports(content, 1, 5, 3)
++    with pytest.raises(ValueError, match="pages_per_report"):
++        rt.split_reports(content, 0)
++
++
++def test_the_sections_of_a_report_follow_the_layout():
++    example = rt.EXAMPLES["new-crown-1"]
++    report = rt.split_reports(example.pdf_bytes(), 1)[4]
++    result = rt.find_sections(report, example.layout_text())
++    assert result["missing_titles"] == []
++    titles = [t["title"] for t in result["tables"]]
++    assert titles[:3] == ["WELL", "CASING DATA", "TIME DISTRIBUTION"]
++    for record in result["tables"]:
++        left, top, right, bottom = record["table_bbox"]
++        assert 0 <= left < right <= result["page_sizes"][0][0]
++        assert 0 <= top < bottom <= result["page_sizes"][0][1]
++    json.dumps(rt.public(result))
++
++
++def test_a_missing_title_stops_unless_allowed():
++    example = rt.EXAMPLES["new-crown-1"]
++    report = rt.split_reports(example.pdf_bytes(), 1)[0]
++    layout = example.layout_text() + "\nNO SUCH SECTION ANYWHERE\n"
++    with pytest.raises(RuntimeError, match="could not be mapped"):
++        rt.find_sections(report, layout)
++    result = rt.find_sections(report, layout, rt.config_of(allow_missing=True))
++    assert [m["title"] for m in result["missing_titles"]] == ["NO SUCH SECTION ANYWHERE"]
++    assert result["table_count"] == 14
++
++
++def test_wrong_input_is_named():
++    with pytest.raises(ValueError, match="empty"):
++        rt.check_pdf(b"")
++    with pytest.raises(ValueError, match="no PDF"):
++        rt.check_pdf(b"hello")
++    with pytest.raises(ValueError, match="nonexistent PDF pages"):
++        rt.parse_layout("[page 4]\nWELL", 1)
++    with pytest.raises(ValueError, match="layout is empty"):
++        rt.parse_layout("  ", 1)
++    with pytest.raises(ValueError, match="dpi"):
++        rt.config_of(dpi=20)
++    with pytest.raises(ValueError, match="example must be"):
++        rt.example_of("nowhere")
++
++
++def test_crops_and_the_bundle_hold_pictures_of_the_sections():
++    example = rt.EXAMPLES["utah-forge-78b-32"]
++    report = rt.split_reports(example.pdf_bytes(), 3)[0]
++    result = rt.find_sections(report, example.layout_text())
++    pictures = list(rt.crops(report, result))
++    assert len(pictures) == result["slice_count"]
++    record, image = pictures[0]
++    box = record["crop_bbox_with_padding"]
++    assert image.size == (box[2] - box[0], box[3] - box[1])
++    assert image.convert("L").getextrema()[0] < 100  # dark text inside
++    names = zipfile.ZipFile(io.BytesIO(rt.bundle(report, result, "r1"))).namelist()
++    assert "r1/table_bundle/data__tables.json" in names
++    assert "r1/table_bundle/map__all_tables.pdf" in names
++    assert sum(n.endswith(".png") for n in names) == result["slice_count"]
++
++
++def test_the_scores_reward_pure_sections():
++    example = rt.EXAMPLES["myrtle-basin-1"]
++    report = rt.split_reports(example.pdf_bytes(), 3)[1]
++    scores = rt.score_report(report, example.layout_text())
++    assert scores["pipeline"]["recall"] == 1.0
++    assert scores["pipeline"]["purity"] == 1.0
++    assert scores["pipeline"]["duplication"] == 0.0
++    assert scores["title_band"]["purity"] < 0.7
++    assert scores["table_finder"]["purity"] < 0.2
++
++
++def test_the_evaluation_separates_development_and_held_out_reports():
++    rows = list(rt.evaluate(["new-crown-1"], max_reports=2))
++    assert [(r["report"], r["split"]) for r in rows] == [(20, "development"), (1, "held_out"), (10, "held_out")]
++    summary = rt.summarise(rows)
++    held = {s["method"]: s for s in summary if s["example"] == "all" and s["split"] == "held_out"}
++    assert held["pipeline"]["purity"] > held["title_band"]["purity"] > held["table_finder"]["purity"]
+diff --git a/tests/test_workflow.py b/tests/test_workflow.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..884aed8f9c8b6e90c7487aa009316acdc1d1d365
+--- /dev/null
++++ b/tests/test_workflow.py
+@@ -0,0 +1,105 @@
++"""Tests of the operations."""
++
++import asyncio
++import io
++import json
++import zipfile
++from pathlib import Path
++
++import pytest
++from perd_worker import WorkflowData
++
++import workflow
++from pdf_files import json_text, records_of_pdf
++
++ROOT = Path(__file__).resolve().parents[1]
++
++
++def collect(stream):
++    async def run():
++        return [row async for row in stream]
++
++    return asyncio.run(run())
++
++
++def test_the_examples_are_handed_out():
++    assert workflow.example_pdf("new-crown-1").startswith(b"%PDF")
++    assert "TIME LOG" in workflow.example_layout("new-crown-1")
++    with pytest.raises(ValueError, match="example must be"):
++        workflow.example_pdf("nowhere")
++
++
++def test_extract_tables_streams_the_sections_of_the_example():
++    rows = collect(workflow.extract_tables(example="utah-forge-78b-32", max_reports=2))
++    kinds = [r[0] for r in rows]
++    assert kinds[0] == "start" and kinds[-1] == "done"
++    assert all(len(r) == 10 for r in rows)
++    reports = [r for r in rows if r[0] == "report"]
++    assert [r[3] for r in reports] == ["complete", "complete"]
++    slices = [r for r in rows if r[0] == "slice"]
++    assert len(slices) == sum(int(r[4]) for r in reports) == 30
++    assert slices[0][3] == "Well ID" and slices[0][9].startswith("data:image/png;base64,")
++    assert slices[0][4] < slices[0][6] and slices[0][5] < slices[0][7]
++    assert any(r[0] == "map" and r[9].startswith("data:image/jpeg") for r in rows)
++    assert rows[-1][1:3] == (2, 2)
++
++
++def test_a_missing_title_fails_the_report_unless_allowed():
++    layout = workflow.example_layout("new-crown-1") + "\nNO SUCH SECTION\n"
++    rows = collect(workflow.extract_tables(example="new-crown-1", layout=layout, max_reports=1, pictures=False))
++    report = next(r for r in rows if r[0] == "report")
++    assert report[3] == "failed" and "NO SUCH SECTION" in json.loads(report[8])["error"]
++    assert not any(r[0] == "slice" for r in rows)
++    rows = collect(workflow.extract_tables(example="new-crown-1", layout=layout, max_reports=1, pictures=False, allow_missing=True))
++    report = next(r for r in rows if r[0] == "report")
++    assert report[3] == "missing" and report[5] == 14.0
++
++
++def test_a_file_of_the_user_takes_the_place_of_the_example():
++    content = (ROOT / "Docs" / "Appendix_8_Daily_Drilling_Reports.pdf").read_bytes()
++    data = WorkflowData.from_bytes(json_text(records_of_pdf(content, "crown.pdf")).encode(), name="crown.json")
++    layout = (ROOT / "Types" / "type2.txt").read_text()
++    rows = collect(workflow.extract_tables(data=data, layout=layout, pages_per_report=1, start_page=2, end_page=3, pictures=False))
++    assert rows[0][1] == 2 and rows[0][3] == "crown"
++    assert [r[3] for r in rows if r[0] == "report"] == ["complete", "complete"]
++    with pytest.raises(ValueError, match="layout of your report template"):
++        collect(workflow.extract_tables(data=data))
++
++
++@pytest.mark.parametrize(
++    "kwargs, message",
++    [
++        ({"max_reports": -1}, "max_reports"),
++        ({"pages_per_report": 50}, "pages_per_report"),
++        ({"start_page": 99}, "start_page"),
++        ({"example": "nowhere"}, "example must be"),
++        ({"layout": "[page 9]\nWELL"}, "nonexistent PDF pages"),
++        ({"pdf_file": b"not a pdf", "layout": "WELL"}, "no PDF"),
++    ],
++)
++def test_wrong_arguments_are_named(kwargs, message):
++    with pytest.raises(ValueError, match=message):
++        collect(workflow.extract_tables(**kwargs))
++
++
++def test_table_bundle_returns_the_folder_of_the_original():
++    content = workflow.table_bundle(example="new-crown-1", report=3)
++    names = zipfile.ZipFile(io.BytesIO(content)).namelist()
++    assert "new-crown-1_003/table_bundle/data__tables.json" in names
++    assert sum(n.endswith(".png") for n in names) == 15
++    with pytest.raises(ValueError, match="report must be"):
++        workflow.table_bundle(example="new-crown-1", report=21)
++
++
++def test_benchmark_reproduces_and_compares():
++    rows = collect(workflow.benchmark(example="myrtle-basin-1", max_reports=1))
++    reproduction = next(r for r in rows if r[0] == "reproduction")
++    assert reproduction[5] == 1.0 and reproduction[6] == pytest.approx(1.0)
++    summary = {(r[3], r[4]): r for r in rows if r[0] == "summary" and r[1] == "all"}
++    assert summary[("held_out", "pipeline")][6] > summary[("held_out", "title_band")][6] > summary[("held_out", "table_finder")][6]
++
++
++def test_the_results_lay_out_without_outputs():
++    from perdlit.results import check_results
++
++    check_results(workflow.workflow)
+diff --git a/tools/to_json.py b/tools/to_json.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..f2b10d783cddf8f0867f0cfb395990fbf6c91016
+--- /dev/null
++++ b/tools/to_json.py
+@@ -0,0 +1,41 @@
++"""Make a JSON file for PERD's file manager from a PDF report.
++
++Usage: ``python tools/to_json.py report.pdf [report.json]``
++
++The JSON file holds the bytes of the PDF in base64 text, split over records in order, as ``pdf_files.py`` of the workflow reads them. Upload it in the file manager with the type JSON, and pick it with the button PDF report on the page.
++"""
++
++from __future__ import annotations
++
++import sys
++from pathlib import Path
++
++sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
++
++from pdf_files import MAX_BYTES, json_text, records_of_pdf  # noqa: E402
++
++
++def convert(source: Path, target: Path) -> int:
++    content = source.read_bytes()
++    if not content.lstrip()[:5].startswith(b"%PDF"):
++        raise SystemExit(f"{source} is no PDF, since it does not start with %PDF.")
++    if len(content) > MAX_BYTES:
++        raise SystemExit(f"{source} is larger than {MAX_BYTES // 2**20} MiB. Split it first.")
++    records = records_of_pdf(content, source.name)
++    target.write_text(json_text(records), encoding="utf-8")
++    return len(records)
++
++
++def main(argv: list[str]) -> int:
++    if len(argv) not in (2, 3):
++        print(__doc__)
++        return 2
++    source = Path(argv[1])
++    target = Path(argv[2]) if len(argv) == 3 else source.with_suffix(".json")
++    parts = convert(source, target)
++    print(f"Wrote {target} with {parts} records.")
++    return 0
++
++
++if __name__ == "__main__":
++    raise SystemExit(main(sys.argv))
+diff --git a/workflow.py b/workflow.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..c694cecd5fb594c75112948efcea6eab98022114
+--- /dev/null
++++ b/workflow.py
+@@ -0,0 +1,311 @@
++"""Report Table Extractor as a PERD workflow.
++
++The operations serve the PDF Report Table Extractor of Mohammad Hossein Najafi. ``extract_tables`` splits a document into its daily drilling reports, finds the titled sections of a report template in each, and streams the boxes and the cropped pictures. ``table_bundle`` returns the ``table_bundle`` folder of the original for one report as a ZIP file. ``benchmark`` reproduces the published crops and scores the method on held-out reports beside two simple benchmarks. ``example_pdf`` and ``example_layout`` hand out the bundled documents and their layouts. The method itself lives in ``report_tables.py`` and ``table_crop_bundle_pipeline.py``.
++"""
++
++from __future__ import annotations
++
++import asyncio
++import json
++import threading
++from typing import Any, AsyncIterator, Iterator
++
++from perd_worker import WorkflowData, WorkflowStreamOutput, workflow
++
++from pdf_files import pdf_of
++from report_tables import DEFAULT_DPI, DEFAULT_EXAMPLE, EXAMPLES, MAX_PAGES_PER_REPORT
++
++#: The most reports of one run of ``extract_tables``.
++MAX_REPORTS = 200
++#: The reports of a run of ``extract_tables`` with pictures, which keep the outputs below the size of a result.
++PICTURE_REPORTS = 10
++#: The most reports in one ZIP file of ``extract_tables``.
++MAX_SAVED_REPORTS = 50
++
++
++def _check(name: str, value: int, low: int, high: int) -> None:
++    if isinstance(value, bool) or not isinstance(value, int) or not low <= value <= high:
++        raise ValueError(f"{name} must be a whole number between {low} and {high}, not {value!r}.")
++
++
++def _example(example: str):
++    if example not in EXAMPLES:
++        raise ValueError(f"example must be one of {', '.join(EXAMPLES)}, not {example!r}.")
++    return EXAMPLES[example]
++
++
++async def _from_thread(items: Iterator[Any]) -> AsyncIterator[Any]:
++    """Run a blocking iterator in a thread, so the worker stays responsive.
++
++    The thread stops at its next item after the caller cancels the job.
++    """
++    loop = asyncio.get_running_loop()
++    queue: asyncio.Queue[Any] = asyncio.Queue()
++    cancelled = threading.Event()
++    finished = object()
++
++    def work() -> None:
++        try:
++            for item in items:
++                if cancelled.is_set():
++                    return
++                loop.call_soon_threadsafe(queue.put_nowait, item)
++        finally:
++            if not cancelled.is_set():
++                loop.call_soon_threadsafe(queue.put_nowait, finished)
++
++    task = asyncio.ensure_future(asyncio.to_thread(work))
++    try:
++        while (item := await queue.get()) is not finished:
++            yield item
++        await task  # raises the error of the thread, if any
++    finally:
++        cancelled.set()
++
++
++def _document(pdf_file: bytes, data: WorkflowData, example: str, layout: str, pages_per_report: int) -> tuple[bytes, str, int, str]:
++    """The PDF, the layout, the pages per report and the name of a call, checked."""
++    _check("pages_per_report", pages_per_report, 0, MAX_PAGES_PER_REPORT)
++    content = pdf_of(pdf_file, data)
++    if content:
++        if not layout.strip():
++            raise ValueError("Give the layout of your report template, one section title per line, with [page N] lines for later pages. The examples show the format.")
++        name = getattr(data, "name", "") or "report"
++        return content, layout, pages_per_report, name.rsplit(".", 1)[0][:60]
++    chosen = _example(example)
++    return chosen.pdf_bytes(), layout if layout.strip() else chosen.layout_text(), pages_per_report or chosen.pages_per_report, chosen.key
++
++
++def _reports(content: bytes, pages_per_report: int, start_page: int, end_page: int) -> list[bytes]:
++    import report_tables
++
++    total = report_tables.page_count_of(content)
++    _check("start_page", start_page, 1, total)
++    _check("end_page", end_page, 0, total)
++    return report_tables.split_reports(content, pages_per_report or (total if end_page == 0 else end_page) - start_page + 1, start_page, end_page)
++
++
++@workflow.unary
++def example_pdf(example: str = DEFAULT_EXAMPLE) -> bytes:
++    """Return the PDF of a bundled document with several daily drilling reports.
++
++    ``example`` is ``utah-forge-78b-32`` (5 reports of 3 pages, CC BY 4.0), ``new-crown-1`` (20 reports of 1 page), ``myrtle-basin-1`` (20 reports of 3 pages) or ``palm-valley-13`` (59 reports of 1 page). The operator reports of the last three carry no stated terms.
++    """
++    return _example(example).pdf_bytes()
++
++
++@workflow.unary
++def example_layout(example: str = DEFAULT_EXAMPLE) -> str:
++    """Return the layout of a bundled document, the section titles of its template, as text."""
++    return _example(example).layout_text()
++
++
++@workflow.output_stream
++async def extract_tables(
++    pdf_file: bytes = b"",
++    example: str = DEFAULT_EXAMPLE,
++    layout: str = "",
++    pages_per_report: int = 0,
++    start_page: int = 1,
++    end_page: int = 0,
++    max_reports: int = 3,
++    allow_missing: bool = False,
++    trailing_content: bool = True,
++    pictures: bool = True,
++    save_files: bool = False,
++    data: WorkflowData = None,
++) -> WorkflowStreamOutput[str, int, int, str, float, float, float, float, str, str]:
++    """Find and crop the titled sections of the daily drilling reports in a PDF.
++
++    Without ``pdf_file`` or ``data`` the run uses the bundled document ``example`` and its layout. ``layout`` lists the section titles of the report template, one per line, with ``[page N]`` lines for later pages, ``TITLE -- NEXT`` for an exclusive end marker, ``TITLE --- END`` for an inclusive one and ``TITLE /// L2 D2`` for numbered border lines. ``pages_per_report`` cuts the pages from ``start_page`` to ``end_page`` (0 for the last page) into reports, and 0 takes the example's value or one report for a file of the user's. ``max_reports`` limits the reports of the run, and 0 takes all of them up to 200. A report with a missing title fails, as in the original, unless ``allow_missing`` is on. ``trailing_content`` adds a slice for the text below the lowest table of a page. ``pictures`` streams the crops and the annotated pages of the first 10 reports. ``save_files`` saves the ``table_bundle`` folders of up to 50 reports as one ZIP file in the file manager.
++
++    The answers are rows of ten fields ``(kind, report, page, name, left, top, right, bottom, info, picture)``, with boxes in pixels at 250 dpi from the top left corner of the page.
++
++    - ``("start", reports, pages, document, 0, 0, 0, 0, JSON, "")`` with the layout and the settings
++    - ``("slice", report, page, title, left, top, right, bottom, JSON, PNG data URI)`` for one section, with its file name, its kind and the rule that closed it
++    - ``("map", report, page, "", 0, 0, 0, 0, "", JPEG data URI)`` for a page with the sections drawn on it
++    - ``("report", report, pages, state, slices, tables, missing titles, seconds, JSON, "")`` with the state ``complete``, ``missing`` or ``failed``
++    - ``("done", reports, complete reports, document, slices, 0, 0, seconds, JSON, "")``
++
++    ``data`` is a PDF from PERD's file manager, made with ``tools/to_json.py``, and takes the place of ``pdf_file``.
++    """
++    _check("max_reports", max_reports, 0, MAX_REPORTS)
++    _check("start_page", start_page, 1, 100000)
++    _check("end_page", end_page, 0, 100000)
++    content, layout, pages_per_report, name = await asyncio.to_thread(_document, pdf_file, data, example, layout, pages_per_report)
++
++    import report_tables
++
++    reports = await asyncio.to_thread(_reports, content, pages_per_report, start_page, end_page)
++    await asyncio.to_thread(report_tables.parse_layout, layout, report_tables.page_count_of(reports[0]))
++    chosen = reports[: max_reports or MAX_REPORTS]
++    # The original stops at a missing title. The run finds the others as well and reports the report as failed.
++    config = report_tables.config_of(DEFAULT_DPI, allow_missing=True, trailing=trailing_content)
++
++    def rows() -> Iterator[tuple]:
++        import time
++
++        started = time.perf_counter()
++        info = {"layout": layout, "pages_per_report": pages_per_report, "reports_in_document": len(reports), "dpi": DEFAULT_DPI, "allow_missing": allow_missing}
++        yield ("start", len(chosen), report_tables.page_count_of(content), name, 0.0, 0.0, 0.0, 0.0, json.dumps(info), "")
++        complete = slices = 0
++        archive = None
++        if save_files:
++            import io
++            import zipfile
++
++            buffer = io.BytesIO()
++            archive = zipfile.ZipFile(buffer, "w", zipfile.ZIP_STORED)
++        for number, report in enumerate(chosen, 1):
++            began = time.perf_counter()
++            pages = report_tables.page_count_of(report)
++            try:
++                result = report_tables.find_sections(report, layout, config)
++            except (RuntimeError, ValueError) as error:
++                yield ("report", number, pages, "failed", 0.0, 0.0, 0.0, time.perf_counter() - began, json.dumps({"error": str(error)}), "")
++                continue
++            missing = result["missing_titles"] + result["missing_end_markers"]
++            details = {"missing_titles": [m["title"] for m in result["missing_titles"]], "missing_end_markers": [m.get("end_marker") for m in result["missing_end_markers"]]}
++            if missing and not allow_missing:
++                words = ", ".join(details["missing_titles"] + [str(m) for m in details["missing_end_markers"]])
++                details["error"] = f"The report lacks {words}. Correct the layout, or turn on allow_missing to crop the other sections."
++                yield ("report", number, pages, "failed", 0.0, 0.0, float(len(result["missing_titles"])), time.perf_counter() - began, json.dumps(details), "")
++                continue
++            if pictures and number <= PICTURE_REPORTS:
++                for record, image in report_tables.crops(report, result):
++                    box = record["table_bbox"]
++                    meta = {"file": record["crop_filename"], "kind": record["record_type"], "boundary": record.get("boundary_source"), "closing_title": record.get("closing_title")}
++                    yield ("slice", number, record["page"], record["title"], *map(float, box), json.dumps(meta), report_tables.data_uri(image))
++                for index, image in report_tables.annotated_pages(report, result, dpi=100):
++                    yield ("map", number, index + 1, "", 0.0, 0.0, 0.0, 0.0, "", report_tables.data_uri(image, 1100, "JPEG"))
++            else:
++                for record in result["all_slices"]:
++                    meta = {"file": record["crop_filename"], "kind": record["record_type"], "boundary": record.get("boundary_source"), "closing_title": record.get("closing_title")}
++                    yield ("slice", number, record["page"], record["title"], *map(float, record["table_bbox"]), json.dumps(meta), "")
++            if archive is not None and number <= MAX_SAVED_REPORTS:
++                stem = f"{name}_{number:03d}"
++                archive.writestr(f"{stem}.zip", report_tables.bundle(report, result, stem))
++            state = "missing" if missing else "complete"
++            complete += not missing
++            slices += result["slice_count"]
++            yield ("report", number, pages, state, float(result["slice_count"]), float(result["table_count"]), float(len(result["missing_titles"])), time.perf_counter() - began, json.dumps(details), "")
++        if archive is not None:
++            archive.close()
++            with workflow.save(f"{name}_table_bundles.zip") as handle:
++                handle.write(buffer.getvalue())
++        yield ("done", len(chosen), complete, name, float(slices), 0.0, 0.0, time.perf_counter() - started, json.dumps({"reports_in_document": len(reports)}), "")
++
++    async for row in _from_thread(rows()):
++        yield row
++
++
++@workflow.result(extract_tables, title="Report tables", columns=12)
++def report(run):
++    import perdlit as pl
++
++    outputs = [row for row in run.outputs if isinstance(row, (list, tuple)) and len(row) == 10]
++    done = [row for row in outputs if row[0] == "done"]
++    reports = [row for row in outputs if row[0] == "report"]
++    with pl.cell(1, 1, width=4, height=2):
++        pl.metric("Reports", done[-1][1] if done else len(reports))
++    with pl.cell(5, 1, width=4, height=2):
++        pl.metric("Complete reports", done[-1][2] if done else sum(1 for r in reports if r[3] == "complete"))
++    with pl.cell(9, 1, width=4, height=2):
++        pl.metric("Slices", int(done[-1][4]) if done else sum(int(r[4]) for r in reports))
++    with pl.cell(1, 3, width=12, height=4):
++        pl.table([{"Report": r[1], "Pages": r[2], "State": r[3], "Slices": int(r[4]), "Missing titles": ", ".join(json.loads(r[8]).get("missing_titles", [])) or json.loads(r[8]).get("error", "")} for r in reports] or [{"Report": "", "Pages": "", "State": "no reports", "Slices": "", "Missing titles": ""}])
++    with pl.cell(1, 7, width=12, height=6):
++        pl.table([{"Report": r[1], "Page": r[2], "Section": r[3], "Left": round(r[4]), "Top": round(r[5]), "Right": round(r[6]), "Bottom": round(r[7])} for r in outputs if r[0] == "slice"][:1000] or [{"Report": "", "Page": "", "Section": "no slices", "Left": "", "Top": "", "Right": "", "Bottom": ""}])
++    maps = [row for row in outputs if row[0] == "map" and row[9]]
++    if maps:
++        with pl.cell(1, 13, width=12, height=14):
++            pl.image(maps[0][9], caption=f"Report {maps[0][1]}, page {maps[0][2]}, with the sections in blue")
++    with pl.cell(1, 27 if maps else 13, width=12, height=2):
++        pl.markdown("The benchmark operation scores the method on held-out reports beside a full-width band between titles and the default table detector of pdfplumber.")
++
++
++@workflow.unary
++def table_bundle(
++    pdf_file: bytes = b"",
++    example: str = DEFAULT_EXAMPLE,
++    layout: str = "",
++    pages_per_report: int = 0,
++    report: int = 1,
++    allow_missing: bool = True,
++    trailing_content: bool = True,
++    data: WorkflowData = None,
++) -> bytes:
++    """Return the ``table_bundle`` folder of the original for one report, as a ZIP file.
++
++    The folder holds one PNG picture per section at 250 dpi, ``map__all_tables.pdf`` with the sections drawn on the pages, ``data__tables.json`` with the boxes and the rules, and the PDF of the report. ``report`` counts the reports of the document from 1. The other parameters are those of ``extract_tables``.
++    """
++    import report_tables
++
++    content, layout, pages_per_report, name = _document(pdf_file, data, example, layout, pages_per_report)
++    reports = _reports(content, pages_per_report, 1, 0)
++    _check("report", report, 1, len(reports))
++    try:
++        result = report_tables.find_sections(reports[report - 1], layout, report_tables.config_of(DEFAULT_DPI, allow_missing, trailing_content))
++    except RuntimeError as error:
++        raise ValueError(f"Report {report} cannot be cut. {str(error).split(' Run with')[0]} Correct the layout, or turn on allow_missing.") from None
++    return report_tables.bundle(reports[report - 1], result, f"{name}_{report:03d}")
++
++
++@workflow.output_stream
++async def benchmark(
++    example: str = "all",
++    max_reports: int = 5,
++) -> WorkflowStreamOutput[str, str, int, str, str, float, float, float, float, str]:
++    """Reproduce the published crops and score the method on held-out reports beside two simple benchmarks.
++
++    The published report of each example served to write its layout, so it is the development report, and the other reports of the document are held out. ``example`` is one example or ``all``. ``max_reports`` limits the held-out reports per example, evenly spread, and 0 takes all 100 of them, which takes about two minutes.
++
++    The scores need no hand-drawn boxes. Recall is the share of the requested titles with a section. Purity is the share of the requested titles whose section holds its own title and no other title of the page. Coverage is the share of the words of the titled pages inside a section, and duplication the share inside two sections or more. The benchmarks are ``title_band``, a full-width band from each title down to the next title below it, and ``table_finder``, the table of pdfplumber's default detector that holds the title.
++
++    The answers are ``(kind, example, report, split, method, recall, purity, coverage, duplication, info)``.
++
++    - ``("reproduction", example, report, "published", "pipeline", matched share, smallest IoU, largest shift in pixels, 0, JSON)``
++    - ``("report", example, report, split, method, recall, purity, coverage, duplication, JSON)`` for one report and method
++    - ``("summary", example or "all", reports, split, method, recall, purity, coverage, duplication, JSON)`` with the means
++    """
++    import report_tables
++
++    if example != "all":
++        _example(example)
++    _check("max_reports", max_reports, 0, 100)
++    keys = list(EXAMPLES) if example == "all" else [example]
++
++    def rows() -> Iterator[tuple]:
++        for key in keys:
++            found = report_tables.reproduce(EXAMPLES[key])
++            yield ("reproduction", key, EXAMPLES[key].published_report, "published", "pipeline", found["matched"] / max(found["published"], 1), found["min_iou"], found["max_shift_px"], 0.0, json.dumps(found))
++        scored = []
++        for row in report_tables.evaluate(keys, max_reports):
++            scored.append(row)
++            for method, score in row["scores"].items():
++                yield ("report", row["example"], row["report"], row["split"], method, score["recall"], score["purity"], score["coverage"], score["duplication"], json.dumps({"missing": score["missing"], "error": score.get("error", "")}))
++        for line in report_tables.summarise(scored):
++            yield ("summary", line["example"], line["reports"], line["split"], line["method"], line["recall"], line["purity"], line["coverage"], line["duplication"], json.dumps({"complete_reports": line["complete_reports"]}))
++
++    async for row in _from_thread(rows()):
++        yield row
++
++
++@workflow.result(benchmark, title="Benchmark of the table extractor", columns=12)
++def benchmark_report(run):
++    import perdlit as pl
++
++    outputs = [row for row in run.outputs if isinstance(row, (list, tuple)) and len(row) == 10]
++    names = {"pipeline": "Pipeline", "title_band": "Title band", "table_finder": "Table finder"}
++    summary = [row for row in outputs if row[0] == "summary" and row[1] == "all"]
++    with pl.cell(1, 1, width=12, height=2):
++        pl.markdown("Held-out reports are the reports of the bundled documents that did not serve to write the layouts. Purity is the share of titles whose section holds its own title and no other.")
++    with pl.cell(1, 3, width=6, height=5):
++        bars = [{"method": names.get(r[4], r[4]), "purity": r[6]} for r in summary if r[3] == "held_out"]
++        pl.bar_chart(bars or [{"method": "none", "purity": 0.0}], x="method", y="purity", labels=["Method", "Purity on held-out reports"])
++    with pl.cell(7, 3, width=6, height=5):
++        pl.table([{"Split": r[3], "Method": names.get(r[4], r[4]), "Reports": r[2], "Recall": round(r[5], 3), "Purity": round(r[6], 3), "Coverage": round(r[7], 3), "Duplication": round(r[8], 3)} for r in summary] or [{"Split": "", "Method": "no summary", "Reports": "", "Recall": "", "Purity": "", "Coverage": "", "Duplication": ""}])
++    with pl.cell(1, 8, width=12, height=4):
++        pl.table([{"Example": r[1], "Published slices matched": round(r[5], 3), "Smallest IoU": round(r[6], 4), "Largest shift (px)": round(r[7], 2)} for r in outputs if r[0] == "reproduction"] or [{"Example": "no reproduction", "Published slices matched": "", "Smallest IoU": "", "Largest shift (px)": ""}])
++    with pl.cell(1, 12, width=12, height=6):
++        pl.table([{"Example": r[1], "Split": r[3], "Method": names.get(r[4], r[4]), "Reports": r[2], "Recall": round(r[5], 3), "Purity": round(r[6], 3), "Coverage": round(r[7], 3), "Duplication": round(r[8], 3)} for r in outputs if r[0] == "summary" and r[1] != "all"] or [{"Example": "no summary", "Split": "", "Method": "", "Reports": "", "Recall": "", "Purity": "", "Coverage": "", "Duplication": ""}])
