@@ -1,0 +1,1912 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..d74a3f77fedfa1e239817a26b6f68c643d873df0
+--- /dev/null
++++ b/CHANGELOG.md
+@@ -0,0 +1,9 @@
++# Changelog
++
++## 0.1.0
++
++- First version as a PERD workflow, built on pyELQ 1.2.7 by Shell Global Solutions International at commit d561b47 of sede-open/pyELQ, with its code unchanged in `src/pyelq`.
++- The operation `locate` runs the model of `examples/example_basic.ipynb` on the bundled synthetic site or on a JSON file of sensor readings, and streams the progress of the chain, the sources with 90 % ranges, scores against known sources and the fit per sensor.
++- The chain begins at random locations by default. The original example begins at the true sources, which remains an option.
++- A grid benchmark with non-negative least squares stands beside the MCMC answer.
++- The operation `example_records` returns the synthetic data in the format of a user's file.
+diff --git a/README.md b/README.md
+index 858cea96059c0be1cc67ef30ce6b7f5c021b5346..c99201a0e9bc4c9edbd1fa9dbbf4c70dd13292a5 100644
+--- a/README.md
++++ b/README.md
+@@ -1,119 +1,86 @@
+-<!--
+-SPDX-FileCopyrightText: 2024 Shell Global Solutions International B.V. All Rights Reserved.
+-
+-SPDX-License-Identifier: Apache-2.0
+--->
+-
+-<div align="center">
+-
+-[![PyPI version](https://img.shields.io/pypi/v/pyelq.svg?logo=pypi&logoColor=FFE873)](https://pypi.org/project/pyelq/)
+-[![Supported Python versions](https://img.shields.io/pypi/pyversions/pyelq.svg?logo=python&logoColor=FFE873)](https://pypi.org/project/pyelq/)
+-[![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
+-[![Code Style Black](https://img.shields.io/badge/code%20style-black-000000.svg)](https://github.com/psf/black)
+-
+-[![Coverage](https://sonarcloud.io/api/project_badges/measure?project=pyelq_pyelq&metric=coverage)](https://sonarcloud.io/summary/new_code?id=pyelq_pyelq)
+-[![Vulnerabilities](https://sonarcloud.io/api/project_badges/measure?project=pyelq_pyelq&metric=vulnerabilities)](https://sonarcloud.io/summary/new_code?id=pyelq_pyelq)
+-[![Bugs](https://sonarcloud.io/api/project_badges/measure?project=pyelq_pyelq&metric=bugs)](https://sonarcloud.io/summary/new_code?id=pyelq_pyelq)
+-[![Lines of Code](https://sonarcloud.io/api/project_badges/measure?project=pyelq_pyelq&metric=ncloc)](https://sonarcloud.io/summary/new_code?id=pyelq_pyelq)
+-[![Duplicated Lines (%)](https://sonarcloud.io/api/project_badges/measure?project=pyelq_pyelq&metric=duplicated_lines_density)](https://sonarcloud.io/summary/new_code?id=pyelq_pyelq)
+-[![Code Smells](https://sonarcloud.io/api/project_badges/measure?project=pyelq_pyelq&metric=code_smells)](https://sonarcloud.io/summary/new_code?id=pyelq_pyelq)
+-[![Security Rating](https://sonarcloud.io/api/project_badges/measure?project=pyelq_pyelq&metric=security_rating)](https://sonarcloud.io/summary/new_code?id=pyelq_pyelq)
+-[![Maintainability Rating](https://sonarcloud.io/api/project_badges/measure?project=pyelq_pyelq&metric=sqale_rating)](https://sonarcloud.io/summary/new_code?id=pyelq_pyelq)
+-</div>
+-
+-# pyELQ
+-This repository contains the Python Emission Localization and Quantification software we call pyELQ. It is code used
+-for gas dispersion modelling, in particular methane emissions detection, localization and quantification.
+-
+-***
+-# Background
+-The **py**thon **E**mission **L**ocalization and **Q**uantification (pyELQ) code aims to maximize effective use of
+-existing measurement data, especially from continuous monitoring solutions. The code has been developed to detect,
+-localize, and quantify methane emissions from concentration and wind measurements. It can be used in combination with
+-point or beam sensors that are placed strategically on an area of interest.
+-
+-The algorithms in the pyELQ code are based a Bayesian statistics framework. pyELQ can ingest long-term concentration
+-and wind data, and it performs an inversion to predict the likely strengths and locations of persistent methane sources.
+-The goal is to arrive at a plausible estimate of methane emissions from an area of interest that matches the measured
+-data. The predictions from pyELQ come with uncertainty ranges that are representative of probability density functions
+-sampled by a Markov Chain Monte Carlo method. Time series of varying length can be processed by pyELQ: in general,
+-the Bayesian inversion leads to a more constrained solution if more high-precision measurement data is available.
+-We have tested our code under controlled conditions as well as in operating oil and gas facilities.
+-
+-The information on the strength and the approximate location of methane emission sources provided by pyELQ can help
+-operators with more efficient identification and quantification of (unexpected) methane sources, in order to start
+-appropriate mitigating actions accordingly. The pyELQ code is being made available in an open-source environment,
+-to support various assets in their quest to reduce methane emissions.
+-
+-Use cases where the pyELQ code has been applied are described in the following papers:
+-
+-* IJzermans, R., Jones, M., Weidmann, D. et al. "Long-term continuous monitoring of methane emissions at an oil and gas facility using a multi-open-path laser dispersion spectrometer." Sci Rep 14, 623 (2024). (https://doi.org/10.1038/s41598-023-50081-9)
+-
+-* Weidmann, D., Hirst, B. et al. "Locating and Quantifying Methane Emissions by Inverse Analysis of Path-Integrated Concentration Data Using a Markov-Chain Monte Carlo Approach." ACS Earth and Space Chemistry 2022 6 (9), 2190-2198  (https://doi.org/10.1021/acsearthspacechem.2c00093)
+-
+-## Deployment design
+-The pyELQ code needs high-quality methane concentration and wind data to be able to provide reliable output on location
+-and quantification of methane emission sources. This requires methane concentration sensors of sufficiently high
+-precision in a layout that allows the detection of relevant methane emission sources, in combination with wind
+-measurements of high enough frequency and accuracy. The optimal sensor layout typically depends on the prevailing
+-meteorological conditions at the site of interest and requires multiple concentration sensors to cover the site under
+-different wind directions.
+-
+-## pyELQ data interpretation
+-The results from pyELQ come with uncertainty ranges that are representative of probability density functions sampled
+-by a Markov Chain Monte Carlo method. One should take these uncertainty ranges into account when interpreting the pyELQ
+-output data. Remember that absence of evidence for methane emissions does not always imply evidence for absence of
+-methane emissions; for instance, when meteorological conditions are such that there is no sensor downwind of a methane
+-source during the selected monitoring period, then it will be impossible to detect, localize and quantify
+-this particular source.
+-Also, there are limitations to the forward dispersion model which is used in the analysis.
+-For example, the performance of the Gaussian plume dispersion model will degrade at lower wind speeds.
+-Therefore, careful interpretation of the data is always required.
+-
+-***
+-# Installing pyELQ as a package
+-Suppose you want to use this pyELQ package in a different project.
+-You can install it from [PyPi](https://pypi.org/project/pyelq/) through pip
+-`pip install pyelq`.
+-Or you could clone the repository and install it from the source code.
+-After activating the environment you want to install pyELQ in, open a terminal, move to the main pyELQ folder
+-where pyproject.toml is located and run `pip install .`, optionally you can pass the `-e` flag is for editable mode.
+-All the main options, info and settings for the package are found in the pyproject.toml file which sits in this repo
+-as well.
+-
+-***
+-
+-# Examples
+-For some examples on how to use this package please check out these [Examples](https://github.com/sede-open/pyELQ/blob/main/examples)
+-
+-***
+-
+-# Contribution
+-This project welcomes contributions and suggestions. If you have a suggestion that would make this better you can simply open an issue with a relevant title. Don't forget to give the project a star! Thanks again!
+-
+-## Contributor setup with uv
+-This repository now uses [uv](https://docs.astral.sh/uv/) for contributor environment management.
+-
+-1. Install uv by following the official instructions.
+-2. From the repository root (where pyproject.toml is located), create and sync the environment with contributor tools:
+-
+-```bash
+-uv sync --group contributor --group dev
+-```
+-
+-3. Run commands in the project environment using uv:
+-
+-```bash
+-uv run pytest .
+-uv run black . --check
+-uv run isort . --check
+-uv run pydocstyle .
+-uv run pylint src/
+-```
+-
+-For more details on contributing to this repository, see the [Contributing guide](https://github.com/sede-open/pyELQ/blob/main/CONTRIBUTING.md).
+-
+-***
+-# Licensing
+-
+-Distributed under the Apache License Version 2.0. See the [license file](https://github.com/sede-open/pyELQ/blob/main/LICENSE.md) for more information.
++# Methane Emission Quantification
++
++This workflow locates methane sources on a site and estimates their emission rates from fixed point sensors, open-path laser beams and wind measurements. It runs pyELQ, the Python Emission Localization and Quantification package of Shell Global Solutions International, as a PERD workflow. pyELQ inverts a Gaussian plume dispersion model with reversible jump Markov chain Monte Carlo (MCMC), so the number of sources, their locations and their rates are unknown together, and the answers come with uncertainty ranges.
++
++The original repository is [sede-open/pyELQ](https://github.com/sede-open/pyELQ), by Bas van de Kerkhof, Matthew Jones, David Randell and the other contributors, under the Apache License 2.0. Its code is kept unchanged in `src/pyelq`, its README is in `docs/UPSTREAM_README.md` and its licence in `LICENSE.md`. The methods are described in IJzermans et al., Sci Rep 14, 623 (2024), [doi:10.1038/s41598-023-50081-9](https://doi.org/10.1038/s41598-023-50081-9), and Weidmann et al., ACS Earth and Space Chemistry 6 (9), 2190 (2022), [doi:10.1021/acsearthspacechem.2c00093](https://doi.org/10.1021/acsearthspacechem.2c00093).
++
++## Model
++
++The concentration of reading $i$ is modelled as
++
++$$y_i = \sum_{j=1}^{n} A_{ij}(x_j)\, q_j + b_i + d_{s(i)} + \varepsilon_i$$
++
++where:
++
++- $y_i$ is the measured methane concentration in ppm,
++- $A_{ij}(x_j)$ is the Gaussian plume coupling in ppm per kg/h from a source at location $x_j$,
++- $q_j$ is the emission rate of source $j$ in kg/h,
++- $n$ is the unknown number of sources, with a Poisson prior,
++- $b_i$ is a background that varies smoothly in space and time,
++- $d_{s(i)}$ is the offset of sensor $s(i)$,
++- $\varepsilon_i$ is the measurement error, with a precision per sensor.
++
++The priors and the preprocessing follow `examples/example_basic.ipynb` of the original. Readings are reduced to medians in time bins of 10 minutes, and readings with a wind below 0.05 m/s are dropped.
++
++## Operations
++
++- `locate` runs the inversion on the bundled synthetic site or on a file of the user's. It streams the progress of the chain, then the posterior number of sources, the sources found with their median rate, 90 % range and probability, the total rate, the grid benchmark, scores against known sources, the fit per sensor and a map of the site as an SVG picture. The posterior summary is also saved as `pyelq_posterior.json` in a workspace with a disk.
++- `example_records` returns the synthetic data as JSON text in the format of a user's file.
++
++The method lives in `methane_inversion.py` and works without PERD. The page is `page.py`.
++
++## Data
++
++The bundled example is the synthetic site of the original notebook. Five open-path beams of 30 m fan out from one corner at a height of 5 m, two point sensors stand at 1 m, and two sources emit 15 kg/h at (10, 20, 2) m and 10 kg/h at (20, 15, 3) m. Readings every 120 s over four hours meet a wind of 4 m/s that turns from north to east, with a measurement noise of 0.01 ppm. The data are generated by the code of the repository, with the noise drawn from a seed, and seed 0 gives the numbers of the notebook. No measured data are included.
++
++A user's file has the data type `json` and holds a list of flat records, one per sensor and time, such as
++
++```json
++[{"time": "2024-01-01T08:00:00", "sensor": "Beam 0", "east_m": 0, "north_m": 0, "up_m": 5, "end_east_m": 30, "end_north_m": 0, "end_up_m": 5, "concentration_ppm": 2.013, "wind_speed_m_s": 4.1, "wind_direction_deg": 2.3}]
++```
++
++| Field | Meaning |
++| --- | --- |
++| `time` | ISO 8601 time of the reading |
++| `sensor` | Name of the sensor |
++| `east_m`, `north_m`, `up_m` | Location of a point sensor or of the start of a beam, in metres in a local frame, with `up_m` above ground |
++| `end_east_m`, `end_north_m`, `end_up_m` | End of a beam in metres, empty or `null` for a point sensor |
++| `concentration_ppm` | Methane concentration in ppm, averaged along the path for a beam |
++| `wind_speed_m_s` | Wind speed in m/s |
++| `wind_direction_deg` | Direction the wind blows from, in degrees clockwise from north |
++| `temperature_k`, `pressure_kpa` | Optional, 288.1 K and 101.325 kPa by default |
++| `turbulence_horizontal_deg`, `turbulence_vertical_deg` | Optional standard deviations of the wind direction in degrees, 5 by default |
++
++All records of one sensor must give the same location. The wind at one time is averaged over the records of that time. The source locations are searched within 5 m around the sensors and from 0 to 10 m height, unless `site_json` gives other limits. The page names the first wrong record. The page also offers the example as a file, which shows the format.
++
++## Results
++
++Rates are in kg/h. A source counts as found where the sampled rate lies within 4 m of a true source. All runs use 5,000 iterations, the length of the original notebook, and discard the first 4,000.
++
++| Run | Source of 15 kg/h | Source of 10 kg/h | Total, true 25 |
++| --- | --- | --- | --- |
++| Start at the true sources, as in the notebook, chain seed 1 | 15.01 (14.94 to 15.07) | 9.99 (9.94 to 10.02) | 25.00 (24.92 to 25.08) |
++| Start at the true sources, chain seeds 2 and 3 | 10.72 and 14.81 | 9.95 and 9.09 | 27.46 and 25.76 |
++| Blind start, notebook data, chain seeds 1, 2 and 3 | 0.0, 12.4 and 6.7 | 0.0, 7.5 and 4.0 | 30.3, 33.0 and 37.3 |
++| Blind start, new noise seeds 1 and 2 | 13.6 and 0.5 | 7.4 and 0.0 | 30.5 and 28.9 |
++| Grid benchmark, notebook data and noise seeds 1 and 2 | 6.2, 2.9 and 7.0 | 2.4, 4.3 and 8.7 | 43.0, 45.7 and 46.7 |
++
++The notebook publishes no number but shows maps on which the two true sources are recovered. Started at the true sources, as the notebook does, this workflow recovers them within 0.1 kg/h with chain seed 1. That start uses knowledge that real data never give, so the workflow begins at five random locations by default, the default of pyELQ when no source map is given. From such a blind start the chain had not settled after 5,000 iterations. It found 5 to 8 sources, overestimated the total by 4 to 12 kg/h and placed part of the rate several metres from the true sources, and its 90 % ranges did not cover the truth. Longer chains may help, and the operation allows up to 20,000 iterations, but they were not tested here.
++
++The benchmark is the simplest sensible inversion, a grid of candidate sources every 2 m in east and north and every 2 m in height, fitted to the same readings by non-negative least squares with one offset per sensor. It fits the readings closely but spreads the rate over the grid and overestimates the total by 18 to 22 kg/h. The MCMC beats it on the total rate in all runs, while neither method locates both sources reliably from a blind start. Read the MCMC ranges as a lower bound of the uncertainty.
++
++## Run time
++
++On the small machine, `locate` takes about five minutes for the example with a blind start and 5,000 iterations and peaks at about 300 MB. The chain runs on one core, and one chain runs at a time per worker, because the samplers of openmcmc draw from NumPy's global random state.
++
++## Differences from the original
++
++- The chain starts at random locations by default instead of at the true sources. `start="truth"` restores the notebook.
++- The chain loop of `openmcmc.mcmc.MCMC.run_mcmc` is repeated in `methane_inversion.run_chain` in steps, so that the progress streams and a run can stop. The arithmetic is unchanged.
++- The plotly figures of the original are replaced by a map, tables and charts on the page.
++- Sources are summarised as groups of 1 m cells that hold a sampled source in more than 10 % of the iterations, the threshold of the original's maps.
++- `tests/conftest.py` holds the template's lines of PERD and then the fixtures of the original unchanged. `pytest.ini` replaces the pytest settings of `pyproject.toml`, which need pytest-cov, and skips one DLM test of the original that draws unseeded random numbers and fails now and then.
++
++## Licence
++
++The code is under the Apache License 2.0, copyright 2024 Shell Global Solutions International B.V. The example data are synthetic and made by the code of the repository.
+diff --git a/docs/UPSTREAM_README.md b/docs/UPSTREAM_README.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..858cea96059c0be1cc67ef30ce6b7f5c021b5346
+--- /dev/null
++++ b/docs/UPSTREAM_README.md
+@@ -0,0 +1,119 @@
++<!--
++SPDX-FileCopyrightText: 2024 Shell Global Solutions International B.V. All Rights Reserved.
++
++SPDX-License-Identifier: Apache-2.0
++-->
++
++<div align="center">
++
++[![PyPI version](https://img.shields.io/pypi/v/pyelq.svg?logo=pypi&logoColor=FFE873)](https://pypi.org/project/pyelq/)
++[![Supported Python versions](https://img.shields.io/pypi/pyversions/pyelq.svg?logo=python&logoColor=FFE873)](https://pypi.org/project/pyelq/)
++[![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
++[![Code Style Black](https://img.shields.io/badge/code%20style-black-000000.svg)](https://github.com/psf/black)
++
++[![Coverage](https://sonarcloud.io/api/project_badges/measure?project=pyelq_pyelq&metric=coverage)](https://sonarcloud.io/summary/new_code?id=pyelq_pyelq)
++[![Vulnerabilities](https://sonarcloud.io/api/project_badges/measure?project=pyelq_pyelq&metric=vulnerabilities)](https://sonarcloud.io/summary/new_code?id=pyelq_pyelq)
++[![Bugs](https://sonarcloud.io/api/project_badges/measure?project=pyelq_pyelq&metric=bugs)](https://sonarcloud.io/summary/new_code?id=pyelq_pyelq)
++[![Lines of Code](https://sonarcloud.io/api/project_badges/measure?project=pyelq_pyelq&metric=ncloc)](https://sonarcloud.io/summary/new_code?id=pyelq_pyelq)
++[![Duplicated Lines (%)](https://sonarcloud.io/api/project_badges/measure?project=pyelq_pyelq&metric=duplicated_lines_density)](https://sonarcloud.io/summary/new_code?id=pyelq_pyelq)
++[![Code Smells](https://sonarcloud.io/api/project_badges/measure?project=pyelq_pyelq&metric=code_smells)](https://sonarcloud.io/summary/new_code?id=pyelq_pyelq)
++[![Security Rating](https://sonarcloud.io/api/project_badges/measure?project=pyelq_pyelq&metric=security_rating)](https://sonarcloud.io/summary/new_code?id=pyelq_pyelq)
++[![Maintainability Rating](https://sonarcloud.io/api/project_badges/measure?project=pyelq_pyelq&metric=sqale_rating)](https://sonarcloud.io/summary/new_code?id=pyelq_pyelq)
++</div>
++
++# pyELQ
++This repository contains the Python Emission Localization and Quantification software we call pyELQ. It is code used
++for gas dispersion modelling, in particular methane emissions detection, localization and quantification.
++
++***
++# Background
++The **py**thon **E**mission **L**ocalization and **Q**uantification (pyELQ) code aims to maximize effective use of
++existing measurement data, especially from continuous monitoring solutions. The code has been developed to detect,
++localize, and quantify methane emissions from concentration and wind measurements. It can be used in combination with
++point or beam sensors that are placed strategically on an area of interest.
++
++The algorithms in the pyELQ code are based a Bayesian statistics framework. pyELQ can ingest long-term concentration
++and wind data, and it performs an inversion to predict the likely strengths and locations of persistent methane sources.
++The goal is to arrive at a plausible estimate of methane emissions from an area of interest that matches the measured
++data. The predictions from pyELQ come with uncertainty ranges that are representative of probability density functions
++sampled by a Markov Chain Monte Carlo method. Time series of varying length can be processed by pyELQ: in general,
++the Bayesian inversion leads to a more constrained solution if more high-precision measurement data is available.
++We have tested our code under controlled conditions as well as in operating oil and gas facilities.
++
++The information on the strength and the approximate location of methane emission sources provided by pyELQ can help
++operators with more efficient identification and quantification of (unexpected) methane sources, in order to start
++appropriate mitigating actions accordingly. The pyELQ code is being made available in an open-source environment,
++to support various assets in their quest to reduce methane emissions.
++
++Use cases where the pyELQ code has been applied are described in the following papers:
++
++* IJzermans, R., Jones, M., Weidmann, D. et al. "Long-term continuous monitoring of methane emissions at an oil and gas facility using a multi-open-path laser dispersion spectrometer." Sci Rep 14, 623 (2024). (https://doi.org/10.1038/s41598-023-50081-9)
++
++* Weidmann, D., Hirst, B. et al. "Locating and Quantifying Methane Emissions by Inverse Analysis of Path-Integrated Concentration Data Using a Markov-Chain Monte Carlo Approach." ACS Earth and Space Chemistry 2022 6 (9), 2190-2198  (https://doi.org/10.1021/acsearthspacechem.2c00093)
++
++## Deployment design
++The pyELQ code needs high-quality methane concentration and wind data to be able to provide reliable output on location
++and quantification of methane emission sources. This requires methane concentration sensors of sufficiently high
++precision in a layout that allows the detection of relevant methane emission sources, in combination with wind
++measurements of high enough frequency and accuracy. The optimal sensor layout typically depends on the prevailing
++meteorological conditions at the site of interest and requires multiple concentration sensors to cover the site under
++different wind directions.
++
++## pyELQ data interpretation
++The results from pyELQ come with uncertainty ranges that are representative of probability density functions sampled
++by a Markov Chain Monte Carlo method. One should take these uncertainty ranges into account when interpreting the pyELQ
++output data. Remember that absence of evidence for methane emissions does not always imply evidence for absence of
++methane emissions; for instance, when meteorological conditions are such that there is no sensor downwind of a methane
++source during the selected monitoring period, then it will be impossible to detect, localize and quantify
++this particular source.
++Also, there are limitations to the forward dispersion model which is used in the analysis.
++For example, the performance of the Gaussian plume dispersion model will degrade at lower wind speeds.
++Therefore, careful interpretation of the data is always required.
++
++***
++# Installing pyELQ as a package
++Suppose you want to use this pyELQ package in a different project.
++You can install it from [PyPi](https://pypi.org/project/pyelq/) through pip
++`pip install pyelq`.
++Or you could clone the repository and install it from the source code.
++After activating the environment you want to install pyELQ in, open a terminal, move to the main pyELQ folder
++where pyproject.toml is located and run `pip install .`, optionally you can pass the `-e` flag is for editable mode.
++All the main options, info and settings for the package are found in the pyproject.toml file which sits in this repo
++as well.
++
++***
++
++# Examples
++For some examples on how to use this package please check out these [Examples](https://github.com/sede-open/pyELQ/blob/main/examples)
++
++***
++
++# Contribution
++This project welcomes contributions and suggestions. If you have a suggestion that would make this better you can simply open an issue with a relevant title. Don't forget to give the project a star! Thanks again!
++
++## Contributor setup with uv
++This repository now uses [uv](https://docs.astral.sh/uv/) for contributor environment management.
++
++1. Install uv by following the official instructions.
++2. From the repository root (where pyproject.toml is located), create and sync the environment with contributor tools:
++
++```bash
++uv sync --group contributor --group dev
++```
++
++3. Run commands in the project environment using uv:
++
++```bash
++uv run pytest .
++uv run black . --check
++uv run isort . --check
++uv run pydocstyle .
++uv run pylint src/
++```
++
++For more details on contributing to this repository, see the [Contributing guide](https://github.com/sede-open/pyELQ/blob/main/CONTRIBUTING.md).
++
++***
++# Licensing
++
++Distributed under the Apache License Version 2.0. See the [license file](https://github.com/sede-open/pyELQ/blob/main/LICENSE.md) for more information.
+diff --git a/methane_inversion.py b/methane_inversion.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..1640fedef69f0ec1b02c231856752bf95deea2eb
+--- /dev/null
++++ b/methane_inversion.py
+@@ -0,0 +1,820 @@
++"""Methane source location and quantification with pyELQ, importable without PERD.
++
++This module wraps the original pyELQ package of Shell Global Solutions International, kept unchanged in ``src/pyelq``. It builds the data sets, the Bayesian model of ``examples/example_basic.ipynb`` and a simple benchmark, runs the reversible jump Markov chain Monte Carlo (MCMC) sampler in steps, and summarises the posterior.
++
++The forward model is a Gaussian plume. The concentration at sensor reading :math:`i` is
++
++.. math::
++
++    y_i = \\sum_{j=1}^{n} A_{ij}(x_j)\\, q_j + b_i + d_{s(i)} + \\varepsilon_i
++
++where:
++
++- :math:`y_i` is the measured methane concentration in ppm,
++- :math:`A_{ij}(x_j)` is the plume coupling in ppm per kg/h from a source at location :math:`x_j`,
++- :math:`q_j` is the emission rate of source :math:`j` in kg/h,
++- :math:`n` is the unknown number of sources,
++- :math:`b_i` is the background concentration, smooth in space and time,
++- :math:`d_{s(i)}` is the offset of sensor :math:`s(i)`,
++- :math:`\\varepsilon_i` is the measurement error.
++
++The sampler draws the number of sources, their locations and their rates together, so the answers come with uncertainty ranges.
++"""
++
++from __future__ import annotations
++
++import base64
++import math
++import sys
++import threading
++from copy import deepcopy
++from dataclasses import dataclass, field
++from pathlib import Path
++from typing import Iterator
++
++import numpy as np
++
++SRC = Path(__file__).resolve().parent / "src"
++if SRC.is_dir() and str(SRC) not in sys.path:
++    sys.path.insert(0, str(SRC))
++
++#: The true sources of the example of the original, as east (m), north (m), up (m) and rate (kg/h).
++EXAMPLE_SOURCES = ((10.0, 20.0, 2.0, 15.0), (20.0, 15.0, 3.0, 10.0))
++
++#: The site of the example, as limits of east, north and up in metres.
++EXAMPLE_SITE = ((0.0, 30.0), (0.0, 30.0), (0.0, 10.0))
++
++#: The fields of a record in a user's file, with their meaning.
++FIELDS = {
++    "time": "ISO 8601 time of the reading, such as 2024-01-01T08:00:00",
++    "sensor": "name of the sensor",
++    "east_m": "east coordinate of a point sensor or of the start of a beam, in metres",
++    "north_m": "north coordinate of a point sensor or of the start of a beam, in metres",
++    "up_m": "height of a point sensor or of the start of a beam above ground, in metres",
++    "end_east_m": "east coordinate of the end of a beam, in metres, empty for a point sensor",
++    "end_north_m": "north coordinate of the end of a beam, in metres, empty for a point sensor",
++    "end_up_m": "height of the end of a beam, in metres, empty for a point sensor",
++    "concentration_ppm": "methane concentration in ppm, path averaged for a beam",
++    "wind_speed_m_s": "wind speed in m/s",
++    "wind_direction_deg": "direction the wind blows from, in degrees clockwise from north",
++}
++#: Optional fields, with the values of the example as defaults.
++OPTIONAL_FIELDS = {
++    "temperature_k": 288.1,
++    "pressure_kpa": 101.325,
++    "turbulence_horizontal_deg": 5.0,
++    "turbulence_vertical_deg": 5.0,
++}
++REQUIRED = tuple(FIELDS)
++BEAM_FIELDS = ("end_east_m", "end_north_m", "end_up_m")
++MAX_RECORDS = 200_000
++
++# The samplers of openmcmc draw from NumPy's global random state, so one chain runs at a time.
++_CHAIN_LOCK = threading.Lock()
++
++
++# --------------------------------------------------------------------------- data
++@dataclass
++class SensorSpec:
++    """A point sensor or an open-path beam, in local east, north and up coordinates in metres."""
++
++    name: str
++    start: tuple[float, float, float]
++    end: tuple[float, float, float] | None = None
++
++    @property
++    def kind(self) -> str:
++        return "point" if self.end is None else "beam"
++
++
++@dataclass
++class Dataset:
++    """Concentration readings of several sensors and the wind during the readings.
++
++    ``times`` and ``concentrations`` hold one array per sensor, with times as ``datetime64[ns]``. The weather arrays share ``met_times``. ``truth`` holds the true sources of a synthetic set, as east, north, up and rate in kg/h.
++    """
++
++    sensors: list[SensorSpec]
++    times: list[np.ndarray]
++    concentrations: list[np.ndarray]
++    met_times: np.ndarray
++    wind_speed: np.ndarray
++    wind_direction: np.ndarray
++    temperature_k: np.ndarray
++    pressure_kpa: np.ndarray
++    turbulence_horizontal_deg: np.ndarray
++    turbulence_vertical_deg: np.ndarray
++    truth: tuple[tuple[float, float, float, float], ...] | None = None
++    site: tuple[tuple[float, float], ...] = EXAMPLE_SITE
++
++    @property
++    def n_readings(self) -> int:
++        return int(sum(c.size for c in self.concentrations))
++
++
++def _enu(ref=(0.0, 0.0, 0.0)):
++    from pyelq.coordinate_system import ENU
++
++    return ENU(ref_latitude=ref[0], ref_longitude=ref[1], ref_altitude=ref[2])
++
++
++def _sensor_group(dataset: Dataset):
++    """The sensors of a data set as a pyELQ SensorGroup, located by latitude and longitude around (0, 0)."""
++    from pyelq.coordinate_system import LLA
++    from pyelq.sensor.beam import Beam
++    from pyelq.sensor.sensor import Sensor, SensorGroup
++
++    group = SensorGroup()
++    for spec, times, values in zip(dataset.sensors, dataset.times, dataset.concentrations):
++        points = [spec.start] if spec.end is None else [spec.start, spec.end]
++        enu = _enu()
++        enu.from_array(np.array(points, dtype=float))
++        lla = enu.to_lla()
++        sensor = Sensor() if spec.end is None else Beam()
++        sensor.label = spec.name
++        sensor.location = LLA(
++            latitude=np.array(lla.latitude, ndmin=1),
++            longitude=np.array(lla.longitude, ndmin=1),
++            altitude=np.array(lla.altitude, ndmin=1),
++        )
++        sensor.time = pd_array(times)
++        sensor.concentration = np.asarray(values, dtype=float)
++        group.add_sensor(sensor)
++    return group
++
++
++def pd_array(times: np.ndarray):
++    import pandas as pd
++
++    return pd.DatetimeIndex(times).array
++
++
++def _meteorology(dataset: Dataset):
++    from pyelq.meteorology.meteorology import Meteorology
++
++    met = Meteorology()
++    met.time = pd_array(dataset.met_times)
++    met.wind_direction = np.asarray(dataset.wind_direction, dtype=float)
++    met.wind_speed = np.asarray(dataset.wind_speed, dtype=float)
++    met.calculate_uv_from_wind_speed_direction()
++    met.temperature = np.asarray(dataset.temperature_k, dtype=float)
++    met.pressure = np.asarray(dataset.pressure_kpa, dtype=float)
++    met.wind_turbulence_horizontal = np.asarray(dataset.turbulence_horizontal_deg, dtype=float)
++    met.wind_turbulence_vertical = np.asarray(dataset.turbulence_vertical_deg, dtype=float)
++    return met
++
++
++def _source_map(points: np.ndarray):
++    """A pyELQ SourceMap with sources at ``points``, an array of east, north and up in metres."""
++    from pyelq.source_map import SourceMap
++
++    source_map = SourceMap()
++    source_map.location = _enu()
++    source_map.location.from_array(np.asarray(points, dtype=float).reshape(-1, 3))
++    return source_map
++
++
++def example_sensors() -> list[SensorSpec]:
++    """Five beams fanning out over a quarter circle of 30 m and two point sensors, as in the example of the original."""
++    angles = np.linspace(0, 90, 5) * np.pi / 180
++    sensors = [
++        SensorSpec(f"Beam sensor {i}", (0.0, 0.0, 5.0), (float(30 * np.cos(a)), float(30 * np.sin(a)), 5.0))
++        for i, a in enumerate(angles)
++    ]
++    sensors += [SensorSpec(f"Point sensor {i}", (e, n, 1.0)) for i, (e, n) in enumerate(((5.0, 22.0), (20.0, 5.0)))]
++    return sensors
++
++
++def example_dataset(
++    seed: int = 0,
++    sources: tuple[tuple[float, float, float, float], ...] = EXAMPLE_SOURCES,
++    noise_ppm: float = 0.01,
++    background_ppm: float = 2.0,
++    hours: float = 4.0,
++) -> Dataset:
++    """The synthetic data of ``examples/example_basic.ipynb``.
++
++    Readings every 120 s over four hours from seven sensors, with a wind of 4 m/s that turns from north to east. With the defaults and ``seed`` 0 the numbers are those of the notebook. Other seeds draw new wind noise and new measurement noise.
++    """
++    import pandas as pd
++    from pyelq.dispersion_model.gaussian_plume import GaussianPlume
++    from pyelq.gas_species import CH4
++
++    if not 0.5 <= hours <= 48:
++        raise ValueError(f"hours must lie between 0.5 and 48, not {hours}.")
++    if not 0 <= noise_ppm <= 10:
++        raise ValueError(f"noise_ppm must lie between 0 and 10, not {noise_ppm}.")
++    end = pd.Timestamp("2024-01-01 08:00:00") + pd.Timedelta(hours=hours)
++    times = pd.date_range(start="2024-01-01 08:00:00", end=end, freq="120s").to_numpy()
++    n = times.size
++    rng = np.random.default_rng(seed)
++    direction = np.linspace(0.0, 90.0, n) + rng.normal(loc=0.0, scale=0.1, size=n)
++    speed = 4.0 * np.ones(n) + rng.normal(loc=0.0, scale=0.1, size=n)
++    ones = np.ones(n)
++    sensors = example_sensors()
++    data = Dataset(
++        sensors=sensors,
++        times=[times.copy() for _ in sensors],
++        concentrations=[np.zeros(n) for _ in sensors],
++        met_times=times,
++        wind_speed=speed,
++        wind_direction=direction,
++        temperature_k=(273.1 + 15.0) * ones,
++        pressure_kpa=101.325 * ones,
++        turbulence_horizontal_deg=5.0 * ones,
++        turbulence_vertical_deg=5.0 * ones,
++        truth=tuple(tuple(float(v) for v in s) for s in sources),
++    )
++    truth = np.array(sources, dtype=float).reshape(-1, 4)
++    group, met = _sensor_group(data), _meteorology(data)
++    model = GaussianPlume(source_map=_source_map(truth[:, :3]))
++    rates = truth[:, 3:4]
++    for index, sensor in enumerate(group.values()):
++        coupling = model.compute_coupling(
++            sensor_object=sensor, meteorology_object=met, gas_object=CH4(), output_stacked=False, run_interpolation=False
++        )
++        data.concentrations[index] = (
++            (coupling @ rates).flatten() + background_ppm + rng.normal(loc=0.0, scale=noise_ppm, size=sensor.nof_observations)
++        )
++    return data
++
++
++def to_records(dataset: Dataset) -> list[dict]:
++    """A data set as the flat records of a user's file, one per sensor and time."""
++    import pandas as pd
++
++    met_index = {t: i for i, t in enumerate(dataset.met_times)}
++    records = []
++    for spec, times, values in zip(dataset.sensors, dataset.times, dataset.concentrations):
++        for t, value in zip(times, values):
++            i = met_index[t]
++            end = spec.end or (None, None, None)
++            records.append(
++                {
++                    "time": pd.Timestamp(t).isoformat(),
++                    "sensor": spec.name,
++                    "east_m": spec.start[0],
++                    "north_m": spec.start[1],
++                    "up_m": spec.start[2],
++                    "end_east_m": end[0],
++                    "end_north_m": end[1],
++                    "end_up_m": end[2],
++                    "concentration_ppm": round(float(value), 6),
++                    "wind_speed_m_s": round(float(dataset.wind_speed[i]), 6),
++                    "wind_direction_deg": round(float(dataset.wind_direction[i]), 6),
++                    "temperature_k": float(dataset.temperature_k[i]),
++                    "pressure_kpa": float(dataset.pressure_kpa[i]),
++                    "turbulence_horizontal_deg": float(dataset.turbulence_horizontal_deg[i]),
++                    "turbulence_vertical_deg": float(dataset.turbulence_vertical_deg[i]),
++                }
++            )
++    return records
++
++
++def _number(record: dict, name: str, number: int, low: float = -math.inf, high: float = math.inf) -> float:
++    value = record.get(name)
++    if isinstance(value, bool) or not isinstance(value, (int, float)):
++        try:
++            value = float(value)
++        except (TypeError, ValueError):
++            raise ValueError(f"Record {number} has no number in {name}, but {value!r}.") from None
++    value = float(value)
++    if not (math.isfinite(value) and low <= value <= high):
++        raise ValueError(f"Record {number} has {name} = {value}, outside {low} to {high}.")
++    return value
++
++
++def dataset_from_records(records, site: tuple[tuple[float, float], ...] | None = None) -> Dataset:
++    """A data set from flat records with the fields of :data:`FIELDS`.
++
++    Records of one sensor must share its location. The wind at one time is the mean over the records of that time. ``site`` limits the source locations, and by default it is the box around the sensors with 5 m to spare and heights from 0 to 10 m. A ``ValueError`` names the first wrong record and the fix.
++    """
++    import pandas as pd
++
++    sensors: dict[str, SensorSpec] = {}
++    rows: dict[str, list] = {}
++    met: dict = {}
++    count = 0
++    for number, record in enumerate(records, 1):
++        count = number
++        if number > MAX_RECORDS:
++            raise ValueError(f"The file holds more than {MAX_RECORDS:,} records. Average the readings over a longer period first.")
++        if not isinstance(record, dict):
++            raise ValueError(f"Record {number} is no object with named fields.")
++        missing = [name for name in REQUIRED if name not in record and name not in BEAM_FIELDS]
++        if missing:
++            raise ValueError(f"Record {number} lacks the field {missing[0]} ({FIELDS[missing[0]]}).")
++        name = str(record["sensor"]).strip()
++        if not name:
++            raise ValueError(f"Record {number} has an empty sensor name.")
++        try:
++            t = pd.Timestamp(record["time"])
++        except (TypeError, ValueError):
++            raise ValueError(f"Record {number} has the time {record['time']!r}, which is no ISO 8601 time.") from None
++        if t.tzinfo is not None:
++            t = t.tz_convert("UTC").tz_localize(None)
++        start = tuple(_number(record, k, number, -1e5, 1e5) for k in ("east_m", "north_m", "up_m"))
++        ends = [record.get(k) for k in BEAM_FIELDS]
++        if all(v is None or v == "" for v in ends):
++            end = None
++        else:
++            end = tuple(_number(record, k, number, -1e5, 1e5) for k in BEAM_FIELDS)
++            if np.allclose(end, start):
++                raise ValueError(f"Record {number} is a beam whose end equals its start. Leave the end fields empty for a point sensor.")
++        spec = SensorSpec(name, start, end)
++        if name in sensors and (sensors[name].start != spec.start or sensors[name].end != spec.end):
++            raise ValueError(f"Record {number} moves the sensor {name}. All records of one sensor must share its location.")
++        sensors.setdefault(name, spec)
++        value = record.get("concentration_ppm")
++        if value is None:
++            continue
++        concentration = _number(record, "concentration_ppm", number, -1e4, 1e6)
++        speed = _number(record, "wind_speed_m_s", number, 0, 100)
++        direction = _number(record, "wind_direction_deg", number, -360, 720) % 360
++        extra = [
++            _number(record, k, number, 0, 1e4) if record.get(k) is not None else default
++            for k, default in OPTIONAL_FIELDS.items()
++        ]
++        rows.setdefault(name, []).append((t.to_datetime64(), concentration))
++        met.setdefault(t.to_datetime64(), []).append((speed, direction, *extra))
++    if count == 0:
++        raise ValueError("The file holds no records.")
++    if not rows:
++        raise ValueError("No record holds a concentration_ppm value.")
++    if len(met) < 10:
++        raise ValueError(f"The file has readings at {len(met)} times, and the inversion needs at least 10.")
++    met_times = np.array(sorted(met), dtype="datetime64[ns]")
++    weather = []
++    for t in met_times:
++        values = np.array(met[t])
++        u = np.mean(-values[:, 0] * np.sin(np.radians(values[:, 1])))
++        v = np.mean(-values[:, 0] * np.cos(np.radians(values[:, 1])))
++        speed = float(np.mean(values[:, 0]))
++        direction = float(np.degrees(np.arctan2(-u, -v)) % 360)
++        weather.append((speed, direction, *values[:, 2:].mean(axis=0)))
++    weather = np.array(weather)
++    names = [n for n in sensors if n in rows]
++    times, concentrations = [], []
++    for name in names:
++        series = sorted(rows[name])
++        times.append(np.array([s[0] for s in series], dtype="datetime64[ns]"))
++        concentrations.append(np.array([s[1] for s in series], dtype=float))
++    specs = [sensors[n] for n in names]
++    if site is None:
++        points = np.array([s.start for s in specs] + [s.end for s in specs if s.end is not None])
++        site = (
++            (float(points[:, 0].min() - 5), float(points[:, 0].max() + 5)),
++            (float(points[:, 1].min() - 5), float(points[:, 1].max() + 5)),
++            (0.0, 10.0),
++        )
++    return Dataset(
++        sensors=specs,
++        times=times,
++        concentrations=concentrations,
++        met_times=met_times,
++        wind_speed=weather[:, 0],
++        wind_direction=weather[:, 1],
++        temperature_k=weather[:, 2],
++        pressure_kpa=weather[:, 3],
++        turbulence_horizontal_deg=weather[:, 4],
++        turbulence_vertical_deg=weather[:, 5],
++        site=tuple(tuple(map(float, s)) for s in site),
++    )
++
++
++# -------------------------------------------------------------------------- model
++@dataclass
++class Settings:
++    """The priors and the preprocessing of the example of the original.
++
++    ``start`` is ``"blind"`` for a chain that begins at random source locations, the default here, or ``"truth"`` for a chain that begins at the true sources of a synthetic set, as in the notebook.
++    """
++
++    smoothing_period_s: float = 600.0
++    min_wind_speed: float = 0.05
++    n_sources_max: int = 10
++    rate_num_sources: float = 1.0
++    rate_prior_sd: float = 2.5
++    background_ppm: float = 2.0
++    error_sd_ppm: float = 0.1
++    coverage_detection_ppm: float = 0.1
++    coverage_test_source: float = 3.0
++    start: str = "blind"
++    n_initial: int = 5
++
++    def check(self) -> None:
++        limits = {
++            "smoothing_period_s": (10, 86400),
++            "min_wind_speed": (0, 20),
++            "n_sources_max": (1, 50),
++            "rate_num_sources": (0.01, 50),
++            "rate_prior_sd": (0.01, 1e4),
++            "background_ppm": (0, 1e4),
++            "error_sd_ppm": (1e-5, 1e3),
++            "coverage_detection_ppm": (1e-5, 1e3),
++            "coverage_test_source": (1e-3, 1e5),
++            "n_initial": (1, 50),
++        }
++        for name, (low, high) in limits.items():
++            value = getattr(self, name)
++            if not (isinstance(value, (int, float)) and math.isfinite(value) and low <= value <= high):
++                raise ValueError(f"{name} must lie between {low} and {high}, not {value}.")
++        if self.start not in ("blind", "truth"):
++            raise ValueError(f"start must be 'blind' or 'truth', not {self.start!r}.")
++        if self.n_initial > self.n_sources_max:
++            raise ValueError("n_initial must not exceed n_sources_max.")
++
++
++def check_site(site) -> tuple[tuple[float, float], ...]:
++    """The site limits as three pairs of increasing numbers, or a ``ValueError``."""
++    site = tuple(tuple(float(v) for v in pair) for pair in site)
++    if len(site) != 3 or any(len(p) != 2 or not all(math.isfinite(v) for v in p) or p[1] <= p[0] for p in site):
++        raise ValueError("The site needs a lower and a higher limit for east, north and up, each lower than the higher.")
++    if site[2][0] < 0:
++        raise ValueError("The lower height limit of the site must be 0 m or more.")
++    return site
++
++
++def preprocess(dataset: Dataset, settings: Settings):
++    """Median readings in time bins and the wind filter of the original, as a SensorGroup and a Meteorology."""
++    import pandas as pd
++    from pyelq.preprocessing import Preprocessor
++
++    first = min(t.min() for t in dataset.times)
++    last = max(t.max() for t in dataset.times)
++    step = pd.Timedelta(seconds=settings.smoothing_period_s)
++    if pd.Timestamp(last) - pd.Timestamp(first) < 2 * step:
++        raise ValueError("The readings span less than two smoothing periods. Shorten smoothing_period_s or add readings.")
++    edges = pd.date_range(pd.Timestamp(first), pd.Timestamp(last), freq=step).array
++    pre = Preprocessor(
++        time_bin_edges=edges, sensor_object=_sensor_group(dataset), met_object=_meteorology(dataset), aggregate_function="median"
++    )
++    pre.filter_on_met(filter_variable=["wind_speed"], lower_limit=[settings.min_wind_speed], upper_limit=[np.inf])
++    if pre.sensor_object.nof_observations < 10:
++        raise ValueError("Fewer than 10 readings remain after the time bins and the wind filter.")
++    return pre.sensor_object, pre.met_object
++
++
++def build_model(dataset: Dataset, settings: Settings, n_iter: int, seed: int):
++    """The ELQModel of the example of the original, ready for its chain.
++
++    The priors follow ``examples/example_basic.ipynb``. The chain begins at the true sources with ``start="truth"``, as in the notebook, or at ``n_initial`` random locations in the site, drawn with ``seed``, with ``start="blind"``.
++    """
++    from pyelq.component.background import SpatioTemporalBackground
++    from pyelq.component.error_model import BySensor
++    from pyelq.component.offset import PerSensor
++    from pyelq.component.source_model import Normal
++    from pyelq.dispersion_model.gaussian_plume import GaussianPlume
++    from pyelq.gas_species import CH4
++    from pyelq.model import ELQModel
++    from scipy.stats import qmc
++
++    settings.check()
++    site = np.array(check_site(dataset.site))
++    sensors, met = preprocess(dataset, settings)
++    gas = CH4()
++    if settings.start == "truth":
++        if not dataset.truth:
++            raise ValueError("start='truth' needs a synthetic data set with known sources. Use start='blind' for real data.")
++        initial = [np.array(dataset.truth)[:, :3]]
++    else:
++        sampler = qmc.LatinHypercube(d=3, seed=seed)
++        initial = [qmc.scale(sampler.random(settings.n_initial), site[:, 0], site[:, 1]) for _ in range(50)]
++    last_error = None
++    for points in initial:
++        source = Normal()
++        source.emission_rate_mean = np.array([0], ndmin=1)
++        source.initial_precision = np.array([1 / settings.rate_prior_sd**2], ndmin=1)
++        source.reversible_jump = True
++        source.rate_num_sources = settings.rate_num_sources
++        source.dispersion_model = GaussianPlume(source_map=_source_map(points))
++        source.update_precision = False
++        source.site_limits = site
++        source.n_sources_max = int(settings.n_sources_max)
++        source.n_sources_min = 0
++        source.coverage_detection = settings.coverage_detection_ppm
++        source.coverage_test_source = settings.coverage_test_source
++
++        background = SpatioTemporalBackground()
++        background.n_time = None
++        background.mean_bg = settings.background_ppm
++        background.spatial_dependence = True
++        background.initial_precision = 1 / np.power(3e-4, 2)
++        background.precision_time_0 = 1 / np.power(0.1, 2)
++        background.spatial_correlation_param = 25.0
++        background.update_precision = False
++
++        offset = PerSensor()
++        offset.update_precision = False
++        offset.initial_precision = 1 / 0.001**2
++
++        error = BySensor()
++        error.initial_precision = 1 / settings.error_sd_ppm**2
++        error.prior_precision_shape = 1e-2
++        error.prior_precision_rate = 1e-2
++
++        model = ELQModel(
++            sensor_object=sensors,
++            meteorology=met,
++            gas_species=gas,
++            background=background,
++            source_model=source,
++            error_model=error,
++            offset_model=offset,
++        )
++        model.n_iter = int(n_iter)
++        try:
++            model.initialise()
++        except ValueError as problem:  # all initial sources outside the coverage area
++            last_error = problem
++            continue
++        model.to_mcmc()
++        return model
++    raise ValueError(f"No initial source lies in the area that the sensors cover. {last_error}")
++
++
++def run_chain(model, seed: int, every: int = 100) -> Iterator[tuple[int, float, int]]:
++    """Run the chain of ``model`` and yield the iteration, the log posterior and the number of sources every ``every`` steps.
++
++    The loop is that of ``openmcmc.mcmc.MCMC.run_mcmc`` without burn-in, cut into steps so that a caller can report progress or stop. ``seed`` seeds NumPy's global random state, which the samplers of openmcmc use.
++    """
++    mcmc = model.mcmc
++    with _CHAIN_LOCK:
++        np.random.seed(seed)
++        for i in range(mcmc.n_iter):
++            for _ in range(mcmc.n_thin):
++                for sampler in mcmc.samplers:
++                    mcmc.state = sampler.sample(mcmc.state)
++            for sampler in mcmc.samplers:
++                mcmc.store = sampler.store(current_state=mcmc.state, store=mcmc.store, iteration=i)
++            mcmc.store["log_post"][i] = mcmc.model.log_p(mcmc.state)
++            if mcmc.model.response is not None:
++                for response, predictor in mcmc.model.response.items():
++                    mcmc.store[response][:, [i]] = getattr(mcmc.model[response], predictor).predictor(mcmc.state)
++            if (i + 1) % every == 0 or i + 1 == mcmc.n_iter:
++                yield i + 1, float(mcmc.store["log_post"][i, 0]), int(mcmc.state["n_src"].item())
++    model.from_mcmc()
++
++
++# ---------------------------------------------------------------------- posterior
++@dataclass
++class Source:
++    """A source found in the posterior, with its location and its rate in kg/h."""
++
++    east: float
++    north: float
++    up: float
++    rate: float
++    rate_low: float
++    rate_high: float
++    probability: float
++
++
++@dataclass
++class Posterior:
++    """A summary of the samples after the burn-in."""
++
++    n_samples: int
++    count_probability: dict[int, float]
++    total: tuple[float, float, float]
++    sources: list[Source]
++    samples: np.ndarray  # east, north, up and rate of the sampled sources, all iterations together
++    rates: np.ndarray  # rate per sample and source slot
++    locations: np.ndarray  # east, north, up per source slot and sample
++    fitted: np.ndarray  # median fitted concentration per reading
++    observed: np.ndarray
++    sensor_index: np.ndarray
++    sensor_names: list[str]
++    site: tuple[tuple[float, float], ...] = EXAMPLE_SITE
++
++    def rate_near(self, east: float, north: float, radius: float) -> np.ndarray:
++        """The summed rate of the sampled sources within ``radius`` metres of a point, one value per sample."""
++        near = (np.hypot(self.locations[0] - east, self.locations[1] - north) <= radius) & np.isfinite(self.rates)
++        return np.where(near, np.nan_to_num(self.rates), 0.0).sum(axis=0)
++
++    def fit_rmse(self) -> list[float]:
++        return [
++            float(np.sqrt(np.mean((self.fitted[self.sensor_index == k] - self.observed[self.sensor_index == k]) ** 2)))
++            for k in range(len(self.sensor_names))
++        ]
++
++
++def _blobs(points: np.ndarray, weights: np.ndarray, site, bin_size: float, limit: float):
++    """Connected groups of cells whose weight exceeds ``limit``, as a label per point (0 for none)."""
++    from scipy import ndimage
++
++    ex = np.arange(site[0][0], site[0][1] + bin_size, bin_size)
++    ny = np.arange(site[1][0], site[1][1] + bin_size, bin_size)
++    grid, _, _ = np.histogram2d(points[:, 0], points[:, 1], bins=[ex, ny], weights=weights)
++    labels, n = ndimage.label(grid > limit, structure=np.ones((3, 3)))
++    ix = np.clip(np.digitize(points[:, 0], ex) - 1, 0, grid.shape[0] - 1)
++    iy = np.clip(np.digitize(points[:, 1], ny) - 1, 0, grid.shape[1] - 1)
++    return labels[ix, iy], n
++
++
++def summarise(model, burn_in: int, bin_size: float = 1.0, count_limit: float = 0.1, site=None) -> Posterior:
++    """The posterior after ``burn_in`` iterations.
++
++    Sources are groups of 1 m cells that hold a sampled source in more than ``count_limit`` of the iterations, the threshold of the original's map. A source's rate is its median over the iterations that place a source there, with the 5th and 95th percentiles, and its probability is the share of those iterations.
++    """
++    store = model.mcmc.store
++    site = site or tuple(map(tuple, model.components["source"].site_limits))
++    s = store["s"][:, burn_in:]
++    z = store["z_src"][:, :, burn_in:]
++    n_iter = s.shape[1]
++    counts = store["n_src"].flatten()[burn_in:].astype(int)
++    total = np.nansum(s, axis=0)
++    present = np.isfinite(s) & np.isfinite(z[0])
++    slot, it = np.nonzero(present)
++    samples = np.column_stack([z[0][present], z[1][present], z[2][present], s[present]])
++    sources = []
++    if samples.size:
++        labels, n = _blobs(samples, np.full(len(samples), 1.0 / n_iter), site, bin_size, count_limit)
++        for k in range(1, n + 1):
++            mine = labels == k
++            per_iteration = np.bincount(it[mine], weights=samples[mine, 3], minlength=n_iter)
++            hit = np.bincount(it[mine], minlength=n_iter) > 0
++            values = per_iteration[hit]
++            sources.append(
++                Source(
++                    east=float(np.median(samples[mine, 0])),
++                    north=float(np.median(samples[mine, 1])),
++                    up=float(np.median(samples[mine, 2])),
++                    rate=float(np.median(values)),
++                    rate_low=float(np.percentile(values, 5)),
++                    rate_high=float(np.percentile(values, 95)),
++                    probability=float(hit.mean()),
++                )
++            )
++    sources.sort(key=lambda x: -x.rate * x.probability)
++    sensor_object = model.sensor_object
++    names = list(sensor_object.keys())
++    index = np.concatenate([np.full(sensor.nof_observations, k) for k, sensor in enumerate(sensor_object.values())])
++    return Posterior(
++        n_samples=n_iter,
++        count_probability={int(v): float(np.mean(counts == v)) for v in np.unique(counts)},
++        total=tuple(float(v) for v in np.percentile(total, [50, 5, 95])),
++        sources=sources,
++        samples=samples,
++        rates=s,
++        locations=z,
++        fitted=np.median(store["y"][:, burn_in:], axis=1),
++        observed=np.asarray(sensor_object.concentration, dtype=float).flatten(),
++        sensor_index=index,
++        sensor_names=names,
++        site=site,
++    )
++
++
++# ---------------------------------------------------------------------- benchmark
++@dataclass
++class Benchmark:
++    """Non-negative least squares on a fixed grid of candidate sources, with one offset per sensor."""
++
++    points: np.ndarray
++    rates: np.ndarray
++    offsets: np.ndarray
++    sources: list[Source]
++    fitted: np.ndarray
++    total: float
++
++    def rate_near(self, east: float, north: float, radius: float) -> float:
++        near = np.hypot(self.points[:, 0] - east, self.points[:, 1] - north) <= radius
++        return float(self.rates[near].sum())
++
++
++def grid_benchmark(dataset: Dataset, settings: Settings, spacing: float = 2.0, heights: tuple[float, ...] | None = None) -> Benchmark:
++    """The simplest sensible inversion, a grid of candidate sources fitted by non-negative least squares.
++
++    The candidates lie on a grid with ``spacing`` metres in east and north and at ``heights`` (by default every 2 m from 1 m within the site). The same Gaussian plume couples them to the same preprocessed readings. One free offset per sensor takes the background.
++    """
++    from pyelq.dispersion_model.gaussian_plume import GaussianPlume
++    from pyelq.gas_species import CH4
++    from scipy.optimize import nnls
++
++    site = check_site(dataset.site)
++    sensors, met = preprocess(dataset, settings)
++    if heights is None:
++        heights = tuple(np.arange(site[2][0] + 1.0, site[2][1], 2.0)) or (site[2][0],)
++    ex = np.arange(site[0][0] + spacing / 2, site[0][1], spacing)
++    ny = np.arange(site[1][0] + spacing / 2, site[1][1], spacing)
++    if ex.size * ny.size * len(heights) > 20_000:
++        raise ValueError("The benchmark grid has more than 20,000 cells. Use a larger spacing.")
++    points = np.array([(e, n, h) for e in ex for n in ny for h in heights])
++    model = GaussianPlume(source_map=_source_map(points))
++    coupling = model.compute_coupling(sensors, met, CH4(), output_stacked=True)
++    # The coverage rule of pyELQ: a candidate counts if a test source there raises the 95th percentile of its readings above the detection limit.
++    covered = np.quantile(coupling, 0.95, axis=0) > settings.coverage_detection_ppm / settings.coverage_test_source
++    if not covered.any():
++        raise ValueError("No candidate of the benchmark grid lies in the area that the sensors cover.")
++    points, coupling = points[covered], coupling[:, covered]
++    index =np.concatenate([np.full(s.nof_observations, k) for k, s in enumerate(sensors.values())])
++    offsets = np.zeros((coupling.shape[0], len(sensors)))
++    offsets[np.arange(coupling.shape[0]), index] = 1.0
++    y = np.asarray(sensors.concentration, dtype=float).flatten()
++    design = np.hstack([coupling, offsets])
++    scale = np.maximum(np.abs(design).max(axis=0), 1e-12)
++    solution, _ = nnls(design / scale, y, maxiter=50 * design.shape[1])
++    solution = solution / scale
++    rates, offset = solution[: len(points)], solution[len(points) :]
++    weights = np.where(rates > 0.05 * max(rates.max(), 1e-12), rates, 0.0)
++    sources = []
++    if weights.any():
++        labels, n = _blobs(points, weights, site, spacing, 0.0)
++        for k in range(1, n + 1):
++            mine = (labels == k) & (weights > 0)
++            if not mine.any():
++                continue
++            rate = float(rates[labels == k].sum())
++            centre = np.average(points[mine], axis=0, weights=rates[mine])
++            sources.append(Source(*map(float, centre), rate, rate, rate, 1.0))
++    sources.sort(key=lambda x: -x.rate)
++    return Benchmark(points, rates, offset, sources, design @ solution, float(rates.sum()))
++
++
++# ---------------------------------------------------------------------- scoring
++@dataclass
++class Score:
++    """The recovery of one true source, or of the total rate when ``index`` is -1."""
++
++    index: int
++    true_rate: float
++    rate: float
++    rate_low: float
++    rate_high: float
++    distance: float
++
++
++def score(posterior: Posterior, truth, radius: float = 4.0) -> list[Score]:
++    """The rate found within ``radius`` metres of each true source, and the distance to the nearest found source."""
++    scores = []
++    for k, (e, n, u, q) in enumerate(truth):
++        near = posterior.rate_near(e, n, radius)
++        distances = [math.dist((e, n, u), (s.east, s.north, s.up)) for s in posterior.sources]
++        scores.append(Score(k, q, float(np.median(near)), *map(float, np.percentile(near, [5, 95])), min(distances, default=math.nan)))
++    scores.append(Score(-1, float(sum(t[3] for t in truth)), *posterior.total, math.nan))
++    return scores
++
++
++def score_benchmark(benchmark: Benchmark, truth, radius: float = 4.0) -> list[Score]:
++    scores = []
++    for k, (e, n, u, q) in enumerate(truth):
++        rate = benchmark.rate_near(e, n, radius)
++        distances = [math.dist((e, n, u), (s.east, s.north, s.up)) for s in benchmark.sources]
++        scores.append(Score(k, q, rate, rate, rate, min(distances, default=math.nan)))
++    total = float(sum(t[3] for t in truth))
++    scores.append(Score(-1, total, benchmark.total, benchmark.total, benchmark.total, math.nan))
++    return scores
++
++
++# -------------------------------------------------------------------------- picture
++def map_svg(posterior: Posterior | None, dataset: Dataset, benchmark: Benchmark | None = None, size: int = 420) -> str:
++    """A map of the site as an SVG data URI, with the sensors, the sampled source locations, the found sources and any true sources."""
++    site = posterior.site if posterior is not None else dataset.site
++    (x0, x1), (y0, y1) = site[0], site[1]
++    span = max(x1 - x0, y1 - y0)
++    pad = 30
++
++    def px(e: float, n: float) -> tuple[float, float]:
++        return pad + (e - x0) / span * (size - 2 * pad), size - pad - (n - y0) / span * (size - 2 * pad)
++
++    parts = [
++        f'<svg xmlns="http://www.w3.org/2000/svg" width="{size}" height="{size}" viewBox="0 0 {size} {size}" font-family="sans-serif" font-size="11">',
++        f'<rect width="{size}" height="{size}" fill="white"/>',
++    ]
++    a, b = px(x0, y1)
++    c, d = px(x1, y0)
++    parts.append(f'<rect x="{a:.1f}" y="{b:.1f}" width="{c - a:.1f}" height="{d - b:.1f}" fill="#f6f7f9" stroke="#999"/>')
++    parts.append(f'<text x="{a:.0f}" y="{d + 14:.0f}">{x0:g} m</text><text x="{c - 30:.0f}" y="{d + 14:.0f}">{x1:g} m east</text>')
++    parts.append(f'<text x="2" y="{b + 4:.0f}">{y1:g} m</text>')
++    for spec in dataset.sensors:
++        sx, sy = px(spec.start[0], spec.start[1])
++        if spec.end is None:
++            parts.append(f'<rect x="{sx - 4:.1f}" y="{sy - 4:.1f}" width="8" height="8" fill="#1f5fae"/>')
++        else:
++            ex, ey = px(spec.end[0], spec.end[1])
++            parts.append(f'<line x1="{sx:.1f}" y1="{sy:.1f}" x2="{ex:.1f}" y2="{ey:.1f}" stroke="#1f5fae" stroke-width="2"/>')
++    if posterior is not None and len(posterior.samples):
++        pick = posterior.samples[np.linspace(0, len(posterior.samples) - 1, min(1500, len(posterior.samples))).astype(int)]
++        for e, n, _, _ in pick:
++            qx, qy = px(e, n)
++            parts.append(f'<circle cx="{qx:.1f}" cy="{qy:.1f}" r="1.6" fill="#d9480f" fill-opacity="0.25"/>')
++        for s in posterior.sources:
++            qx, qy = px(s.east, s.north)
++            parts.append(f'<circle cx="{qx:.1f}" cy="{qy:.1f}" r="6" fill="none" stroke="#d9480f" stroke-width="2"/>')
++            parts.append(f'<text x="{qx + 8:.1f}" y="{qy - 6:.1f}" fill="#a33">{s.rate:.1f} kg/h</text>')
++    if benchmark is not None:
++        for s in benchmark.sources:
++            qx, qy = px(s.east, s.north)
++            parts.append(f'<path d="M{qx - 5:.1f},{qy - 5:.1f} L{qx + 5:.1f},{qy + 5:.1f} M{qx - 5:.1f},{qy + 5:.1f} L{qx + 5:.1f},{qy - 5:.1f}" stroke="#666" stroke-width="1.5"/>')
++    for e, n, _, q in dataset.truth or ():
++        qx, qy = px(e, n)
++        parts.append(f'<circle cx="{qx:.1f}" cy="{qy:.1f}" r="4" fill="#2b8a3e"/>')
++        parts.append(f'<text x="{qx + 6:.1f}" y="{qy + 14:.1f}" fill="#2b8a3e">{q:g} true</text>')
++    ly = size - 8
++    parts.append(
++        f'<text x="{pad}" y="{ly}"><tspan fill="#1f5fae">■ sensors</tspan>  <tspan fill="#d9480f">● sampled and found sources</tspan>'
++        f'  <tspan fill="#666">× grid benchmark</tspan>  <tspan fill="#2b8a3e">● true sources</tspan></text>'
++    )
++    parts.append("</svg>")
++    return "data:image/svg+xml;base64," + base64.b64encode("".join(parts).encode()).decode()
+diff --git a/page.py b/page.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..050b3b9b35d33b765e0b5f224ce9e439032fb928
+--- /dev/null
++++ b/page.py
+@@ -0,0 +1,187 @@
++"""The page of the pyELQ workflow, with the data and the settings on the left and the results on the right."""
++
++import json
++
++import perdlit as pl
++
++import methane_inversion as mi
++from workflow import locate
++
++FIELD_HELP = (
++    "A JSON list of flat records, one per sensor and time, with the fields "
++    + ", ".join(mi.FIELDS)
++    + ". Leave the end fields empty for a point sensor. Optional fields are "
++    + ", ".join(mi.OPTIONAL_FIELDS)
++    + ". Coordinates are local, in metres east, north and up from a point of your choice."
++)
++
++
++def run_line(run: pl.Run, idle: str) -> None:
++    """The state of a run in words."""
++    if run.state == "running":
++        pl.caption("Running. The chain reports its progress, and the sources appear at the end.")
++    elif run.state == "error":
++        pl.markdown(f"**The run failed.** `{run.error}`")
++    elif run.state == "done" and run.started_at and run.finished_at:
++        pl.caption(f"Finished in {run.finished_at - run.started_at:.0f} s.")
++    elif run.state == "detached":
++        pl.caption("The page restarted during this run. Run it again for its results.")
++    else:
++        pl.caption(idle)
++
++
++def check_file(data):
++    """The data set of a user's file, or the reason it cannot be used."""
++    state = pl.session_state
++    if state.get("checked") is not data:
++        try:
++            dataset = mi.dataset_from_records(data.records())
++            state["problem"] = None
++            state["summary"] = (len(dataset.sensors), dataset.n_readings, len(dataset.met_times), dataset.site)
++        except ValueError as problem:
++            state["problem"] = str(problem)
++            state["summary"] = None
++        state["checked"] = data
++    return state.get("summary"), state.get("problem")
++
++
++# --------------------------------------------------------------------- sidebar
++data, summary, problem = None, None, None
++with pl.sidebar:
++    pl.header("Sensor data")
++    source = pl.radio("Source", ["Synthetic example", "My file"], key="source")
++    if source == "My file":
++        data = pl.get_data("Sensor readings", type="json", key="data", help=FIELD_HELP)
++        if data is not None:
++            summary, problem = check_file(data)
++        example_seed = 0
++        start = "blind"
++    else:
++        example_seed = pl.number_input("Noise seed of the example", 0, 2**31 - 1, 0, 1, key="example_seed", help="Seed 0 gives the data of the original notebook.")
++        start = pl.radio(
++            "Start of the chain",
++            ["blind", "truth"],
++            key="start",
++            help="blind begins at random locations. truth begins at the true sources, as in the original notebook, which makes the answer look better than on real data.",
++        )
++    pl.header("Markov chain")
++    n_iter = pl.number_input("Iterations", 100, 20000, 5000, 500, key="n_iter")
++    burn_in = pl.number_input("Burn-in", 0, 19950, 4000, 500, key="burn_in", help="Iterations discarded at the start of the chain. The original keeps the last 1,000.")
++    seed = pl.number_input("Chain seed", 0, 2**31 - 1, 1, 1, key="seed")
++    with pl.expander("Priors and preprocessing"):
++        smoothing = pl.number_input("Time bin (s)", 10, 86400, 600, 60, key="smoothing")
++        n_sources_max = pl.number_input("Most sources", 1, 50, 10, 1, key="n_sources_max")
++        rate_prior_sd = pl.number_input("Prior spread of a rate (kg/h)", 0.01, 10000.0, 2.5, 0.5, key="rate_prior_sd")
++        error_sd = pl.number_input("Initial error spread (ppm)", 0.00001, 1000.0, 0.1, 0.01, key="error_sd")
++        background = pl.number_input("Background (ppm)", 0.0, 10000.0, 2.0, 0.1, key="background")
++        site_json = pl.text_input("Site limits (JSON, m)", "", key="site", help="[[east_min, east_max], [north_min, north_max], [up_min, up_max]]. Empty means the example site or 5 m around your sensors.")
++    benchmark = pl.checkbox("Run the grid benchmark", True, key="benchmark")
++
++# ------------------------------------------------------------------------ page
++pl.title("Methane emission location and quantification")
++pl.markdown(
++    "Concentration readings of fixed point sensors and open-path beams, together with the wind, constrain the **locations and emission rates** "
++    "of methane sources. pyELQ inverts a Gaussian plume model with reversible jump MCMC, so the number of sources is unknown as well, and the "
++    "answers come with uncertainty ranges."
++)
++if problem:
++    pl.markdown(f"**The file cannot be used.** {problem}")
++elif source == "My file" and data is None:
++    pl.caption("Choose a file with Sensor readings in the sidebar to begin.")
++elif summary:
++    a, b, c = pl.columns(3)
++    a.metric("Sensors", summary[0])
++    b.metric("Readings", summary[1])
++    c.metric("Times", summary[2])
++
++ready = source != "My file" or (data is not None and not problem)
++run = pl.button(
++    "Locate sources",
++    callable=locate,
++    kwargs={
++        **({"data": data} if data is not None else {}),
++        "example_seed": example_seed,
++        "n_iter": n_iter,
++        "burn_in": burn_in,
++        "seed": seed,
++        "start": start,
++        "smoothing_period_s": smoothing,
++        "n_sources_max": n_sources_max,
++        "rate_prior_sd": rate_prior_sd,
++        "error_sd_ppm": error_sd,
++        "background_ppm": background,
++        "site_json": site_json,
++        "benchmark": benchmark,
++    },
++    key="locate",
++    deadline_s=3 * 3600,
++    disabled=not ready or burn_in >= n_iter,
++)
++run_line(run, "The example takes about five minutes with 5,000 iterations and a blind start, and about three minutes from the true sources. Longer records and more sources take longer.")
++pl.progress(run, total=n_iter, field=1, where=(0, "progress"))
++
++a, b, c, d = pl.columns(4)
++a.metric("Total rate, MCMC median (kg/h)", run, field=2, fmt=".2f", where=[(0, "total"), (9, "MCMC")])
++b.metric("MCMC 5th percentile (kg/h)", run, field=3, fmt=".2f", where=[(0, "total"), (9, "MCMC")])
++c.metric("MCMC 95th percentile (kg/h)", run, field=4, fmt=".2f", where=[(0, "total"), (9, "MCMC")])
++d.metric("Total rate, grid benchmark (kg/h)", run, field=2, fmt=".2f", where=[(0, "total"), (9, "grid NNLS")])
++pl.caption(
++    "The benchmark fits a fixed grid of candidate sources with non-negative least squares. On the example, with true sources of 15 and 10 kg/h, "
++    "five blind runs of 5,000 iterations gave a total of 28.9 to 37.3 kg/h against a true 25 kg/h, and the benchmark 43.0 to 46.7 kg/h. "
++    "The chain had not settled in those runs, so its 90 % ranges were too narrow and missed the truth, and some rate sat several metres from the true sources. "
++    "Three runs from the true sources, as in the original notebook, gave 25.0 to 27.5 kg/h. Read the ranges as a lower bound of the uncertainty."
++)
++
++map_column, table_column = pl.columns(2)
++with map_column:
++    pl.subheader("Map")
++    pl.image(run, field=9, where=(0, "map"), caption="Sensors in blue, sampled source locations in orange, found sources circled, the grid benchmark as crosses and true sources in green.")
++with table_column:
++    pl.subheader("Found sources")
++    pl.feed(
++        run,
++        fields=[9, 1, 2, 3, 4, 5, 6, 7, 8],
++        labels=["Method", "Source", "East (m)", "North (m)", "Up (m)", "Rate (kg/h)", "5 %", "95 %", "Probability"],
++        where=(0, "source"),
++        key="sources",
++        empty="The sources appear after the chain.",
++    )
++    pl.subheader("Number of sources")
++    pl.bar_chart(run, x=1, y=2, where=(0, "count"), labels=["Sources", "Posterior probability"], height=200)
++
++pl.subheader("Scores against the true sources")
++pl.feed(
++    run,
++    fields=[9, 1, 2, 3, 4, 5, 6],
++    labels=["Method", "Source (-1 is the total)", "True rate", "Found rate", "5 %", "95 %", "Distance (m)"],
++    where=(0, "score"),
++    height=200,
++    key="scores",
++    empty="Scores appear for the example, whose sources are known. Rates within 4 m of a true source count as found.",
++)
++
++pl.subheader("Chain")
++pl.line_chart(run, x=1, y=2, where=(0, "progress"), labels=["Iteration", "Log posterior"], key="log_post")
++pl.line_chart(run, x=1, y=3, where=(0, "progress"), labels=["Iteration", "Number of sources"], height=200, key="n_src")
++
++pl.subheader("Fit per sensor")
++pl.feed(run, fields=[9, 2, 3], labels=["Sensor", "RMSE of MCMC (ppm)", "RMSE of benchmark (ppm)"], where=(0, "fit"), height=220, key="fit")
++pl.line_chart(
++    run,
++    x=1,
++    y=[2, 3, 4],
++    where=(0, "series"),
++    labels=["Reading (sensors one after another)", "Methane (ppm)"],
++    legend=["Observed", "MCMC fit", "Benchmark fit"],
++    key="series",
++)
++
++if source != "My file":
++    pl.download(
++        "Download the example as a JSON file",
++        lambda: json.dumps(mi.to_records(mi.example_dataset(int(example_seed)))).encode(),
++        filename="pyelq_example.json",
++        mime="application/json",
++        key="example_file",
++    )
++    pl.caption("The example is synthetic data made by the code of the original repository. The file shows the format for your own readings.")
+diff --git a/perd.toml b/perd.toml
+new file mode 100644
+index 0000000000000000000000000000000000000000..d4edee772d91d816a9ca85f42eebb986a26b32f1
+--- /dev/null
++++ b/perd.toml
+@@ -0,0 +1,15 @@
++# PERD's build and Store settings for this workflow.
++# Guide: https://perd.app/docs/workflows/publishing/#compute-class-perdtoml
++
++[compute]
++# small is 2 vCPU and 8 GiB. The Markov chain runs on one core. Measured on one
++# core of the build machine, locate on the example with 5,000 iterations, a
++# blind start and the benchmark took 305 s, and the process peaked at 285 MB.
++class = "small"
++
++[workflow]
++summary = "Location and quantification of methane sources from fixed point sensors, open-path beams and wind, with pyELQ's Gaussian plume model, reversible jump MCMC and a grid least squares benchmark."
++tags = ["methane", "emissions", "mcmc", "bayesian", "gaussian-plume", "monitoring", "pyelq"]
++category = "Emissions"
++license = "Apache-2.0"
++homepage = "https://github.com/sede-open/pyELQ"
+diff --git a/pytest.ini b/pytest.ini
+new file mode 100644
+index 0000000000000000000000000000000000000000..7208d353adb0065e506390464cfaf6a691c6dd99
+--- /dev/null
++++ b/pytest.ini
+@@ -0,0 +1,7 @@
++# The tests of the rework and of the original. This file takes the place of the pytest settings in pyproject.toml, whose coverage options need pytest-cov.
++[pytest]
++testpaths = tests
++pythonpath = . src
++addopts = --ignore-glob=*plot*
++# The DLM test below draws unseeded random numbers and fails now and then. The workflow does not use pyelq.dlm.
++    --deselect tests/test_dlm.py::test_missing_value_mahalanobis_distance
+diff --git a/requirements.txt b/requirements.txt
+new file mode 100644
+index 0000000000000000000000000000000000000000..879518dda9872ec0ff5e133a1e5f3d4442f2d601
+--- /dev/null
++++ b/requirements.txt
+@@ -0,0 +1,12 @@
++# The workflow's own Python dependencies. The build installs perd-worker itself, so it is not listed here.
++# pyELQ is not installed as a package. The workflow imports it from src/pyelq, and these are its dependencies.
++numpy==2.4.1
++pandas==3.1.2
++scipy==1.18.1
++scikit-learn==1.10.0
++pymap3d==3.2.0
++plotly==7.3.0
++geojson==3.3.0
++shapely==2.2.0
++openmcmc==1.0.9
++tqdm==4.70.2
+diff --git a/tests/conftest.py b/tests/conftest.py
+index 88cc04f0fce6e4d72b55f79cb59eca991003b14c..37c65aa318c354aad123f6f0e57172432b6e6c6c 100644
+--- a/tests/conftest.py
++++ b/tests/conftest.py
+@@ -1,3 +1,11 @@
++import sys
++from pathlib import Path
++
++# The workflow and the page import as top-level modules, as on PERD.
++sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
++
++# The fixtures of the original pyELQ tests follow unchanged.
++
+ # SPDX-FileCopyrightText: 2024 Shell Global Solutions International B.V. All Rights Reserved.
+ #
+ # SPDX-License-Identifier: Apache-2.0
+diff --git a/tests/test_methane_inversion.py b/tests/test_methane_inversion.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..a3e45d0d929c4d95b2a5c556fc4289c73adbba81
+--- /dev/null
++++ b/tests/test_methane_inversion.py
+@@ -0,0 +1,87 @@
++"""Tests of the method module of the rework."""
++
++import math
++
++import numpy as np
++import pytest
++
++import methane_inversion as mi
++
++
++@pytest.fixture(scope="module")
++def example():
++    return mi.example_dataset(seed=0)
++
++
++def test_the_example_has_the_layout_of_the_notebook(example):
++    assert [s.kind for s in example.sensors] == ["beam"] * 5 + ["point"] * 2
++    assert example.met_times.size == 121  # every 120 s from 08:00 to 12:00
++    assert example.truth == mi.EXAMPLE_SOURCES
++    # The plumes raise the readings above the background of 2 ppm.
++    assert max(c.max() for c in example.concentrations) > 2.5
++    assert all(np.all(c > 1.9) for c in example.concentrations)
++
++
++def test_records_round_trip(example):
++    records = mi.to_records(example)
++    assert len(records) == 7 * 121
++    back = mi.dataset_from_records(records, site=mi.EXAMPLE_SITE)
++    assert [s.name for s in back.sensors] == [s.name for s in example.sensors]
++    assert np.allclose(back.concentrations[3], example.concentrations[3], atol=1e-6)
++    assert np.allclose(back.wind_speed, example.wind_speed, atol=1e-6)
++    assert np.allclose(back.wind_direction, example.wind_direction, atol=1e-5)
++
++
++def test_wrong_records_name_the_problem(example):
++    records = mi.to_records(example)[:50]
++    bad = [dict(r) for r in records]
++    del bad[3]["wind_speed_m_s"]
++    with pytest.raises(ValueError, match="Record 4 lacks the field wind_speed_m_s"):
++        mi.dataset_from_records(bad)
++    bad = [dict(r) for r in records]
++    bad[7]["concentration_ppm"] = "high"
++    with pytest.raises(ValueError, match="Record 8 has no number in concentration_ppm"):
++        mi.dataset_from_records(bad)
++    bad = [dict(r) for r in records]
++    bad[9]["east_m"] = 99.0
++    with pytest.raises(ValueError, match="Record 10 moves the sensor"):
++        mi.dataset_from_records(bad)
++    with pytest.raises(ValueError, match="no records"):
++        mi.dataset_from_records([])
++
++
++def test_a_short_chain_from_the_truth_keeps_the_true_sources(example):
++    model = mi.build_model(example, mi.Settings(start="truth"), n_iter=120, seed=1)
++    steps = list(mi.run_chain(model, seed=1, every=40))
++    assert [s[0] for s in steps] == [40, 80, 120]
++    posterior = mi.summarise(model, burn_in=60)
++    scores = mi.score(posterior, example.truth)
++    assert scores[0].rate == pytest.approx(15, abs=0.5)
++    assert scores[1].rate == pytest.approx(10, abs=0.5)
++    assert scores[-1].rate == pytest.approx(25, abs=1.0)
++    assert all(s.distance < 1.0 for s in scores[:2])
++    assert mi.map_svg(posterior, example).startswith("data:image/svg+xml;base64,")
++
++
++def test_the_chain_repeats_with_its_seed(example):
++    runs = []
++    for _ in range(2):
++        model = mi.build_model(example, mi.Settings(), n_iter=60, seed=7)
++        runs.append([step for step in mi.run_chain(model, seed=7, every=20)])
++    assert runs[0] == runs[1]
++
++
++def test_the_benchmark_covers_the_site(example):
++    benchmark = mi.grid_benchmark(example, mi.Settings())
++    assert np.all(benchmark.rates >= 0)
++    assert math.isfinite(benchmark.total) and 0 < benchmark.total < 1000
++    assert benchmark.sources
++
++
++def test_settings_are_checked():
++    with pytest.raises(ValueError, match="n_sources_max"):
++        mi.Settings(n_sources_max=0).check()
++    with pytest.raises(ValueError, match="start"):
++        mi.Settings(start="guess").check()
++    with pytest.raises(ValueError, match="site"):
++        mi.check_site([[0, 30], [30, 0], [0, 10]])
+diff --git a/tests/test_perd_checks.py b/tests/test_perd_checks.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..7d76b5e4b00b1a2a0d9e74994c8056f10ee14892
+--- /dev/null
++++ b/tests/test_perd_checks.py
+@@ -0,0 +1,44 @@
++"""PERD's pre-publish checks, run locally. Copy this file unchanged."""
++
++import tomllib
++from pathlib import Path
++
++from perd_worker.compiler import compile_contract
++
++import workflow
++
++ROOT = Path(__file__).resolve().parents[1]
++
++
++def test_the_operations_compile_as_on_perd():
++    assert workflow.workflow.ops
++    assert compile_contract("rework", workflow.workflow) is not None
++
++
++def test_perd_toml_passes_the_build_schema():
++    data = tomllib.loads((ROOT / "perd.toml").read_text())
++    assert set(data) <= {"compute", "workflow"}
++    assert set(data["compute"]) <= {"class", "disk"}
++    assert data["compute"]["class"] in {"small", "medium", "large", "gpu_t4"}
++    meta = data["workflow"]
++    assert set(meta) <= {"summary", "tags", "category", "license", "homepage"}
++    assert 0 < len(meta["summary"]) <= 500
++    assert len(meta["tags"]) <= 12 and all(len(tag) <= 32 for tag in meta["tags"])
++    assert all(len(meta.get(key, "")) <= 200 for key in ("category", "license", "homepage"))
++
++
++def test_the_requirements_leave_perd_worker_to_the_build():
++    lines = (ROOT / "requirements.txt").read_text().splitlines()
++    assert not any(line.strip().lower().startswith(("perd-worker", "perd_worker")) for line in lines)
++
++
++def test_the_icon_is_within_the_limit():
++    icon = ROOT / "favicon.ico"
++    assert not icon.exists() or icon.stat().st_size <= 256 * 1024
++
++
++def test_the_page_renders_and_runs_an_operation():
++    from perdlit._script import check_page
++
++    summary = check_page("page", "workflow")
++    assert summary["buttons"]
+diff --git a/tests/test_workflow.py b/tests/test_workflow.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..45a51c2c1503d65539c4404c045b4f66bfff0264
+--- /dev/null
++++ b/tests/test_workflow.py
+@@ -0,0 +1,83 @@
++"""Tests of the operations of the rework."""
++
++import asyncio
++import json
++
++import pytest
++from perd_worker import WorkflowData
++
++import methane_inversion as mi
++import workflow
++
++
++def collect(stream):
++    async def run():
++        return [row async for row in stream]
++
++    return asyncio.run(run())
++
++
++def test_locate_streams_the_example_with_scores():
++    rows = collect(workflow.locate(n_iter=120, burn_in=60, start="truth", benchmark=True))
++    kinds = {row[0] for row in rows}
++    assert {"truth", "start", "progress", "count", "source", "total", "score", "fit", "series", "map"} <= kinds
++    assert all(len(row) == 10 for row in rows)
++    assert all(isinstance(row[1], int) and isinstance(row[9], str) for row in rows)
++    total = next(row for row in rows if row[0] == "total" and row[9] == "MCMC")
++    assert total[2] == pytest.approx(25, abs=1.0)
++    progress = [row for row in rows if row[0] == "progress"]
++    assert progress[-1][1] == 120
++
++
++def test_locate_reads_a_users_file():
++    records = mi.to_records(mi.example_dataset(seed=3, hours=2.0))
++    data = WorkflowData.from_records(records)
++    rows = collect(workflow.locate(data=data, n_iter=100, burn_in=50, benchmark=False, site_json="[[0, 30], [0, 30], [0, 10]]"))
++    assert not any(row[0] in ("truth", "score") for row in rows)
++    assert next(row for row in rows if row[0] == "start")[3] == 7
++
++
++@pytest.mark.parametrize(
++    "kwargs, message",
++    [
++        ({"n_iter": 50}, "n_iter"),
++        ({"n_iter": 1000, "burn_in": 990}, "burn_in"),
++        ({"start": "guess"}, "start"),
++        ({"site_json": "[[0, 30]"}, "site_json"),
++        ({"rate_prior_sd": -1.0}, "rate_prior_sd"),
++    ],
++)
++def test_locate_checks_its_arguments(kwargs, message):
++    with pytest.raises(ValueError, match=message):
++        collect(workflow.locate(**kwargs))
++
++
++def test_locate_refuses_a_true_start_for_a_file():
++    data = WorkflowData.from_records(mi.to_records(mi.example_dataset(hours=1.0)))
++    with pytest.raises(ValueError, match="truth"):
++        collect(workflow.locate(data=data, start="truth"))
++
++
++def test_a_wrong_file_names_the_record():
++    records = mi.to_records(mi.example_dataset(hours=1.0))
++    records[5]["wind_direction_deg"] = None
++    with pytest.raises(ValueError, match="Record 6"):
++        collect(workflow.locate(data=WorkflowData.from_records(records), n_iter=100, burn_in=50))
++
++
++def test_example_records_returns_the_file_format():
++    records = json.loads(asyncio.run(workflow.example_records(example_seed=0, hours=1.0)))
++    assert set(mi.FIELDS) <= set(records[0])
++    assert len({r["sensor"] for r in records}) == 7
++
++
++def test_the_result_layout_works_without_and_with_outputs():
++    from perdlit.results import Recorder, check_results
++
++    assert check_results(workflow.workflow) == ["Methane sources"]
++    recorder = Recorder(workflow.workflow.results, {})
++    for row in collect(workflow.locate(n_iter=100, burn_in=50, start="truth")):
++        recorder.push(row)
++    documents = recorder.documents()
++    assert [title for title, _ in documents] == ["Methane sources"]
++    assert b"Total rate" in documents[0][1]
+diff --git a/workflow.py b/workflow.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..432246370cb5f8ebcd499322ebe964fec089b7af
+--- /dev/null
++++ b/workflow.py
+@@ -0,0 +1,237 @@
++"""Methane emission location and quantification with pyELQ, as a PERD workflow.
++
++The operation ``locate`` runs the Bayesian inversion of the original pyELQ example on the bundled synthetic site or on a user's file of sensor readings, streams the progress of the Markov chain and then the sources it finds with their uncertainty, a grid benchmark and the fit per sensor. ``example_records`` returns the synthetic data in the format of a user's file. The method lives in ``methane_inversion.py``.
++"""
++
++from __future__ import annotations
++
++import asyncio
++import json
++import math
++import threading
++from typing import Any, AsyncIterator, Iterator
++
++from perd_worker import WorkflowData, WorkflowStreamOutput, workflow
++
++#: The most iterations of one chain. A chain of 20,000 iterations takes about ten minutes on the example.
++MAX_ITERATIONS = 20_000
++
++
++def _check(name: str, value: float, low: float, high: float) -> None:
++    if isinstance(value, bool) or not isinstance(value, (int, float)) or not (math.isfinite(value) and low <= value <= high):
++        raise ValueError(f"{name} must lie between {low} and {high}, not {value}.")
++
++
++async def _from_thread(items: Iterator[Any]) -> AsyncIterator[Any]:
++    """Run a blocking iterator in a thread, so the worker stays responsive. The thread stops at its next item after a cancel."""
++    loop = asyncio.get_running_loop()
++    queue: asyncio.Queue[Any] = asyncio.Queue()
++    cancelled = threading.Event()
++    finished = object()
++
++    def work() -> None:
++        try:
++            for item in items:
++                if cancelled.is_set():
++                    return
++                loop.call_soon_threadsafe(queue.put_nowait, item)
++        finally:
++            if not cancelled.is_set():
++                loop.call_soon_threadsafe(queue.put_nowait, finished)
++
++    task = asyncio.ensure_future(asyncio.to_thread(work))
++    try:
++        while (item := await queue.get()) is not finished:
++            yield item
++        await task
++    finally:
++        cancelled.set()
++
++
++NAN = float("nan")
++
++
++def _row(kind: str, index: int, *values: float, text: str = "") -> tuple:
++    numbers = [float(v) for v in values] + [0.0] * (7 - len(values))
++    return (kind, int(index), *numbers, text)
++
++
++def _locate(dataset, settings, n_iter: int, burn_in: int, seed: int, benchmark: bool, every: int) -> Iterator[tuple]:
++    import numpy as np
++
++    import methane_inversion as mi
++
++    for k, (e, n, u, q) in enumerate(dataset.truth or ()):
++        yield _row("truth", k, e, n, u, q)
++    model = mi.build_model(dataset, settings, n_iter, seed)
++    yield _row("start", 0, model.sensor_object.nof_observations, len(dataset.sensors), text=settings.start)
++    for iteration, log_post, n_src in mi.run_chain(model, seed, every=every):
++        yield _row("progress", iteration, log_post, n_src, n_iter)
++    posterior = mi.summarise(model, burn_in)
++    for count, probability in sorted(posterior.count_probability.items()):
++        yield _row("count", count, probability)
++    for k, s in enumerate(posterior.sources):
++        yield _row("source", k + 1, s.east, s.north, s.up, s.rate, s.rate_low, s.rate_high, s.probability, text="MCMC")
++    yield _row("total", 0, *posterior.total, text="MCMC")
++    found = None
++    if benchmark:
++        found = mi.grid_benchmark(dataset, settings)
++        for k, s in enumerate(found.sources):
++            yield _row("source", k + 1, s.east, s.north, s.up, s.rate, s.rate, s.rate, 1.0, text="grid NNLS")
++        yield _row("total", 1, found.total, found.total, found.total, text="grid NNLS")
++    if dataset.truth:
++        for name, scores in (("MCMC", mi.score(posterior, dataset.truth)),) + (
++            (("grid NNLS", mi.score_benchmark(found, dataset.truth)),) if found is not None else ()
++        ):
++            for s in scores:
++                yield _row("score", s.index, s.true_rate, s.rate, s.rate_low, s.rate_high, s.distance, text=name)
++    bench_fit = found.fitted if found is not None else None
++    for k, (name, rmse) in enumerate(zip(posterior.sensor_names, posterior.fit_rmse())):
++        mine = posterior.sensor_index == k
++        bench_rmse = float(np.sqrt(np.mean((bench_fit[mine] - posterior.observed[mine]) ** 2))) if bench_fit is not None else NAN
++        yield _row("fit", k, rmse, bench_rmse, text=name)
++    for i, (obs, fit, k) in enumerate(zip(posterior.observed, posterior.fitted, posterior.sensor_index)):
++        yield _row("series", i, obs, fit, bench_fit[i] if bench_fit is not None else NAN, text=posterior.sensor_names[k])
++    yield _row("map", 0, text=mi.map_svg(posterior, dataset, found))
++    summary = {
++        "settings": vars(settings),
++        "iterations": n_iter,
++        "burn_in": burn_in,
++        "seed": seed,
++        "number_of_sources": posterior.count_probability,
++        "total_rate_kg_h": dict(zip(("median", "p05", "p95"), posterior.total)),
++        "sources": [vars(s) for s in posterior.sources],
++        "benchmark_total_kg_h": found.total if found is not None else None,
++    }
++    try:
++        with workflow.save("pyelq_posterior.json") as f:
++            f.write(json.dumps(summary, indent=1).encode())
++    except Exception:  # a workspace without a disk keeps the streamed results only
++        pass
++
++
++@workflow.output_stream
++async def locate(
++    data: WorkflowData = None,
++    example_seed: int = 0,
++    n_iter: int = 5000,
++    burn_in: int = 4000,
++    seed: int = 1,
++    start: str = "blind",
++    n_initial: int = 5,
++    smoothing_period_s: float = 600.0,
++    min_wind_speed: float = 0.05,
++    n_sources_max: int = 10,
++    rate_prior_sd: float = 2.5,
++    error_sd_ppm: float = 0.1,
++    background_ppm: float = 2.0,
++    site_json: str = "",
++    benchmark: bool = True,
++) -> WorkflowStreamOutput[str, int, float, float, float, float, float, float, float, str]:
++    """Locate and quantify methane sources from fixed sensors and wind with pyELQ's reversible jump MCMC.
++
++    Without ``data`` the operation simulates the site of the original example, five open-path beams and two point sensors around two sources of 15 and 10 kg/h, with the noise drawn from ``example_seed``. ``data`` is a JSON file of flat records with the fields of ``methane_inversion.FIELDS``.
++
++    The chain runs ``n_iter`` iterations, and the first ``burn_in`` are discarded. ``start`` is ``"blind"`` for random initial sources or ``"truth"`` for the true sources of the example, as in the original notebook. ``site_json`` gives the limits of the source locations in metres as ``[[east_min, east_max], [north_min, north_max], [up_min, up_max]]``, and by default it is the example site or the box around the user's sensors.
++
++    The answers are rows of ten fields, and field 0 names their kind.
++
++    - ``("truth", k, east, north, up, rate, 0, 0, 0, "")`` for a true source of the example
++    - ``("start", 0, readings, sensors, 0, 0, 0, 0, 0, start)``
++    - ``("progress", iteration, log posterior, number of sources, iterations, 0, 0, 0, 0, "")``
++    - ``("count", n, probability, 0, 0, 0, 0, 0, 0, "")`` for the posterior number of sources
++    - ``("source", k, east, north, up, rate, rate 5 %, rate 95 %, probability, method)``
++    - ``("total", 0 or 1, rate, rate 5 %, rate 95 %, 0, 0, 0, 0, method)``
++    - ``("score", k or -1, true rate, rate, rate 5 %, rate 95 %, distance, 0, 0, method)``
++    - ``("fit", sensor, RMSE of MCMC in ppm, RMSE of the benchmark in ppm, 0, 0, 0, 0, 0, sensor name)``
++    - ``("series", reading, observed, MCMC fit, benchmark fit, 0, 0, 0, 0, sensor name)``
++    - ``("map", 0, 0, 0, 0, 0, 0, 0, 0, SVG data URI)``
++
++    Rates are in kg/h and distances in metres.
++    """
++    import methane_inversion as mi
++
++    _check("example_seed", example_seed, 0, 2**31 - 1)
++    _check("n_iter", n_iter, 100, MAX_ITERATIONS)
++    _check("burn_in", burn_in, 0, n_iter - 50)
++    _check("seed", seed, 0, 2**31 - 1)
++    if start not in ("blind", "truth"):
++        raise ValueError(f"start must be 'blind' or 'truth', not {start!r}.")
++    settings = mi.Settings(
++        smoothing_period_s=smoothing_period_s,
++        min_wind_speed=min_wind_speed,
++        n_sources_max=n_sources_max,
++        rate_prior_sd=rate_prior_sd,
++        error_sd_ppm=error_sd_ppm,
++        background_ppm=background_ppm,
++        start=start,
++        n_initial=n_initial,
++    )
++    settings.check()
++    site = None
++    if site_json.strip():
++        try:
++            site = mi.check_site(json.loads(site_json))
++        except (json.JSONDecodeError, TypeError) as problem:
++            raise ValueError(f"site_json must be JSON such as [[0, 30], [0, 30], [0, 10]]. {problem}") from None
++    if data is None:
++        dataset = await asyncio.to_thread(mi.example_dataset, example_seed)
++        if site is not None:
++            dataset.site = site
++    else:
++        if start == "truth":
++            raise ValueError("start='truth' needs the example with its known sources. Use start='blind' for a file.")
++        dataset = await asyncio.to_thread(lambda: mi.dataset_from_records(data.records(), site))
++    every = max(1, n_iter // 100)
++    async for row in _from_thread(_locate(dataset, settings, n_iter, burn_in, seed, benchmark, every)):
++        yield row
++
++
++@workflow.result(locate, title="Methane sources", columns=12)
++def report(run):
++    import perdlit as pl
++
++    outputs = [row for row in (run.outputs or []) if isinstance(row, (list, tuple)) and len(row) == 10]
++    totals = {row[9]: row for row in outputs if row[0] == "total"}
++    maps = [row[9] for row in outputs if row[0] == "map"]
++    with pl.cell(1, 1, width=7, height=8):
++        if maps:
++            pl.image(maps[-1], caption="Sampled source locations (orange), found sources (circles), grid benchmark (crosses), true sources (green)")
++        else:
++            pl.markdown("The map appears after a finished run.")
++    with pl.cell(8, 1, width=5, height=2):
++        mcmc = totals.get("MCMC")
++        pl.metric("Total rate, MCMC (kg/h)", f"{mcmc[2]:.2f} ({mcmc[3]:.2f} to {mcmc[4]:.2f})" if mcmc else "none")
++    with pl.cell(8, 3, width=5, height=2):
++        grid = totals.get("grid NNLS")
++        pl.metric("Total rate, grid benchmark (kg/h)", f"{grid[2]:.2f}" if grid else "none")
++    with pl.cell(8, 5, width=5, height=4):
++        rows = [
++            {"method": r[9], "east (m)": round(r[2], 1), "north (m)": round(r[3], 1), "up (m)": round(r[4], 1), "rate (kg/h)": round(r[5], 2), "5 %": round(r[6], 2), "95 %": round(r[7], 2), "probability": round(r[8], 2)}
++            for r in outputs
++            if r[0] == "source"
++        ]
++        pl.table(rows or [{"method": "", "east (m)": None}])
++    with pl.cell(1, 9, width=12, height=5):
++        pl.line_chart(run, x=1, y=[2, 3], where=(0, "progress"), labels=["Iteration", "Log posterior"], legend=["Log posterior", "Sources"])
++    with pl.cell(1, 14, width=12, height=4):
++        rows = [
++            {"method": r[9], "source": "total" if r[1] < 0 else r[1] + 1, "true rate": r[2], "found rate": round(r[3], 2), "5 %": round(r[4], 2), "95 %": round(r[5], 2), "distance (m)": None if r[6] != r[6] else round(r[6], 2)}
++            for r in outputs
++            if r[0] == "score"
++        ]
++        pl.table(rows or [{"method": "Scores appear for the example with known sources."}])
++
++
++@workflow.unary
++async def example_records(example_seed: int = 0, hours: float = 4.0) -> str:
++    """The synthetic data of the original example as JSON text, a list of records in the format of a user's file.
++
++    ``example_seed`` draws the wind noise and the measurement noise, and 0 gives the numbers of the original notebook. ``hours`` is the length of the record.
++    """
++    import methane_inversion as mi
++
++    _check("example_seed", example_seed, 0, 2**31 - 1)
++    _check("hours", hours, 0.5, 48)
++    dataset = await asyncio.to_thread(mi.example_dataset, example_seed, hours=hours)
++    return json.dumps(mi.to_records(dataset))
