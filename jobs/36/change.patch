@@ -1,0 +1,2081 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..3d8845f11119995c4f027f4558234db75cf29d1b
+--- /dev/null
++++ b/CHANGELOG.md
+@@ -0,0 +1,8 @@
++# Changelog
++
++## 0.1.0
++
++- First version as a PERD workflow, built on oil-gas-leak-watch by Michele Vittorio at commit 83a24ea.
++- The Sentinel-2 methane retrievals, the emission rate by integrated mass enhancement and the attribution of detections to facilities run as PERD operations, with live attribution for a stream of detections.
++- The page takes band grids and detection tables from PERD's file manager as JSON lists of records. `tools/bands_to_json.py` and `tools/to_json.py` make such files.
++- A held-out study scores the multi-pass retrieval and the single-pass benchmark on synthetic scenes of new seeds and several true rates.
+diff --git a/README.md b/README.md
+index 6ec5068ae91a0dffd3d8fc03a5e0d6979fb90707..680a614be38434b514def27aef9f1f5390a78e05 100644
+--- a/README.md
++++ b/README.md
+@@ -1,127 +1,94 @@
+-# oil-gas-leak-watch
++# Satellite Leak Watch
+ 
+-Satellite monitoring of oil and gas leaks, onshore and offshore. It finds methane plumes in free Sentinel-2 imagery and estimates their emission rate, screens TROPOMI for regional hotspots, and flags oil-slick candidates in Sentinel-1 radar. Open and commercial detections (GHGSat, Carbon Mapper, EMIT, IMEO and others) are merged into one table, linked to the facilities that likely caused them, and published as live layers for ArcGIS Pro, QGIS and GeoLibre.
++Methane plume detection in Sentinel-2 imagery, emission rates with their wind range, and attribution of detections to oil and gas facilities, as a PERD workflow. The method, the synthetic scenes and the synthetic detections come from [oil-gas-leak-watch](https://github.com/mvittorio-dev/oil-gas-leak-watch) by Michele Vittorio, released under the MIT licence. This rework adds PERD operations, a page, a reader for band grids from PERD's file manager and a held-out study of the emission rate on synthetic scenes that the original did not use.
+ 
+-![CI](https://github.com/mvittorio-dev/oil-gas-leak-watch/actions/workflows/ci.yml/badge.svg)
+-![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)
++**All bundled data are synthetic.** The workspace has no internet access, so it cannot download Sentinel-2 scenes. Bring a band grid of your own site as a JSON file, as described below. No real scene has been run through this rework.
+ 
+-![demo](docs/figures/leakwatch.png)
++## Method
+ 
+-## Background
++Methane absorbs light strongly near 2,200 nm (Sentinel-2 band 12) and weakly near 1,600 nm (band 11). A large plume therefore darkens band 12 slightly relative to band 11.
+ 
+-A small number of very large, often intermittent methane leaks account for a disproportionate share of oil and gas emissions. TROPOMI-detected "ultra-emitters" alone amount to about 8–12% of the sector's global methane emissions (Lauvaux et al. 2022). Offshore, illegal discharges and pipeline leaks show up as dark slicks in radar images, day or night, through cloud. Regulators (EU Methane Regulation, US EPA rules), operators running leak detection and repair (LDAR) programmes, insurers and NGOs all end up doing the same things: find the leak, estimate its size, work out where it came from and follow it over time. This repo covers those steps with documented methods and tests.
++- **Single pass (MBSP).** Band 12 is scaled to band 11 across the scene by least squares, and the fractional difference is the signal (Varon et al., 2021). Surfaces with an unusual ratio of the two bands also show up as methane. This retrieval serves as the benchmark.
++- **Multi pass (MBMP).** The single-pass signal of a plume-free reference date is subtracted, so persistent surface patterns cancel. This is the main method.
+ 
+-## Pipeline
++A radiative-transfer sensitivity $s$ turns the signal $\Delta R$ into a methane column enhancement $\Omega = \Delta R / s$ in mol/m². A robust z-score of the lightly smoothed enhancement above a threshold (2.5 by default) gives the plume mask, the connected region nearest to a suspected source or the largest one. The emission rate follows from the integrated mass enhancement (Varon et al., 2018).
+ 
+-```
+-Sentinel-5P TROPOMI ─▶ regional hotspot screening (tip-off)
+-Sentinel-2 B11/B12  ─▶ MBSP / MBMP retrieval ─▶ plume mask ─▶ IME source rate (kg/h)
+-Sentinel-1 GRD (VV) ─▶ dark spots ─▶ features ─▶ slick vs look-alike score
+-Provider CSVs       ─▶ normalize (one schema) ─▶ persistent sources ─▶ attribution to assets
+-                    ─▶ OGC API - Features / GeoPackage / GeoParquet ─▶ ArcGIS Pro, QGIS, GeoLibre
+-```
++$$Q = \frac{U_\mathrm{eff} \, \mathrm{IME}}{L}, \qquad U_\mathrm{eff} = a \, U_{10} + b$$
+ 
+-| Module | Purpose |
+-|---|---|
+-| `methane_s2` | `mbsp`, `mbmp` (Varon et al. 2021); `plume_mask`; `ime_source_rate` (Varon et al. 2018); plume axis bearing |
+-| `tropomi` | Background-removed XCH4 anomalies and hotspot clusters |
+-| `sar_slicks` | Dark-spot detection, spot features, transparent rule-based score or a trainable random forest |
+-| `detections` | Auto-maps provider column names onto one schema, reports the mapping, converts t/h to kg/h |
+-| `attribution` | Nearest asset with an upwind check; DBSCAN clustering into persistent sources |
+-| `gis_layers`, `ogcapi`, `gisio` | Layers, OGC API - Features service and file exports for GIS |
++where:
+ 
+-## Quick start
++- $Q$ is the source rate, reported in kg/h
++- $\mathrm{IME}$ is the methane mass in the mask in kg
++- $L$ is the square root of the mask area in m
++- $U_{10}$ is the wind speed at 10 m in m/s, from a reanalysis such as ERA5 for the image hour
++- $a$ and $b$ are 0.33 and 0.45 m/s for Sentinel-2 at 20 m (Varon et al., 2021)
+ 
+-```bash
+-pip install -e ".[dev]"
+-python examples/demo.py                 # synthetic scenes; no download needed
+-leakwatch normalize det.csv carbon_mapper=cm.csv ghgsat=gs.csv
+-leakwatch sources det.csv sources.csv --assets wells.csv
+-pip install ".[server]" && leakwatch serve --data my_results/
+-```
++The rate is proportional to the effective wind, so the workflow repeats it for a low, a central and a high wind (±50 % by default). Detections from several providers are merged into one schema, linked to the nearest facility that lies upwind and clustered into persistent sources.
+ 
+-On the synthetic plume, the multi-pass retrieval recovers the masked plume mass within about 3%. It estimates 8.8 t/h for a true 8.0 t/h source, and the single-pass retrieval is visibly contaminated by surface patterns. In the radar scene, the elongated slick scores 0.86 and the compact low-wind look-alike 0.04.
++## Operations
+ 
+-## GIS: ArcGIS Pro, QGIS and GeoLibre
++| Operation | Mode | Use |
++| --- | --- | --- |
++| `methane_plume` | output stream | Plume mask, rate, IME and wind range with MBMP and the MBSP benchmark, and pictures of the enhancement, for the synthetic scene or a band grid |
++| `rate_study` | output stream | Rate error of both retrievals on synthetic scenes of new seeds and several true rates |
++| `link_sources` | output stream | Detections linked to facilities and clustered into persistent sources |
++| `sensitivity` | unary | Starting value of the sensitivity for a latitude, a day of the year and a view angle |
++| `plume_from_pixels` | input stream | Plume estimate from a stream of pixels, as JSON text |
++| `attribute_stream` | bidirectional stream | Nearest upwind facility for a live stream of detections |
+ 
+-`leakwatch serve` publishes three collections as an OGC API - Features service: `methane_detections`, `emission_sources` and `oil_slicks`.
++The defaults of `methane_plume` hold for the synthetic scene alone, which was built with a sensitivity of 0.4 per mol/m² and an effective wind of 3 m/s. For a real scene, take the sensitivity from `sensitivity` (about 0.04 per mol/m² for mid-latitude summer) and set the wind coefficients to 0.33 and 0.45. The page does so when **My band grid** is chosen.
+ 
+-- **ArcGIS Pro:** connect with *New OGC API Server*, or use `integrations/arcgis_pro/LeakWatch.pyt` to load the layers into a geodatabase.
+-- **QGIS:** add a *WFS / OGC API - Features* connection, or install the plugin in `integrations/qgis/`.
+-- **GeoLibre:** install `integrations/geolibre/leak-watch/`, or open `leakwatch export layers/ --format parquet`.
++## A file of your own
+ 
+-Without `--data`, the layers come from the synthetic demo and every feature carries `synthetic: true`. Details: [`integrations/README.md`](integrations/README.md).
++On the page, choose **My band grid** and press **Band grid**. The button offers the JSON files of PERD's file manager, and the operation reads the chosen one itself. A file is a list of pixel records with these fields.
+ 
+-## Data sources
++| Field | Content |
++| --- | --- |
++| `row`, `col` | Pixel position, whole numbers from 0 |
++| `b11`, `b12` | Top-of-atmosphere reflectance of bands 11 and 12, such as 0.25 (Sentinel-2 L1C values divided by 10,000) |
++| `b11_ref`, `b12_ref` | The same bands on a plume-free reference date, optional |
+ 
+-- **Open imagery:** Copernicus Sentinel-1, Sentinel-2 and Sentinel-5P via the Copernicus Data Space Ecosystem.
+-- **Open detection products:** Carbon Mapper, UNEP IMEO's Methane Alert and Response System (MARS), and NASA EMIT methane plume products. Thorpe et al. (2023) show EMIT quantifying sources from 0.3 to 73 t CH₄/h.
+-- **Commercial:** GHGSat and other providers' detection exports. Load them with `normalize`, and check the auto-detected column mapping against the provider's documentation.
+-- **Infrastructure for attribution:** national well and facility registers, and pipeline datasets.
++The grid must be at least 16 by 16 pixels and at most 1,000 by 1,000 pixels, which is 20 km by 20 km at 20 m. Cut and resample both dates to the same grid before you convert them. `python tools/bands_to_json.py b11.npy b12.npy b11_ref.npy b12_ref.npy site.json` writes such a file from NumPy arrays or CSV grids. Without reference bands only the single-pass retrieval runs. The page names the first wrong record and the reason.
+ 
+-## Calibration: starting values you can change
++The **Facilities** tab takes two more files. Detections need longitude and latitude, under the names of the original (`lon`, `longitude`, `plume_longitude` and others), and may have a time, an emission rate in kg/h or t/h and a `wind_from_deg` column. Facilities need `asset_id`, `lon` and `lat` in degrees. `python tools/to_json.py table.csv` turns a CSV table into such a file.
+ 
+-The quantification needs two calibrations. They are required arguments with no hidden defaults, because a wrong value biases every rate. `leakwatch.calibration` gives starting values derived from the published Sentinel-2 calibration, adjusted for place, season and weather:
++## Results
+ 
+-**1. Sensitivity** (fractional band-12 signal per mol/m² of methane). Varon et al. (2021) give, for nadir view, a solar zenith angle (SZA) of 40° and sea level, a signal of −0.029 (Sentinel-2A) and −0.022 (Sentinel-2B) for a doubling of the 0.65 mol/m² background column: about 0.045 and 0.034 per mol/m². Absorption grows with the light path, so `s2_sensitivity(sza, vza, satellite)` scales these by the two-way air-mass factor 1/cos(SZA) + 1/cos(VZA). The sun angle depends on latitude and season; `solar_zenith(lat, day_of_year)` computes it at the 10:30 Sentinel-2 overpass.
++### Reproduction
+ 
+-Sentinel-2A / 2B sensitivity at the overpass, view angle 5°, by region and month (SZA → S2A / S2B):
++The README of the original states 8.8 t/h for the synthetic plume of a true 8.0 t/h, with the multi-pass retrieval and the correct wind. The workflow gives 8,806 kg/h with the same scene, threshold and calibration. The technical notes of the original give about 8,900 kg/h for the multi-pass and 10,700 kg/h for the single-pass retrieval at a threshold of 3.0, and the workflow gives 8,921 and 10,685 kg/h. The radar demo of the original (slick score 0.86, look-alike 0.04) and its attribution of 68, 45 and 14 detections to three facilities are reproduced as well, and its 15 tests pass.
+ 
+-| Region | Lat | Jan | Apr | Jul | Oct |
+-|---|---|---|---|---|---|
+-| Permian Basin (USA) | +31.9 | 57° → 0.055 / 0.042 | 31° → 0.042 / 0.032 | 23° → 0.040 / 0.031 | 47° → 0.048 / 0.036 |
+-| Hassi Messaoud (Algeria) | +31.7 | 57° → 0.055 / 0.042 | 30° → 0.042 / 0.032 | 22° → 0.040 / 0.031 | 47° → 0.048 / 0.036 |
+-| Korpezhe / South Caspian (Turkmenistan) | +38.5 | 63° → 0.063 / 0.048 | 35° → 0.043 / 0.033 | 26° → 0.041 / 0.031 | 52° → 0.051 / 0.039 |
+-| Kuwait / Basra (Gulf) | +29.5 | 55° → 0.053 / 0.041 | 29° → 0.042 / 0.032 | 22° → 0.040 / 0.030 | 45° → 0.047 / 0.035 |
+-| Niger Delta (Nigeria) | +5.0 | 34° → 0.043 / 0.033 | 23° → 0.040 / 0.031 | 27° → 0.041 / 0.031 | 27° → 0.041 / 0.031 |
+-| Alberta (Canada) | +55.0 | 79° → sun too low | 49° → 0.049 / 0.037 | 38° → 0.044 / 0.033 | 67° → 0.070 / 0.053 |
+-| West Siberia (Russia) | +61.0 | 84° → sun too low | 54° → 0.052 / 0.040 | 42° → 0.046 / 0.035 | 73° → 0.085 / 0.064 |
+-| Neuquen / Vaca Muerta (Argentina) | -38.5 | 26° → 0.041 / 0.031 | 52° → 0.051 / 0.039 | 64° → 0.063 / 0.048 | 35° → 0.043 / 0.033 |
+-| Cooper Basin (Australia) | -27.8 | 21° → 0.040 / 0.030 | 43° → 0.046 / 0.035 | 54° → 0.052 / 0.040 | 28° → 0.041 / 0.031 |
++### Held-out scenes and benchmark
+ 
+-Low sun (winter at high latitude) lengthens the light path and raises the sensitivity, but the scenes are darker and noisier; `s2_sensitivity` refuses solar zenith angles of 75° or more (sun below 15°). Snow, wet soil and water are dark in the SWIR and fail regardless of the number above. These values are an optically thin approximation without aerosols, water vapour or terrain height: use them to screen and to rank, and run a radiative-transfer model for rates you will report. Sentinel-2C has no published reference value yet.
++The original set its threshold of 2.5 on the published scene of seed 0. The rate study builds 20 scenes for each true rate from seeds 1 to 20, with new surfaces, noise and plumes, and the true wind and sensitivity. The error therefore comes from the retrieval and the mask alone.
+ 
+-**2. Effective wind.** Varon et al. (2021) calibrated `U_eff = 0.33 × U10 + 0.45` m/s for Sentinel-2 20 m pixels (`UEFF_S2_VARON2021`). Take U10 for the image time from a reanalysis such as ERA5. Wind is the largest single error source for individual plumes over homogeneous surfaces (Gorroño et al. 2023), so `wind_scenarios(u10)` returns low, central and high values (±50% by default) to carry through:
++| True rate | Multi pass, error range | Multi pass, mean abs error | Single pass, plumes found | Single pass, error range | Single pass, mean abs error |
++| --- | --- | --- | --- | --- | --- |
++| 2 t/h | +23 % to +54 % | 38 % | 14 of 20 | −31 % to +519 % | 169 % |
++| 4 t/h | +17 % to +35 % | 27 % | 18 of 20 | −43 % to +125 % | 30 % |
++| 8 t/h | +9 % to +17 % | 14 % | 20 of 20 | −36 % to +75 % | 29 % |
++| 16 t/h | −3 % to +3 % | 2 % | 20 of 20 | −8 % to +46 % | 24 % |
+ 
+-```python
+-from leakwatch.calibration import s2_sensitivity, solar_zenith, wind_scenarios, UEFF_S2_VARON2021
+-sza = solar_zenith(lat=31.9, day_of_year=196)            # Permian, mid-July: about 23°
+-sens = s2_sensitivity(sza, vza_deg=5, satellite="S2A")    # about 0.040 per mol/m2
+-for label, u10 in wind_scenarios(4.0).items():            # U10 from ERA5 for the image hour
+-    est = ime_source_rate(column_enhancement(signal, sens), mask, 20, u10, **UEFF_S2_VARON2021)
+-    print(label, round(est.rate_kg_h))
+-```
++The multi-pass retrieval beats the single-pass benchmark at all rates and finds all plumes. It overestimates small plumes, because the mask of a faint plume is small and $L$ shrinks faster than the mass in it. The published seed 0 with +10 % is typical of 8 t/h. The synthetic scenes share the generator of the original, so the study checks the estimator under its own assumptions and does not validate it on real scenes. On real scenes the wind adds an error of the same size as its own, and Sentinel-2 detects only sources of the order of tonnes per hour over bright, homogeneous surfaces (Varon et al., 2021, Gorroño et al., 2023).
+ 
+-Edit `REGIONS`, `MONTHS` or the reference values to match your area and your own radiative-transfer results. The synthetic demo uses its own illustrative values, which apply only to the synthetic scene.
++## Left out
++
++The TROPOMI hotspot screening, the Sentinel-1 oil-slick scoring, the OGC API service and the GIS plug-ins of the original stay in the repository in `src/leakwatch` and `integrations/`, but have no PERD operations. The page of the original README is in [docs/UPSTREAM_README.md](docs/UPSTREAM_README.md), and the technical notes are in [TECHNICAL_NOTES.md](TECHNICAL_NOTES.md).
+ 
+ ## Responsible use
+ 
+-Detections are leads for verification, not findings of wrongdoing. Sentinel-2 detects only large sources, of the order of tonnes per hour over favourable, homogeneous surfaces (Varon et al. 2021). Bright or heterogeneous surfaces cause false positives. Radar look-alikes (low wind, biogenic films, rain cells) are common. Attribution to a facility is a hypothesis until confirmed on site or by the operator. Publish uncertainties with every rate.
++A detection is a lead for verification, not a finding of wrongdoing. A link to a facility is a hypothesis until it is confirmed on site or by the operator. Publish the wind range with every rate. Commercial detections come with licence limits of their own, so check them before you publish results built on them.
++
++## Data
++
++All data in this repository are synthetic and generated by the code of the original, `src/leakwatch/synthetic.py`. Real Sentinel-2 imagery is free under the Copernicus licence and can be obtained through the Copernicus Data Space Ecosystem outside of PERD.
+ 
+-## Technical notes
++## Credits and licence
+ 
+-How the Sentinel-2 methane retrievals and the emission-rate method work, how much the wind changes the rate, how oil slicks are told from look-alikes in radar, and what a detection can support. See [TECHNICAL_NOTES.md](TECHNICAL_NOTES.md).
++Method, synthetic data and tests by Michele Vittorio, [oil-gas-leak-watch](https://github.com/mvittorio-dev/oil-gas-leak-watch), MIT licence, copyright 2026 Michele Vittorio (see [LICENSE](LICENSE) and [CITATION.cff](CITATION.cff)). The PERD rework is released under the same licence.
+ 
+ ## References
+ 
+-- Varon, D. J., Jervis, D., McKeever, J., Spence, I., Gains, D., & Jacob, D. J. (2021). High-frequency monitoring of anomalous methane point sources with multispectral Sentinel-2 satellite observations. *Atmospheric Measurement Techniques*, 14(4), 2771–2785. https://doi.org/10.5194/amt-14-2771-2021
+-  Defines the MBSP and MBMP retrievals in `methane_s2.py` and their detection limits.
+-- Varon, D. J., Jacob, D. J., McKeever, J., Jervis, D., Durak, B. O. A., Xia, Y., & Huang, Y. (2018). Quantifying methane point sources from fine-scale satellite observations of atmospheric methane plumes. *Atmospheric Measurement Techniques*, 11(10), 5673–5686. https://doi.org/10.5194/amt-11-5673-2018
+-  The integrated mass enhancement (IME) source-rate method and effective-wind calibration used in `ime_source_rate`.
++- Varon, D. J., et al. (2021). High-frequency monitoring of anomalous methane point sources with multispectral Sentinel-2 satellite observations. *Atmospheric Measurement Techniques*, 14(4), 2771–2785. https://doi.org/10.5194/amt-14-2771-2021
++- Varon, D. J., et al. (2018). Quantifying methane point sources from fine-scale satellite observations of atmospheric methane plumes. *Atmospheric Measurement Techniques*, 11(10), 5673–5686. https://doi.org/10.5194/amt-11-5673-2018
+ - Gorroño, J., Varon, D. J., Irakulis-Loitxate, I., & Guanter, L. (2023). Understanding the potential of Sentinel-2 for monitoring methane point emissions. *Atmospheric Measurement Techniques*, 16(1), 89–107. https://doi.org/10.5194/amt-16-89-2023
+-  Quantifies Sentinel-2 detection limits and error sources and shows that wind dominates the error for single plumes; the reason `calibration.wind_scenarios` exists.
+-- Lauvaux, T., Giron, C., Mazzolini, M., d'Aspremont, A., Duren, R., Cusworth, D., Shindell, D., & Ciais, P. (2022). Global assessment of oil and gas methane ultra-emitters. *Science*, 375(6580), 557–561. https://doi.org/10.1126/science.abj4351
+-  Shows TROPOMI can find the largest oil and gas releases worldwide; the role of `tropomi.py` as the tip-off stage.
+-- Thorpe, A. K., et al. (2023). Attribution of individual methane and carbon dioxide emission sources using EMIT observations from space. *Science Advances*, 9(46), eadh2391. https://doi.org/10.1126/sciadv.adh2391
+-  Demonstrates facility-scale attribution with EMIT, one of the providers whose detections `detections.py` ingests.
+-- Solberg, A. H. S., Storvik, G., Solberg, R., & Volden, E. (1999). Automatic detection of oil spills in ERS SAR images. *IEEE Transactions on Geoscience and Remote Sensing*, 37(4), 1916–1924. https://doi.org/10.1109/36.774704
+-  The dark-spot, feature and classification framework that `sar_slicks.py` follows.
+-- Brekke, C., & Solberg, A. H. S. (2005). Oil spill detection by satellite remote sensing. *Remote Sensing of Environment*, 95(1), 1–13. https://doi.org/10.1016/j.rse.2004.11.015
+-  Review of SAR oil-spill detection and look-alikes; the basis for the wind-dependent down-weighting of low-wind spots.
+-
+-## Citation and license
+-
+-See [`CITATION.cff`](CITATION.cff). MIT-licensed.
+-
+----
+-Maintained by Michele Vittorio.
+diff --git a/docs/UPSTREAM_README.md b/docs/UPSTREAM_README.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..6ec5068ae91a0dffd3d8fc03a5e0d6979fb90707
+--- /dev/null
++++ b/docs/UPSTREAM_README.md
+@@ -0,0 +1,127 @@
++# oil-gas-leak-watch
++
++Satellite monitoring of oil and gas leaks, onshore and offshore. It finds methane plumes in free Sentinel-2 imagery and estimates their emission rate, screens TROPOMI for regional hotspots, and flags oil-slick candidates in Sentinel-1 radar. Open and commercial detections (GHGSat, Carbon Mapper, EMIT, IMEO and others) are merged into one table, linked to the facilities that likely caused them, and published as live layers for ArcGIS Pro, QGIS and GeoLibre.
++
++![CI](https://github.com/mvittorio-dev/oil-gas-leak-watch/actions/workflows/ci.yml/badge.svg)
++![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)
++
++![demo](docs/figures/leakwatch.png)
++
++## Background
++
++A small number of very large, often intermittent methane leaks account for a disproportionate share of oil and gas emissions. TROPOMI-detected "ultra-emitters" alone amount to about 8–12% of the sector's global methane emissions (Lauvaux et al. 2022). Offshore, illegal discharges and pipeline leaks show up as dark slicks in radar images, day or night, through cloud. Regulators (EU Methane Regulation, US EPA rules), operators running leak detection and repair (LDAR) programmes, insurers and NGOs all end up doing the same things: find the leak, estimate its size, work out where it came from and follow it over time. This repo covers those steps with documented methods and tests.
++
++## Pipeline
++
++```
++Sentinel-5P TROPOMI ─▶ regional hotspot screening (tip-off)
++Sentinel-2 B11/B12  ─▶ MBSP / MBMP retrieval ─▶ plume mask ─▶ IME source rate (kg/h)
++Sentinel-1 GRD (VV) ─▶ dark spots ─▶ features ─▶ slick vs look-alike score
++Provider CSVs       ─▶ normalize (one schema) ─▶ persistent sources ─▶ attribution to assets
++                    ─▶ OGC API - Features / GeoPackage / GeoParquet ─▶ ArcGIS Pro, QGIS, GeoLibre
++```
++
++| Module | Purpose |
++|---|---|
++| `methane_s2` | `mbsp`, `mbmp` (Varon et al. 2021); `plume_mask`; `ime_source_rate` (Varon et al. 2018); plume axis bearing |
++| `tropomi` | Background-removed XCH4 anomalies and hotspot clusters |
++| `sar_slicks` | Dark-spot detection, spot features, transparent rule-based score or a trainable random forest |
++| `detections` | Auto-maps provider column names onto one schema, reports the mapping, converts t/h to kg/h |
++| `attribution` | Nearest asset with an upwind check; DBSCAN clustering into persistent sources |
++| `gis_layers`, `ogcapi`, `gisio` | Layers, OGC API - Features service and file exports for GIS |
++
++## Quick start
++
++```bash
++pip install -e ".[dev]"
++python examples/demo.py                 # synthetic scenes; no download needed
++leakwatch normalize det.csv carbon_mapper=cm.csv ghgsat=gs.csv
++leakwatch sources det.csv sources.csv --assets wells.csv
++pip install ".[server]" && leakwatch serve --data my_results/
++```
++
++On the synthetic plume, the multi-pass retrieval recovers the masked plume mass within about 3%. It estimates 8.8 t/h for a true 8.0 t/h source, and the single-pass retrieval is visibly contaminated by surface patterns. In the radar scene, the elongated slick scores 0.86 and the compact low-wind look-alike 0.04.
++
++## GIS: ArcGIS Pro, QGIS and GeoLibre
++
++`leakwatch serve` publishes three collections as an OGC API - Features service: `methane_detections`, `emission_sources` and `oil_slicks`.
++
++- **ArcGIS Pro:** connect with *New OGC API Server*, or use `integrations/arcgis_pro/LeakWatch.pyt` to load the layers into a geodatabase.
++- **QGIS:** add a *WFS / OGC API - Features* connection, or install the plugin in `integrations/qgis/`.
++- **GeoLibre:** install `integrations/geolibre/leak-watch/`, or open `leakwatch export layers/ --format parquet`.
++
++Without `--data`, the layers come from the synthetic demo and every feature carries `synthetic: true`. Details: [`integrations/README.md`](integrations/README.md).
++
++## Data sources
++
++- **Open imagery:** Copernicus Sentinel-1, Sentinel-2 and Sentinel-5P via the Copernicus Data Space Ecosystem.
++- **Open detection products:** Carbon Mapper, UNEP IMEO's Methane Alert and Response System (MARS), and NASA EMIT methane plume products. Thorpe et al. (2023) show EMIT quantifying sources from 0.3 to 73 t CH₄/h.
++- **Commercial:** GHGSat and other providers' detection exports. Load them with `normalize`, and check the auto-detected column mapping against the provider's documentation.
++- **Infrastructure for attribution:** national well and facility registers, and pipeline datasets.
++
++## Calibration: starting values you can change
++
++The quantification needs two calibrations. They are required arguments with no hidden defaults, because a wrong value biases every rate. `leakwatch.calibration` gives starting values derived from the published Sentinel-2 calibration, adjusted for place, season and weather:
++
++**1. Sensitivity** (fractional band-12 signal per mol/m² of methane). Varon et al. (2021) give, for nadir view, a solar zenith angle (SZA) of 40° and sea level, a signal of −0.029 (Sentinel-2A) and −0.022 (Sentinel-2B) for a doubling of the 0.65 mol/m² background column: about 0.045 and 0.034 per mol/m². Absorption grows with the light path, so `s2_sensitivity(sza, vza, satellite)` scales these by the two-way air-mass factor 1/cos(SZA) + 1/cos(VZA). The sun angle depends on latitude and season; `solar_zenith(lat, day_of_year)` computes it at the 10:30 Sentinel-2 overpass.
++
++Sentinel-2A / 2B sensitivity at the overpass, view angle 5°, by region and month (SZA → S2A / S2B):
++
++| Region | Lat | Jan | Apr | Jul | Oct |
++|---|---|---|---|---|---|
++| Permian Basin (USA) | +31.9 | 57° → 0.055 / 0.042 | 31° → 0.042 / 0.032 | 23° → 0.040 / 0.031 | 47° → 0.048 / 0.036 |
++| Hassi Messaoud (Algeria) | +31.7 | 57° → 0.055 / 0.042 | 30° → 0.042 / 0.032 | 22° → 0.040 / 0.031 | 47° → 0.048 / 0.036 |
++| Korpezhe / South Caspian (Turkmenistan) | +38.5 | 63° → 0.063 / 0.048 | 35° → 0.043 / 0.033 | 26° → 0.041 / 0.031 | 52° → 0.051 / 0.039 |
++| Kuwait / Basra (Gulf) | +29.5 | 55° → 0.053 / 0.041 | 29° → 0.042 / 0.032 | 22° → 0.040 / 0.030 | 45° → 0.047 / 0.035 |
++| Niger Delta (Nigeria) | +5.0 | 34° → 0.043 / 0.033 | 23° → 0.040 / 0.031 | 27° → 0.041 / 0.031 | 27° → 0.041 / 0.031 |
++| Alberta (Canada) | +55.0 | 79° → sun too low | 49° → 0.049 / 0.037 | 38° → 0.044 / 0.033 | 67° → 0.070 / 0.053 |
++| West Siberia (Russia) | +61.0 | 84° → sun too low | 54° → 0.052 / 0.040 | 42° → 0.046 / 0.035 | 73° → 0.085 / 0.064 |
++| Neuquen / Vaca Muerta (Argentina) | -38.5 | 26° → 0.041 / 0.031 | 52° → 0.051 / 0.039 | 64° → 0.063 / 0.048 | 35° → 0.043 / 0.033 |
++| Cooper Basin (Australia) | -27.8 | 21° → 0.040 / 0.030 | 43° → 0.046 / 0.035 | 54° → 0.052 / 0.040 | 28° → 0.041 / 0.031 |
++
++Low sun (winter at high latitude) lengthens the light path and raises the sensitivity, but the scenes are darker and noisier; `s2_sensitivity` refuses solar zenith angles of 75° or more (sun below 15°). Snow, wet soil and water are dark in the SWIR and fail regardless of the number above. These values are an optically thin approximation without aerosols, water vapour or terrain height: use them to screen and to rank, and run a radiative-transfer model for rates you will report. Sentinel-2C has no published reference value yet.
++
++**2. Effective wind.** Varon et al. (2021) calibrated `U_eff = 0.33 × U10 + 0.45` m/s for Sentinel-2 20 m pixels (`UEFF_S2_VARON2021`). Take U10 for the image time from a reanalysis such as ERA5. Wind is the largest single error source for individual plumes over homogeneous surfaces (Gorroño et al. 2023), so `wind_scenarios(u10)` returns low, central and high values (±50% by default) to carry through:
++
++```python
++from leakwatch.calibration import s2_sensitivity, solar_zenith, wind_scenarios, UEFF_S2_VARON2021
++sza = solar_zenith(lat=31.9, day_of_year=196)            # Permian, mid-July: about 23°
++sens = s2_sensitivity(sza, vza_deg=5, satellite="S2A")    # about 0.040 per mol/m2
++for label, u10 in wind_scenarios(4.0).items():            # U10 from ERA5 for the image hour
++    est = ime_source_rate(column_enhancement(signal, sens), mask, 20, u10, **UEFF_S2_VARON2021)
++    print(label, round(est.rate_kg_h))
++```
++
++Edit `REGIONS`, `MONTHS` or the reference values to match your area and your own radiative-transfer results. The synthetic demo uses its own illustrative values, which apply only to the synthetic scene.
++
++## Responsible use
++
++Detections are leads for verification, not findings of wrongdoing. Sentinel-2 detects only large sources, of the order of tonnes per hour over favourable, homogeneous surfaces (Varon et al. 2021). Bright or heterogeneous surfaces cause false positives. Radar look-alikes (low wind, biogenic films, rain cells) are common. Attribution to a facility is a hypothesis until confirmed on site or by the operator. Publish uncertainties with every rate.
++
++## Technical notes
++
++How the Sentinel-2 methane retrievals and the emission-rate method work, how much the wind changes the rate, how oil slicks are told from look-alikes in radar, and what a detection can support. See [TECHNICAL_NOTES.md](TECHNICAL_NOTES.md).
++
++## References
++
++- Varon, D. J., Jervis, D., McKeever, J., Spence, I., Gains, D., & Jacob, D. J. (2021). High-frequency monitoring of anomalous methane point sources with multispectral Sentinel-2 satellite observations. *Atmospheric Measurement Techniques*, 14(4), 2771–2785. https://doi.org/10.5194/amt-14-2771-2021
++  Defines the MBSP and MBMP retrievals in `methane_s2.py` and their detection limits.
++- Varon, D. J., Jacob, D. J., McKeever, J., Jervis, D., Durak, B. O. A., Xia, Y., & Huang, Y. (2018). Quantifying methane point sources from fine-scale satellite observations of atmospheric methane plumes. *Atmospheric Measurement Techniques*, 11(10), 5673–5686. https://doi.org/10.5194/amt-11-5673-2018
++  The integrated mass enhancement (IME) source-rate method and effective-wind calibration used in `ime_source_rate`.
++- Gorroño, J., Varon, D. J., Irakulis-Loitxate, I., & Guanter, L. (2023). Understanding the potential of Sentinel-2 for monitoring methane point emissions. *Atmospheric Measurement Techniques*, 16(1), 89–107. https://doi.org/10.5194/amt-16-89-2023
++  Quantifies Sentinel-2 detection limits and error sources and shows that wind dominates the error for single plumes; the reason `calibration.wind_scenarios` exists.
++- Lauvaux, T., Giron, C., Mazzolini, M., d'Aspremont, A., Duren, R., Cusworth, D., Shindell, D., & Ciais, P. (2022). Global assessment of oil and gas methane ultra-emitters. *Science*, 375(6580), 557–561. https://doi.org/10.1126/science.abj4351
++  Shows TROPOMI can find the largest oil and gas releases worldwide; the role of `tropomi.py` as the tip-off stage.
++- Thorpe, A. K., et al. (2023). Attribution of individual methane and carbon dioxide emission sources using EMIT observations from space. *Science Advances*, 9(46), eadh2391. https://doi.org/10.1126/sciadv.adh2391
++  Demonstrates facility-scale attribution with EMIT, one of the providers whose detections `detections.py` ingests.
++- Solberg, A. H. S., Storvik, G., Solberg, R., & Volden, E. (1999). Automatic detection of oil spills in ERS SAR images. *IEEE Transactions on Geoscience and Remote Sensing*, 37(4), 1916–1924. https://doi.org/10.1109/36.774704
++  The dark-spot, feature and classification framework that `sar_slicks.py` follows.
++- Brekke, C., & Solberg, A. H. S. (2005). Oil spill detection by satellite remote sensing. *Remote Sensing of Environment*, 95(1), 1–13. https://doi.org/10.1016/j.rse.2004.11.015
++  Review of SAR oil-spill detection and look-alikes; the basis for the wind-dependent down-weighting of low-wind spots.
++
++## Citation and license
++
++See [`CITATION.cff`](CITATION.cff). MIT-licensed.
++
++---
++Maintained by Michele Vittorio.
+diff --git a/leak_watch.py b/leak_watch.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..2e06a4a91dcd112ada19bf3d66e76fc459c7e78c
+--- /dev/null
++++ b/leak_watch.py
+@@ -0,0 +1,387 @@
++r"""Methane plumes in Sentinel-2 bands, their emission rate and the facilities behind them, as plain functions.
++
++This module wraps the library ``leakwatch`` of Michele Vittorio in ``src/`` and adds the pieces that a PERD workflow needs. It runs without PERD. The workflow in ``workflow.py`` and the page in ``page.py`` call it.
++
++The main steps are these.
++
++1. Read band 11 and band 12 of a target scene, and of a plume-free reference scene if there is one, as a grid of pixels.
++2. Compute the multi-pass signal (MBMP) and, as a benchmark, the single-pass signal (MBSP) of Varon et al. (2021).
++3. Convert the signal to a methane column enhancement with a radiative-transfer sensitivity.
++4. Find the plume mask and estimate the source rate with the integrated mass enhancement (IME) of Varon et al. (2018).
++5. Repeat the estimate for low, central and high winds.
++6. Link detections to facilities and cluster repeated detections into persistent sources.
++
++The source rate is
++
++.. math::
++
++    Q = \frac{U_\mathrm{eff} \, \mathrm{IME}}{L}, \qquad U_\mathrm{eff} = a \, U_{10} + b
++
++where:
++
++- :math:`Q` is the source rate in kg/s, reported in kg/h
++- :math:`\mathrm{IME}` is the methane mass in the plume mask in kg
++- :math:`L` is the square root of the mask area in m
++- :math:`U_{10}` is the wind speed at 10 m in m/s
++- :math:`a` and :math:`b` are the coefficients of the effective wind, 0.33 and 0.45 m/s for Sentinel-2 after Varon et al. (2021)
++"""
++
++from __future__ import annotations
++
++import base64
++import math
++import struct
++import zlib
++from dataclasses import dataclass
++from typing import Any, Iterable, Iterator
++
++import numpy as np
++
++from src.leakwatch import synthetic
++from src.leakwatch.attribution import attribute, persistent_sources
++from src.leakwatch.calibration import UEFF_S2_VARON2021, s2_sensitivity, solar_zenith, wind_scenarios
++from src.leakwatch.detections import combine, normalize
++from src.leakwatch.methane_s2 import column_enhancement, ime_source_rate, mbmp, mbsp, plume_axis_bearing, plume_mask
++
++#: The most pixels of a scene, 1,000 by 1,000 pixels or 20 km by 20 km at 20 m.
++MAX_PIXELS = 1_000_000
++#: The fields of a pixel record, with the two reference bands optional.
++BAND_FIELDS = ("row", "col", "b11", "b12", "b11_ref", "b12_ref")
++#: The illustrative calibration of the synthetic scene of the original. It holds for that scene alone.
++SYNTHETIC_CALIBRATION = {"sensitivity": 0.4, "pixel_m": 20.0, "u10_m_s": 3.0, "ueff_slope": 1.0, "ueff_intercept": 0.0}
++
++
++@dataclass
++class Bands:
++    """Four band grids of one site. The reference bands are None for a single scene."""
++
++    b11: np.ndarray
++    b12: np.ndarray
++    b11_ref: np.ndarray | None = None
++    b12_ref: np.ndarray | None = None
++    source: str = ""
++
++    @property
++    def shape(self) -> tuple[int, int]:
++        return self.b11.shape
++
++    @property
++    def multipass(self) -> bool:
++        return self.b11_ref is not None and self.b12_ref is not None
++
++
++@dataclass
++class Method:
++    """The plume estimate of one retrieval."""
++
++    name: str
++    rate_kg_h: float
++    ime_kg: float
++    length_m: float
++    u_eff_m_s: float
++    n_pixels: int
++    enhancement: np.ndarray
++    mask: np.ndarray
++    bearing_deg: float = math.nan
++
++
++def check_range(name: str, value: Any, low: float, high: float) -> float:
++    """``value`` as a float, or a ValueError that names the allowed range."""
++    try:
++        number = float(value)
++    except (TypeError, ValueError):
++        raise ValueError(f"{name} must be a number between {low} and {high}, not {value!r}.") from None
++    if not (math.isfinite(number) and low <= number <= high):
++        raise ValueError(f"{name} must lie between {low} and {high}, not {value}.")
++    return number
++
++
++# ----------------------------------------------------------------- band grids
++def _number(value: Any) -> float:
++    if value is None or isinstance(value, bool):
++        return math.nan
++    try:
++        number = float(value)
++    except (TypeError, ValueError):
++        return math.nan
++    return number if math.isfinite(number) else math.nan
++
++
++def grid_from_rows(rows: Iterable[tuple], fields: tuple[str, ...], name: str = "the file", max_pixels: int = MAX_PIXELS) -> dict[str, np.ndarray]:
++    """Grids of the value fields from records ``(row, col, value, ...)``, with NaN where a pixel is missing.
++
++    Rows and columns count from 0. A ValueError names the first record that is wrong and the reason.
++    """
++    width = len(fields)
++    chunks: list[np.ndarray] = []
++    buffer: list[tuple] = []
++    count = 0
++
++    def flush() -> None:
++        if buffer:
++            chunks.append(np.asarray(buffer, float).reshape(len(buffer), width))
++            buffer.clear()
++
++    for number, record in enumerate(rows, 1):
++        if count >= max_pixels:
++            raise ValueError(f"{name} holds more than {max_pixels:,} pixels. Cut the scene to the site, 1,000 by 1,000 pixels at most.")
++        if len(record) != width:
++            raise ValueError(f"Record {number} of {name} has {len(record)} values, and a pixel needs {width}: {', '.join(fields)}.")
++        r, c = record[0], record[1]
++        if not all(isinstance(v, (int, float)) and not isinstance(v, bool) and float(v).is_integer() and v >= 0 for v in (r, c)):
++            raise ValueError(f"Record {number} of {name} has row {r!r} and col {c!r}, and both must be whole numbers from 0 up.")
++        buffer.append((r, c, *(_number(v) for v in record[2:])))
++        count += 1
++        if len(buffer) >= 65536:
++            flush()
++    flush()
++    if not count:
++        raise ValueError(f"{name} holds no pixels.")
++    table = np.concatenate(chunks)
++    del chunks
++    rr = table[:, 0].astype(np.int64)
++    cc = table[:, 1].astype(np.int64)
++    ny, nx = int(rr.max()) + 1, int(cc.max()) + 1
++    if ny * nx > max_pixels:
++        raise ValueError(f"{name} spans {ny} rows by {nx} columns, more than {max_pixels:,} pixels. Cut the scene to the site.")
++    if min(ny, nx) < 16:
++        raise ValueError(f"{name} spans {ny} rows by {nx} columns, and the plume mask needs at least 16 by 16 pixels.")
++    flat = rr * nx + cc
++    if np.unique(flat).size < flat.size:
++        dup = int(np.argmax(np.bincount(flat) > 1))
++        raise ValueError(f"{name} holds the pixel at row {dup // nx}, col {dup % nx} more than once.")
++    out = {}
++    for k, field in enumerate(fields[2:]):
++        grid = np.full((ny, nx), np.nan)
++        grid[rr, cc] = table[:, k + 2]
++        out[field] = grid
++    return out
++
++
++def bands_from_rows(rows: Iterable[tuple], name: str = "the file", max_pixels: int = MAX_PIXELS) -> Bands:
++    """Bands from records ``(row, col, b11, b12, b11_ref, b12_ref)`` of top-of-atmosphere reflectance.
++
++    The reference bands may be None throughout, and the estimate then falls back to the single scene.
++    """
++    g = grid_from_rows(rows, BAND_FIELDS, name, max_pixels)
++    for band in ("b11", "b12"):
++        valid = np.isfinite(g[band])
++        if valid.mean() < 0.5:
++            raise ValueError(f"{band} of {name} is missing on {100 * (1 - valid.mean()):.0f} % of the grid. A scene needs it on at least half of the pixels.")
++        if np.any(g[band][valid] < 0) or np.nanmax(g[band]) > 2:
++            raise ValueError(f"{band} of {name} holds values outside 0 to 2. Give reflectance, such as 0.25, not digital numbers. Divide Sentinel-2 L1C values by 10,000.")
++    has_ref = [np.isfinite(g[b]).mean() >= 0.5 for b in ("b11_ref", "b12_ref")]
++    if any(has_ref) and not all(has_ref):
++        raise ValueError(f"{name} has only one of the reference bands b11_ref and b12_ref on half of the pixels. Give both, or neither.")
++    if all(has_ref):
++        for band in ("b11_ref", "b12_ref"):
++            v = g[band][np.isfinite(g[band])]
++            if np.any(v < 0) or v.max() > 2:
++                raise ValueError(f"{band} of {name} holds values outside 0 to 2. Give reflectance, not digital numbers.")
++        return Bands(g["b11"], g["b12"], g["b11_ref"], g["b12_ref"], source=name)
++    return Bands(g["b11"], g["b12"], source=name)
++
++
++def synthetic_bands(seed: int = 0, rate_kg_h: float = 8000.0, wind_to_deg: float = 60.0) -> tuple[Bands, dict]:
++    """The synthetic scene of the original with a plume of known rate, and its truth.
++
++    The plume was built with an effective wind of 3 m/s, and the sensitivity of the scene is 0.4 per mol/m².
++    """
++    s = synthetic.methane_scene(rate_kg_h=rate_kg_h, wind_to_deg=wind_to_deg, seed=seed)
++    truth = {"rate_kg_h": rate_kg_h, "source_rc": s["source_rc"], "true_ime_kg": s["true_ime_kg"], "wind_to_deg": wind_to_deg}
++    return Bands(s["b11"], s["b12"], s["b11_ref"], s["b12_ref"], source=f"synthetic scene, seed {seed}"), truth
++
++
++def bands_as_records(bands: Bands) -> list[dict]:
++    """Bands as the records of a JSON file for PERD's file manager."""
++    out = []
++    ny, nx = bands.shape
++    for r in range(ny):
++        for c in range(nx):
++            rec: dict[str, Any] = {"row": r, "col": c, "b11": round(float(bands.b11[r, c]), 6), "b12": round(float(bands.b12[r, c]), 6)}
++            if bands.multipass:
++                rec["b11_ref"] = round(float(bands.b11_ref[r, c]), 6)
++                rec["b12_ref"] = round(float(bands.b12_ref[r, c]), 6)
++            out.append(rec)
++    return out
++
++
++# -------------------------------------------------------------------- plumes
++def retrieve(bands: Bands, method: str, sensitivity: float, pixel_m: float, u10_m_s: float, ueff_slope: float,
++             ueff_intercept: float, z_threshold: float = 2.5, min_pixels: int = 10, source_rc: tuple | None = None) -> Method:
++    """The plume estimate of ``method``, ``"MBMP"`` or ``"MBSP"``, with the functions of the original."""
++    if method == "MBMP":
++        if not bands.multipass:
++            raise ValueError("MBMP needs the reference bands b11_ref and b12_ref of a plume-free date.")
++        signal = mbmp(bands.b11, bands.b12, bands.b11_ref, bands.b12_ref)
++    elif method == "MBSP":
++        signal = mbsp(bands.b11, bands.b12)
++    else:
++        raise ValueError(f"method is MBMP or MBSP, not {method!r}.")
++    enh = column_enhancement(signal, sensitivity)
++    mask = plume_mask(enh, z_threshold=z_threshold, min_pixels=min_pixels, source_rc=source_rc)
++    est = ime_source_rate(enh, mask, pixel_m, u10_m_s, ueff_slope, ueff_intercept)
++    bearing = plume_axis_bearing(mask, pixel_m)[1] if mask.sum() >= 3 else math.nan
++    rate = est.rate_kg_h if est.n_pixels else math.nan
++    return Method(method, rate, est.ime_kg, est.length_m, est.u_eff_m_s, est.n_pixels, enh, mask, float(bearing))
++
++
++def estimate(bands: Bands, sensitivity: float, pixel_m: float, u10_m_s: float, ueff_slope: float, ueff_intercept: float,
++             z_threshold: float = 2.5, min_pixels: int = 10, source_rc: tuple | None = None) -> list[Method]:
++    """MBMP, if there is a reference scene, and the single-pass benchmark MBSP."""
++    names = ["MBMP", "MBSP"] if bands.multipass else ["MBSP"]
++    return [retrieve(bands, n, sensitivity, pixel_m, u10_m_s, ueff_slope, ueff_intercept, z_threshold, min_pixels, source_rc) for n in names]
++
++
++def wind_rates(method: Method, u10_m_s: float, ueff_slope: float, ueff_intercept: float, rel_uncertainty: float = 0.5) -> dict[str, tuple[float, float, float]]:
++    """``{label: (U10, U_eff, rate kg/h)}`` for a low, a central and a high wind, with the mask held fixed."""
++    out = {}
++    for label, u10 in wind_scenarios(u10_m_s, rel_uncertainty).items():
++        u_eff = ueff_slope * u10 + ueff_intercept
++        rate = u_eff * method.ime_kg / method.length_m * 3600.0 if method.length_m > 0 else math.nan
++        out[label] = (float(u10), float(u_eff), float(rate))
++    return out
++
++
++def sensitivity_for(latitude: float, day_of_year: int, view_zenith_deg: float = 5.0, satellite: str = "S2A") -> tuple[float, float]:
++    """``(solar zenith angle in degrees, sensitivity per mol/m²)`` at the Sentinel-2 overpass, scaled from Varon et al. (2021)."""
++    sza = solar_zenith(latitude, int(day_of_year))
++    return sza, s2_sensitivity(sza, view_zenith_deg, satellite)
++
++
++def study(seeds: Iterable[int], rates_kg_h: Iterable[float], z_threshold: float = 2.5) -> Iterator[dict]:
++    """The rate error of MBMP and MBSP on synthetic scenes of other seeds than the published seed 0.
++
++    The surface, the noise and the plume change with the seed. The wind and the sensitivity are the true ones, so the error comes from the retrieval and the mask alone.
++    """
++    cal = SYNTHETIC_CALIBRATION
++    for seed in seeds:
++        for rate in rates_kg_h:
++            bands, truth = synthetic_bands(int(seed), float(rate))
++            row: dict[str, Any] = {"seed": int(seed), "true_kg_h": float(rate)}
++            for m in estimate(bands, cal["sensitivity"], cal["pixel_m"], cal["u10_m_s"], cal["ueff_slope"], cal["ueff_intercept"],
++                              z_threshold, 10, truth["source_rc"]):
++                row[m.name] = m.rate_kg_h
++                row[f"{m.name}_pixels"] = m.n_pixels
++            yield row
++
++
++def picture(enhancement: np.ndarray, mask: np.ndarray, scale: int = 0) -> str:
++    """A PNG data URI of the enhancement in a blue to red scale, with the mask outlined in black.
++
++    Blue is below the scene median, white at the median and red above it, clipped at the 99.5th percentile of the absolute values.
++    """
++    field = np.nan_to_num(np.asarray(enhancement, float))
++    centre = np.median(field)
++    span = max(float(np.percentile(np.abs(field - centre), 99.5)), 1e-12)
++    t = np.clip((field - centre) / span, -1, 1)
++    red = np.where(t > 0, 1.0, 1.0 + t)
++    green = 1.0 - np.abs(t)
++    blue = np.where(t < 0, 1.0, 1.0 - t)
++    rgb = (np.stack([red, green, blue], axis=-1) * 255).astype(np.uint8)
++    m = np.asarray(mask, bool)
++    if m.any():
++        inner = m.copy()
++        inner[1:-1, 1:-1] = m[1:-1, 1:-1] & m[:-2, 1:-1] & m[2:, 1:-1] & m[1:-1, :-2] & m[1:-1, 2:]
++        rgb[m & ~inner] = 0
++    if not scale:
++        scale = max(1, min(4, 480 // max(rgb.shape[:2])))
++    rgb = rgb.repeat(scale, axis=0).repeat(scale, axis=1)
++    return "data:image/png;base64," + base64.b64encode(png(rgb)).decode()
++
++
++def png(rgb: np.ndarray) -> bytes:
++    """An RGB array of bytes as a PNG file."""
++    h, w, _ = rgb.shape
++    raw = b"".join(b"\x00" + rgb[y].tobytes() for y in range(h))
++
++    def chunk(kind: bytes, body: bytes) -> bytes:
++        return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body) & 0xFFFFFFFF)
++
++    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(raw, 6)) + chunk(b"IEND", b"")
++
++
++# ---------------------------------------------------------------- attribution
++def read_table(text: str, name: str):
++    """A DataFrame from CSV text, with a ValueError that names the table."""
++    import io
++
++    import pandas as pd
++
++    if not text.strip():
++        raise ValueError(f"The {name} table is empty.")
++    try:
++        return pd.read_csv(io.StringIO(text), sep=None, engine="python")
++    except Exception as error:  # pandas raises several kinds
++        raise ValueError(f"The {name} table cannot be read as CSV: {error}") from None
++
++
++def detections_and_assets(table: str, assets_table: str, provider: str = "user"):
++    """Normalized detections and the asset table, or the synthetic example of the original for empty text.
++
++    Detections need longitude and latitude columns, and may have a time, a rate in kg/h or t/h and a wind direction. Assets need ``asset_id``, ``lon`` and ``lat``.
++    """
++    if not table.strip():
++        a, b, assets = synthetic.detections_table()
++        det = combine(normalize(a, "provider_A")[0], normalize(b, "provider_B")[0])
++        source = "synthetic detections of two providers"
++    else:
++        raw = read_table(table, "detections").reset_index(drop=True)
++        det, used = normalize(raw, provider or "user")
++        keep = pd_numeric(raw[used["lon"]]).between(-180, 180) & pd_numeric(raw[used["lat"]]).between(-90, 90)
++        wind = next((c for c in raw.columns if str(c).lower() in ("wind_from_deg", "wind_from", "wind_direction")), None)
++        det["wind_from_deg"] = pd_numeric(raw[wind])[keep].to_numpy() if wind is not None else math.nan
++        if det.empty:
++            raise ValueError("The detections table has no row with a longitude between -180 and 180 and a latitude between -90 and 90.")
++        source = f"{len(det)} detections, columns {', '.join(f'{k}={v}' for k, v in used.items())}"
++        assets = None
++    if assets_table.strip():
++        assets = read_table(assets_table, "assets")
++        missing = [c for c in ("asset_id", "lon", "lat") if c not in assets.columns]
++        if missing:
++            raise ValueError(f"The assets table needs the columns asset_id, lon and lat, and lacks {', '.join(missing)}.")
++        assets["lon"] = pd_numeric(assets["lon"])
++        assets["lat"] = pd_numeric(assets["lat"])
++        assets = assets.dropna(subset=["lon", "lat"]).reset_index(drop=True)
++    return det, assets, source
++
++
++def pd_numeric(series):
++    import pandas as pd
++
++    return pd.to_numeric(series, errors="coerce")
++
++
++def link(det, assets, max_km: float = 1.0, radius_km: float = 1.0, min_detections: int = 3, min_span_days: int = 14, max_angle: float = 60.0):
++    """Detections with their nearest upwind asset, and the persistent sources, as two DataFrames."""
++    if "wind_from_deg" not in det.columns:
++        det = det.assign(wind_from_deg=math.nan)
++    if assets is not None and not assets.empty:
++        det = attribute(det, assets, max_km=max_km, wind_from_deg="wind_from_deg", max_angle=max_angle)
++    else:
++        det = det.assign(asset_id=None, asset_distance_km=math.nan, upwind_ok=None)
++    src = persistent_sources(det, radius_km=radius_km, min_detections=min_detections, min_span_days=min_span_days)
++    if not src.empty and assets is not None and not assets.empty:
++        near = attribute(src[["lon", "lat"]].reset_index(drop=True), assets, max_km=max_km)
++        src = src.reset_index(drop=True).assign(asset_id=near["asset_id"], asset_distance_km=near["asset_distance_km"])
++    else:
++        src = src.assign(asset_id=None, asset_distance_km=math.nan)
++    return det, src
++
++
++def nearest_upwind(lon: float, lat: float, wind_from_deg: float, assets, max_km: float, max_angle: float) -> tuple[str, float, bool]:
++    """``(asset_id, distance km, upwind checked)`` of one detection, with "" for no asset within ``max_km``."""
++    import pandas as pd
++
++    one = pd.DataFrame({"lon": [lon], "lat": [lat], "wind_from_deg": [wind_from_deg]})
++    out = attribute(one, assets, max_km=max_km, wind_from_deg="wind_from_deg", max_angle=max_angle)
++    asset = out["asset_id"].iat[0]
++    flag = out["upwind_ok"].iat[0]
++    return ("" if asset is None else str(asset)), float(out["asset_distance_km"].iat[0]), bool(flag)
++
++
++__all__ = [
++    "BAND_FIELDS", "Bands", "MAX_PIXELS", "Method", "SYNTHETIC_CALIBRATION", "UEFF_S2_VARON2021", "bands_as_records", "bands_from_rows",
++    "check_range", "detections_and_assets", "estimate", "grid_from_rows", "link", "nearest_upwind", "picture", "retrieve",
++    "sensitivity_for", "study", "synthetic_bands", "wind_rates",
++]
+diff --git a/page.py b/page.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..15bb0926aab49c76d27a96abd567e405e7ac07a6
+--- /dev/null
++++ b/page.py
+@@ -0,0 +1,229 @@
++"""The page of the Satellite Leak Watch workflow, with the scene and the calibration on the left.
++
++The Methane plume tab runs ``methane_plume`` and shows the rate of the multi-pass retrieval beside the single-pass benchmark. The Held-out study tab runs ``rate_study`` on synthetic scenes of new seeds. The Facilities tab runs ``link_sources``. The Sensitivity tab runs ``sensitivity`` for a place and a day.
++"""
++
++import perdlit as pl
++
++from workflow import link_sources, methane_plume, rate_study, sensitivity
++
++SYNTHETIC = "Synthetic scene of the original"
++MINE = "My band grid"
++
++
++def run_line(run: pl.Run, idle: str) -> None:
++    """The state of a run in words."""
++    if run.state == "running":
++        pl.caption("Running. The results fill in as the answers arrive.")
++    elif run.state == "error":
++        pl.markdown(f"**The run failed.** `{run.error}`")
++    elif run.state == "done" and run.started_at and run.finished_at:
++        pl.caption(f"Finished in {run.finished_at - run.started_at:.1f} s.")
++    elif run.state == "detached":
++        pl.caption("The page restarted during this run. Run it again for its results.")
++    else:
++        pl.caption(idle)
++
++
++# --------------------------------------------------------------------- sidebar
++bands = None
++with pl.sidebar:
++    pl.header("Scene")
++    source = pl.radio("Source", [SYNTHETIC, MINE], key="source")
++    seed, rate = 0, 8000.0
++    if source == MINE:
++        bands = pl.get_data(
++            "Band grid",
++            type="json",
++            key="bands",
++            help="A list of pixel records with the fields row and col (from 0), b11 and b12 (top-of-atmosphere reflectance, such as 0.25) and, for the multi-pass retrieval, b11_ref and b12_ref of a plume-free date. 1,000,000 pixels at most. tools/bands_to_json.py in the workflow's repository makes one from NumPy or CSV grids.",
++        )
++    else:
++        seed = pl.number_input("Scene seed", 0, 2**31 - 1, 0, 1, key="seed", help="Seed 0 is the published scene of the original.")
++        rate = pl.number_input("True rate (kg/h)", 100.0, 200000.0, 8000.0, 500.0, key="rate")
++
++    pl.header("Calibration")
++    mine = source == MINE
++    sens = pl.number_input(
++        "Sensitivity (per mol/m²)", 0.0001, 10.0, 0.04 if mine else 0.4, 0.001, key=f"sens_{mine}",
++        help="The fractional band 12 signal per mol/m² of methane. The Sensitivity tab gives a starting value for a place and a day. The synthetic scene uses 0.4.",
++    )
++    pixel_m = pl.number_input("Pixel size (m)", 1.0, 1000.0, 20.0, 1.0, key="pixel")
++    u10 = pl.number_input("Wind speed U10 (m/s)", 0.1, 30.0, 4.0 if mine else 3.0, 0.1, key=f"u10_{mine}", help="From a reanalysis such as ERA5 for the image hour.")
++    slope = pl.number_input("Effective wind slope", 0.0, 5.0, 0.33 if mine else 1.0, 0.01, key=f"slope_{mine}",
++                            help="U_eff = slope × U10 + intercept. Varon et al. (2021) give 0.33 and 0.45 m/s for Sentinel-2. The synthetic scene was built with U_eff = 3 m/s, so it uses slope 1 and intercept 0.")
++    intercept = pl.number_input("Effective wind intercept (m/s)", -5.0, 5.0, 0.45 if mine else 0.0, 0.01, key=f"intercept_{mine}")
++    spread = pl.number_input("Wind uncertainty (fraction)", 0.0, 0.9, 0.5, 0.05, key="spread")
++
++    pl.header("Plume mask")
++    z = pl.number_input("Robust z threshold", 1.0, 10.0, 2.5, 0.1, key="z")
++    min_px = pl.number_input("Smallest plume (pixels)", 1, 100000, 10, 1, key="min_px")
++    src_row = pl.number_input("Source row (-1 for none)", -1, 100000, -1, 1, key="src_row")
++    src_col = pl.number_input("Source column (-1 for none)", -1, 100000, -1, 1, key="src_col")
++
++# ------------------------------------------------------------------------ page
++pl.title("Satellite Leak Watch")
++pl.markdown(
++    "Methane absorbs light near 2,200 nm (Sentinel-2 band 12) and barely near 1,600 nm (band 11). "
++    "The workflow finds a plume in the ratio of the two bands, converts it to a methane column and estimates the emission rate from the mass in the plume and the wind. "
++    "The **multi-pass** retrieval subtracts a plume-free reference date and is the main method. The **single-pass** retrieval uses one date and serves as the benchmark."
++)
++
++plume_tab, study_tab, link_tab, sens_tab = pl.tabs(["Methane plume", "Held-out study", "Facilities", "Sensitivity"], key="tabs")
++
++with plume_tab:
++    ready = source != MINE or bands is not None
++    if not ready:
++        pl.caption("Choose a file with Band grid in the sidebar to begin.")
++    run = pl.button(
++        "Estimate the plume",
++        callable=methane_plume,
++        kwargs={
++            **({} if bands is None else {"data": bands}),
++            "seed": int(seed),
++            "rate_kg_h": float(rate),
++            "sensitivity": float(sens),
++            "pixel_m": float(pixel_m),
++            "u10_m_s": float(u10),
++            "ueff_slope": float(slope),
++            "ueff_intercept": float(intercept),
++            "z_threshold": float(z),
++            "min_pixels": int(min_px),
++            "source_row": int(src_row),
++            "source_col": int(src_col),
++            "wind_uncertainty": float(spread),
++        },
++        key="plume",
++        disabled=not ready,
++    )
++    run_line(run, "The synthetic scene of 160 by 160 pixels takes about one second, and a grid of 1,000 by 1,000 pixels about half a minute.")
++    pl.progress(run, field=2, total=1, where=(0, "status"), label=8, key="plume_progress")
++
++    a, b, c, d = pl.columns(4)
++    a.metric("Multi-pass rate (kg/h)", run, field=2, fmt=",.0f", where=[(0, "estimate"), (1, "MBMP")])
++    b.metric("Single-pass benchmark (kg/h)", run, field=2, fmt=",.0f", where=[(0, "estimate"), (1, "MBSP")])
++    if source != MINE:
++        c.metric("True rate (kg/h)", run, field=6, fmt=",.0f", where=(0, "grid"))
++        d.metric("Multi-pass error (%)", run, field=7, fmt="+.1f", where=[(0, "estimate"), (1, "MBMP")])
++    else:
++        c.metric("Multi-pass mask (pixels)", run, field=6, fmt=",.0f", where=[(0, "estimate"), (1, "MBMP")])
++        d.metric("Single-pass mask (pixels)", run, field=6, fmt=",.0f", where=[(0, "estimate"), (1, "MBSP")])
++    pl.caption(
++        "The original publishes 8.8 t/h for the true 8.0 t/h of seed 0, and this workflow gives 8,806 kg/h. "
++        "On 20 held-out scenes of 8 t/h the multi-pass rate lies 9 % to 17 % above the truth, and the single-pass benchmark lies 36 % below to 75 % above it. "
++        "A file without reference bands gets the single-pass retrieval alone."
++    )
++
++    a, b = pl.columns(2)
++    with a:
++        pl.image(run, field=8, where=[(0, "picture"), (1, "MBMP")], caption="Multi-pass column enhancement, red above the median, mask in black")
++    with b:
++        pl.image(run, field=8, where=[(0, "picture"), (1, "MBSP")], caption="Single-pass column enhancement, mask in black")
++
++    pl.subheader("Rate for low, central and high winds")
++    pl.feed(
++        run, fields=[1, 2, 3, 4, 5], where=(0, "wind"),
++        labels=["Wind", "U10 (m/s)", "U_eff (m/s)", "Main method (kg/h)", "Benchmark (kg/h)"],
++        height=170, key="winds", empty="The wind scenarios appear after the estimate.",
++    )
++    pl.feed(
++        run, fields=[1, 3, 4, 5, 6, 8], where=(0, "estimate"),
++        labels=["Method", "IME (kg)", "L (m)", "U_eff (m/s)", "Mask pixels", "Note"],
++        height=140, key="estimates", empty="The estimates appear after the run.",
++    )
++    pl.caption(
++        "The rate is proportional to the effective wind, so a wind error of 50 % moves it by 50 %. "
++        "Report the range, not a single number. A detection is a lead for verification, not a finding of wrongdoing."
++    )
++
++with study_tab:
++    pl.markdown(
++        "The original set its mask threshold on the published scene of seed 0. The study builds synthetic scenes of new seeds and several true rates, with the true wind and sensitivity, and scores both retrievals."
++    )
++    a, b, c = pl.columns(3)
++    first_seed = a.number_input("First seed", 0, 2**31 - 1000, 1, 1, key="first_seed")
++    seeds = b.number_input("Seeds", 1, 200, 20, 1, key="seeds")
++    rates = c.text_input("True rates (kg/h)", "2000, 4000, 8000, 16000", key="rates")
++    study = pl.button(
++        "Run the study", callable=rate_study, kwargs={"first_seed": int(first_seed), "seeds": int(seeds), "rates_kg_h": rates, "z_threshold": float(z)}, key="study",
++    )
++    run_line(study, "A scene takes about 20 ms, so the default 80 scenes take about two seconds.")
++    scenes = int(seeds) * max(1, len([r for r in rates.split(",") if r.strip()]))
++    pl.progress(study, field=2, total=scenes, where=(0, "progress"), label=8, key="study_progress")
++    pl.feed(
++        study, fields=[1, 2, 3, 4, 5, 6, 7, 8], where=(0, "summary"),
++        labels=["Method", "True rate (kg/h)", "Plumes found", "Scenes", "Mean abs error %", "Min error %", "Max error %", "Note"],
++        height=280, key="summary", empty="The summary appears after the last scene.",
++    )
++    pl.caption(
++        "The multi-pass rate is biased upward for small plumes, by about 38 % at 2 t/h and 14 % at 8 t/h, and is close to the truth at 16 t/h. "
++        "The single-pass benchmark misses some plumes of 2 and 4 t/h and scatters far more. These scenes share the generator of the original, so the study checks the estimator under its own assumptions."
++    )
++
++with link_tab:
++    pl.markdown("Detections from several providers are merged into one table, linked to the nearest upwind facility and clustered into sources. A source seen on many dates is far more useful to an operator than a single plume.")
++    own = pl.radio("Detections", ["Synthetic detections of the original", "My files"], key="link_source")
++    det_file = asset_file = None
++    if own == "My files":
++        a, b = pl.columns(2)
++        with a:
++            det_file = pl.get_data(
++                "Detections", type="json", key="detections",
++                help="A list of records with longitude and latitude (lon, lat or the names of Carbon Mapper, IMEO, EMIT or GHGSat exports), and optional time, emission rate in kg/h or t/h, and wind_from_deg. tools/to_json.py makes one from a CSV file.",
++            )
++        with b:
++            asset_file = pl.get_data(
++                "Facilities", type="json", key="assets",
++                help="A list of records with asset_id, lon and lat in degrees, and any other fields. tools/to_json.py makes one from a CSV file.",
++            )
++    a, b, c = pl.columns(3)
++    max_km = a.number_input("Search radius for a facility (km)", 0.01, 100.0, 1.0, 0.1, key="max_km")
++    radius_km = b.number_input("Cluster radius (km)", 0.01, 100.0, 1.0, 0.1, key="radius_km")
++    min_det = c.number_input("Detections of a persistent source", 1, 10000, 3, 1, key="min_det")
++    link_ready = own != "My files" or det_file is not None
++    links = pl.button(
++        "Link detections to facilities",
++        callable=link_sources,
++        kwargs={
++            **({} if det_file is None else {"data": det_file}),
++            **({} if asset_file is None else {"assets": asset_file}),
++            "max_km": float(max_km), "radius_km": float(radius_km), "min_detections": int(min_det),
++        },
++        key="links",
++        disabled=not link_ready,
++    )
++    run_line(links, "The synthetic example of 127 detections takes about one second.")
++    a, b, c = pl.columns(3)
++    a.metric("Detections", links, field=2, fmt=",.0f", where=(0, "summary"))
++    b.metric("Linked to a facility", links, field=3, fmt=",.0f", where=(0, "summary"))
++    c.metric("Persistent sources", links, field=5, fmt=",.0f", where=(0, "summary"))
++    pl.feed(
++        links, fields=[1, 7, 4, 6, 5, 2, 3, 8], where=(0, "source"),
++        labels=["Source", "Facility", "Median rate (kg/h)", "Detections", "Distance (km)", "Lon", "Lat", "Note"],
++        height=220, key="sources", empty="The sources appear after the run.",
++    )
++    pl.feed(
++        links, fields=[1, 7, 4, 5, 2, 3, 8], where=(0, "detection"),
++        labels=["Detection", "Facility", "Rate (kg/h)", "Distance (km)", "Lon", "Lat", "Provider and time"],
++        height=260, key="detections_feed", empty="The detections appear after the run.",
++    )
++    pl.caption("A link to a facility is a hypothesis until it is confirmed on site or by the operator.")
++
++with sens_tab:
++    pl.markdown("A starting value of the sensitivity for the Sentinel-2 overpass at 10:30, scaled from Varon et al. (2021) by the air-mass factor. It leaves out aerosols, water vapour and terrain height, so use it to screen and run a radiative-transfer model for reported rates.")
++    a, b, c, d = pl.columns(4)
++    lat = a.number_input("Latitude (degrees)", -90.0, 90.0, 31.9, 0.1, key="lat")
++    doy = b.number_input("Day of the year", 1, 366, 196, 1, key="doy")
++    vza = c.number_input("View zenith (degrees)", 0.0, 60.0, 5.0, 0.5, key="vza")
++    sat = d.selectbox("Satellite", ["S2A", "S2B"], key="sat")
++    one = pl.button("Compute the sensitivity", callable=sensitivity,
++                    kwargs={"latitude": float(lat), "day_of_year": int(doy), "view_zenith_deg": float(vza), "satellite": sat}, key="sens_run")
++    run_line(one, "Instant.")
++    if one.state == "done" and isinstance(one.result, (int, float)):
++        pl.metric("Sensitivity (per mol/m²)", round(float(one.result), 4), fmt=".4f")
++    else:
++        pl.metric("Sensitivity (per mol/m²)", "Not computed yet")
++
++pl.caption(
++    "Method, synthetic scenes and detections by Michele Vittorio, oil-gas-leak-watch, MIT licence. All bundled data are synthetic. No real scene has been run through this rework."
++)
+diff --git a/perd.toml b/perd.toml
+new file mode 100644
+index 0000000000000000000000000000000000000000..af162725f65b09d0a328be9043edede6b6494a98
+--- /dev/null
++++ b/perd.toml
+@@ -0,0 +1,19 @@
++# PERD's build and Store settings for this workflow.
++# Guide: https://perd.app/docs/workflows/publishing/#compute-class-perdtoml
++
++[compute]
++# small is 2 vCPU and 8 GiB. The method is band arithmetic and image labelling
++# with numpy and scipy and needs no GPU. Measured on the session machine,
++# methane_plume takes 0.05 s on the synthetic scene of 160 by 160 pixels and
++# 34 s on a file of 1,000 by 1,000 pixels, the largest it accepts, of which
++# 2 s go to reading the file. The operation itself peaks at 114 MB of traced
++# memory on that file, within a Python process of about 730 MB that includes
++# the local copy of the test file. rate_study takes 1.4 s for 80 scenes.
++class = "small"
++
++[workflow]
++summary = "Methane plume detection in Sentinel-2 bands 11 and 12 with the multi-pass and single-pass retrievals, emission rates by integrated mass enhancement with wind ranges, and attribution of detections to facilities, on synthetic scenes or the user's band grids."
++tags = ["oil-and-gas", "methane", "emissions", "sentinel-2", "remote-sensing", "leak-detection", "attribution"]
++category = "Emissions"
++license = "MIT"
++homepage = "https://github.com/Mechtanium/perd-leak-watch"
+diff --git a/requirements.txt b/requirements.txt
+new file mode 100644
+index 0000000000000000000000000000000000000000..d51be4c6d13837558d94acd785dd5620403be1ae
+--- /dev/null
++++ b/requirements.txt
+@@ -0,0 +1,9 @@
++# The workflow's own Python dependencies. The build installs perd-worker
++# itself, so it is not listed here. fastapi and httpx serve the tests of the
++# original's OGC API service in tests/test_leakwatch.py.
++numpy==2.4.1
++pandas==3.1.2
++scipy==1.18.1
++scikit-learn==1.10.0
++fastapi==0.169.1
++httpx==0.29.0
+diff --git a/tests/conftest.py b/tests/conftest.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..8982b6e723c8f9c8eb6cfa4a95bdec6838e8abcf
+--- /dev/null
++++ b/tests/conftest.py
+@@ -0,0 +1,5 @@
++import sys
++from pathlib import Path
++
++# The workflow and the page import as top-level modules, as on PERD.
++sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+diff --git a/tests/test_leak_watch.py b/tests/test_leak_watch.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..3d5e4f921eaa189f45d58e9fe0bcda519417b4e9
+--- /dev/null
++++ b/tests/test_leak_watch.py
+@@ -0,0 +1,134 @@
++"""The method of leak_watch.py, without PERD."""
++
++import base64
++import json
++import math
++import subprocess
++import sys
++from pathlib import Path
++
++import numpy as np
++import pytest
++
++import leak_watch as lw
++
++ROOT = Path(__file__).resolve().parents[1]
++CAL = lw.SYNTHETIC_CALIBRATION
++
++
++def _estimate(bands, source_rc, z=2.5):
++    return lw.estimate(bands, CAL["sensitivity"], CAL["pixel_m"], CAL["u10_m_s"], CAL["ueff_slope"], CAL["ueff_intercept"], z, 10, source_rc)
++
++
++def test_the_published_synthetic_rate_is_reproduced():
++    bands, truth = lw.synthetic_bands(0)
++    mbmp, mbsp = _estimate(bands, truth["source_rc"])
++    assert mbmp.name == "MBMP" and mbsp.name == "MBSP"
++    assert round(mbmp.rate_kg_h / 1000, 1) == 8.8          # README of the original: 8.8 t/h for 8.0 t/h
++    assert abs(mbmp.bearing_deg - 60) < 5                   # the plume blows to 60 degrees
++
++
++def test_the_technical_notes_table_is_reproduced_at_threshold_three():
++    bands, truth = lw.synthetic_bands(0)
++    mbmp, mbsp = _estimate(bands, truth["source_rc"], z=3.0)
++    assert mbmp.rate_kg_h == pytest.approx(8900, rel=0.01)  # about 8,900 kg/h
++    assert mbsp.rate_kg_h == pytest.approx(10700, rel=0.01)  # about 10,700 kg/h
++    winds = lw.wind_rates(mbmp, 3.0, 1.0, 0.0, rel_uncertainty=1 / 3)
++    assert winds["low"][2] == pytest.approx(5900, rel=0.02) and winds["high"][2] == pytest.approx(11900, rel=0.02)
++
++
++def test_held_out_scenes_keep_the_multipass_rate_within_twenty_percent_at_eight_tonnes():
++    rows = list(lw.study(range(1, 6), [8000.0]))
++    errors = [r["MBMP"] / 8000 - 1 for r in rows]
++    assert all(0.0 < e < 0.2 for e in errors)
++    bench = [abs(r["MBSP"] / 8000 - 1) for r in rows if math.isfinite(r["MBSP"])]
++    assert np.mean(np.abs(errors)) < np.mean(bench)
++
++
++def test_records_round_trip_to_the_same_estimate():
++    bands, truth = lw.synthetic_bands(3, 16000.0)
++    rows = [tuple(r.get(f) for f in lw.BAND_FIELDS) for r in lw.bands_as_records(bands)]
++    again = lw.bands_from_rows(rows)
++    assert again.multipass and again.shape == bands.shape
++    assert _estimate(again, truth["source_rc"])[0].rate_kg_h == pytest.approx(_estimate(bands, truth["source_rc"])[0].rate_kg_h, rel=1e-3)
++
++
++def test_a_single_scene_falls_back_to_the_single_pass_retrieval():
++    bands, truth = lw.synthetic_bands(0)
++    rows = [(r["row"], r["col"], r["b11"], r["b12"], None, None) for r in lw.bands_as_records(bands)]
++    single = lw.bands_from_rows(rows)
++    assert not single.multipass
++    assert [m.name for m in _estimate(single, truth["source_rc"])] == ["MBSP"]
++    with pytest.raises(ValueError, match="reference bands"):
++        lw.retrieve(single, "MBMP", 0.4, 20, 3, 1, 0)
++
++
++@pytest.mark.parametrize(
++    ("rows", "problem"),
++    [
++        ([(0, 0, 0.2, 0.2, None, None)], "16 by 16"),
++        ([(-1, 0, 0.2, 0.2, None, None)], "whole numbers"),
++        ([(0.5, 0, 0.2, 0.2, None, None)], "whole numbers"),
++        ([(0, 0, 0.2)], "needs 6"),
++        ([(r, c, 2500, 2400, None, None) for r in range(20) for c in range(20)], "digital numbers"),
++        ([(r, c, 0.2, 0.2, None, None) for r in range(20) for c in range(20)] + [(3, 4, 0.2, 0.2, None, None)], "row 3, col 4"),
++        ([(r, c, 0.2, 0.2, 0.2, None) for r in range(20) for c in range(20)], "Give both"),
++        ([(r, c, 0.2 if r < 5 else None, 0.2, None, None) for r in range(20) for c in range(20)], "half of the pixels"),
++    ],
++)
++def test_wrong_pixels_are_named(rows, problem):
++    with pytest.raises(ValueError, match=problem):
++        lw.bands_from_rows(rows)
++
++
++def test_a_flat_scene_has_no_plume_and_no_rate():
++    flat = [(r, c, 0.25, 0.22, 0.25, 0.22) for r in range(32) for c in range(32)]
++    for m in _estimate(lw.bands_from_rows(flat), None):
++        assert m.n_pixels == 0 and math.isnan(m.rate_kg_h)
++
++
++def test_the_picture_is_a_png():
++    bands, truth = lw.synthetic_bands(0)
++    m = _estimate(bands, truth["source_rc"])[0]
++    uri = lw.picture(m.enhancement, m.mask)
++    raw = base64.b64decode(uri.split(",", 1)[1])
++    assert uri.startswith("data:image/png;base64,") and raw[:8] == b"\x89PNG\r\n\x1a\n"
++
++
++def test_sensitivity_follows_the_calibration_of_the_original():
++    sza, s = lw.sensitivity_for(31.9, 196, 5.0, "S2A")
++    assert 20 < sza < 26 and s == pytest.approx(0.040, abs=0.001)   # README table: Permian, July, 0.040
++
++
++def test_synthetic_detections_link_to_their_facilities():
++    det, assets, _ = lw.detections_and_assets("", "")
++    det, src = lw.link(det, assets)
++    assert len(det) == 127 and det["asset_id"].value_counts().to_dict() == {"WP-01": 68, "WP-22": 45, "CS-07": 14}
++    assert set(src["asset_id"]) == {"WP-01", "WP-22", "CS-07"} and src["persistent"].all()
++
++
++def test_user_tables_with_wind_and_tonnes_per_hour():
++    table = "Longitude,Latitude,datetime,emission_t_h,wind_from_deg\n0.005,0.0,2026-01-01,2.5,270\n999,0,2026-01-02,1,270\n0.0051,0.0,2026-01-20,3.0,270\n"
++    assets = "asset_id,lon,lat\nUP,0.0,0.0\nDOWN,0.010,0.0\n"
++    det, a, _ = lw.detections_and_assets(table, assets, "mine")
++    assert len(det) == 2 and det["rate_kg_h"].tolist() == [2500.0, 3000.0]
++    det, src = lw.link(det, a, max_km=2, min_detections=2)
++    assert det["asset_id"].tolist() == ["UP", "UP"] and len(src) == 1 and bool(src["persistent"].iat[0])
++    with pytest.raises(ValueError, match="asset_id, lon and lat"):
++        lw.detections_and_assets(table, "id,x\n1,2\n")
++    with pytest.raises(ValueError, match="longitude/latitude"):
++        lw.detections_and_assets("foo,bar\n1,2\n", "")
++
++
++def test_the_band_tool_writes_records_that_read_back(tmp_path):
++    bands, _ = lw.synthetic_bands(0)
++    paths = []
++    for name in ("b11", "b12", "b11_ref", "b12_ref"):
++        np.save(tmp_path / f"{name}.npy", getattr(bands, name))
++        paths.append(str(tmp_path / f"{name}.npy"))
++    out = tmp_path / "site.json"
++    subprocess.run([sys.executable, str(ROOT / "tools/bands_to_json.py"), *paths, str(out)], check=True, capture_output=True)
++    records = json.loads(out.read_text())
++    assert len(records) == 160 * 160 and set(records[0]) == set(lw.BAND_FIELDS)
++    again = lw.bands_from_rows([tuple(r[f] for f in lw.BAND_FIELDS) for r in records])
++    assert again.multipass and np.allclose(again.b12, bands.b12, atol=1e-6)
+diff --git a/tests/test_perd_checks.py b/tests/test_perd_checks.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..7d76b5e4b00b1a2a0d9e74994c8056f10ee14892
+--- /dev/null
++++ b/tests/test_perd_checks.py
+@@ -0,0 +1,44 @@
++"""PERD's pre-publish checks, run locally. Copy this file unchanged."""
++
++import tomllib
++from pathlib import Path
++
++from perd_worker.compiler import compile_contract
++
++import workflow
++
++ROOT = Path(__file__).resolve().parents[1]
++
++
++def test_the_operations_compile_as_on_perd():
++    assert workflow.workflow.ops
++    assert compile_contract("rework", workflow.workflow) is not None
++
++
++def test_perd_toml_passes_the_build_schema():
++    data = tomllib.loads((ROOT / "perd.toml").read_text())
++    assert set(data) <= {"compute", "workflow"}
++    assert set(data["compute"]) <= {"class", "disk"}
++    assert data["compute"]["class"] in {"small", "medium", "large", "gpu_t4"}
++    meta = data["workflow"]
++    assert set(meta) <= {"summary", "tags", "category", "license", "homepage"}
++    assert 0 < len(meta["summary"]) <= 500
++    assert len(meta["tags"]) <= 12 and all(len(tag) <= 32 for tag in meta["tags"])
++    assert all(len(meta.get(key, "")) <= 200 for key in ("category", "license", "homepage"))
++
++
++def test_the_requirements_leave_perd_worker_to_the_build():
++    lines = (ROOT / "requirements.txt").read_text().splitlines()
++    assert not any(line.strip().lower().startswith(("perd-worker", "perd_worker")) for line in lines)
++
++
++def test_the_icon_is_within_the_limit():
++    icon = ROOT / "favicon.ico"
++    assert not icon.exists() or icon.stat().st_size <= 256 * 1024
++
++
++def test_the_page_renders_and_runs_an_operation():
++    from perdlit._script import check_page
++
++    summary = check_page("page", "workflow")
++    assert summary["buttons"]
+diff --git a/tests/test_user_files.py b/tests/test_user_files.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..45fcbcfa05661e03818df081d96756bee24780c0
+--- /dev/null
++++ b/tests/test_user_files.py
+@@ -0,0 +1,70 @@
++"""Files of the user's reach the operations as the tables that they check."""
++
++import csv
++import io
++import json
++import subprocess
++import sys
++from pathlib import Path
++
++import pytest
++from perd_worker import WorkflowData
++
++from user_files import csv_text, read_once, table_of
++
++ROOT = Path(__file__).resolve().parents[1]
++
++
++def test_records_become_csv_text_with_all_columns():
++    data = WorkflowData.from_records([{"a": 1.5, "b": "x, y"}, {"a": None, "b": "z", "c": 3}])
++    rows = list(csv.DictReader(io.StringIO(csv_text(data))))
++    assert rows == [{"a": "1.5", "b": "x, y", "c": ""}, {"a": "", "b": "z", "c": "3"}]
++    assert table_of("typed", None) == "typed"
++    assert table_of("typed", data) == csv_text(data)
++
++
++@pytest.mark.parametrize(
++    ("content", "problem"),
++    [
++        ({"a": [1, 2]}, "one JSON document"),
++        ([[1, 2], [3, 4]], "no object with named columns"),
++        ([{"a": {"b": 1}}], "nested value"),
++        ([], "no records"),
++    ],
++)
++def test_a_file_that_is_no_table_is_named_with_its_problem(content, problem):
++    data = WorkflowData.from_bytes(json.dumps(content).encode(), name="mine.json")
++    with pytest.raises(ValueError, match=problem) as error:
++        csv_text(data)
++    assert "mine.json" in str(error.value)
++
++
++def test_a_page_reads_a_file_once_and_keeps_its_problem():
++    state, calls = {}, []
++
++    def read(text):
++        calls.append(text)
++        if "bad" in text:
++            raise ValueError("no such column")
++        return len(text.splitlines())
++
++    first, second = WorkflowData.from_records([{"a": 1}]), WorkflowData.from_records([{"bad": 1}])
++    assert read_once(state, first, read) == read_once(state, first, read) == (2, None)
++    assert read_once(state, second, read) == read_once(state, second, read) == (None, "no such column")
++    assert len(calls) == 2
++
++
++def test_a_long_file_is_refused_before_it_is_read():
++    data = WorkflowData.from_records([{"a": i} for i in range(11)])
++    with pytest.raises(ValueError, match="holds 11 records"):
++        csv_text(data, max_records=10)
++
++
++def test_the_script_makes_a_file_that_reads_as_the_csv_file_did(tmp_path):
++    source = tmp_path / "wells.csv"
++    source.write_text("\ufeffwell;depth;note\nA-1;12.5;\n007;3;ok\n", encoding="utf-8")
++    subprocess.run([sys.executable, str(ROOT / "tools/to_json.py"), str(source)], check=True, capture_output=True)
++    records = json.loads((tmp_path / "wells.json").read_text())
++    assert records == [{"well": "A-1", "depth": 12.5, "note": None}, {"well": "007", "depth": 3, "note": "ok"}]
++    data = WorkflowData.from_file(tmp_path / "wells.json")
++    assert csv_text(data) == "well,depth,note\nA-1,12.5,\n007,3,ok\n"
+diff --git a/tests/test_workflow.py b/tests/test_workflow.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..c37ea869dbf63dc281898c8235e1e9de2841919d
+--- /dev/null
++++ b/tests/test_workflow.py
+@@ -0,0 +1,135 @@
++"""The operations of workflow.py and the layouts of their results."""
++
++import asyncio
++import json
++import math
++
++import pytest
++from perd_worker import WorkflowData
++from perdlit._runs import Run
++from perdlit.results import check_results, render
++
++import leak_watch as lw
++import workflow as wf
++
++
++def collect(gen):
++    async def go():
++        return [row async for row in gen]
++
++    return asyncio.run(go())
++
++
++async def _items(items):
++    for item in items:
++        yield item
++
++
++def test_methane_plume_streams_the_published_case():
++    rows = collect(wf.methane_plume())
++    est = {r[1]: r for r in rows if r[0] == "estimate"}
++    assert round(est["MBMP"][2] / 1000, 1) == 8.8 and est["MBMP"][7] == pytest.approx(10.1, abs=0.2)
++    assert est["MBSP"][2] > est["MBMP"][2]
++    winds = {r[1]: r for r in rows if r[0] == "wind"}
++    assert winds["low"][4] < winds["central"][4] < winds["high"][4]
++    assert winds["central"][4] == pytest.approx(est["MBMP"][2])
++    pics = [r for r in rows if r[0] == "picture"]
++    assert len(pics) == 2 and pics[0][8].startswith("data:image/png;base64,")
++    assert all(len(r) == 9 for r in rows) and rows[-1][0] == "status"
++
++
++def test_methane_plume_reads_a_file_of_the_user():
++    bands, truth = lw.synthetic_bands(0)
++    data = WorkflowData.from_records(lw.bands_as_records(bands), name="site.json")
++    rows = collect(wf.methane_plume(data=data, source_row=truth["source_rc"][0], source_col=truth["source_rc"][1], pictures=False))
++    grid = next(r for r in rows if r[0] == "grid")
++    assert grid[2:4] == (160.0, 160.0) and grid[5] == 1.0 and math.isnan(grid[6]) and grid[8] == "site.json"
++    est = {r[1]: r for r in rows if r[0] == "estimate"}
++    assert round(est["MBMP"][2] / 1000, 1) == 8.8 and math.isnan(est["MBMP"][7])
++
++
++def test_methane_plume_names_a_wrong_file_and_wrong_settings():
++    data = WorkflowData.from_records([{"row": 0, "col": 0, "b11": 0.2, "b12": 0.2}], name="tiny.json")
++    with pytest.raises(ValueError, match="16 by 16"):
++        collect(wf.methane_plume(data=data))
++    with pytest.raises(ValueError, match="sensitivity"):
++        collect(wf.methane_plume(sensitivity=0.0))
++    with pytest.raises(ValueError, match="effective wind"):
++        collect(wf.methane_plume(ueff_slope=0.0, ueff_intercept=0.0))
++    with pytest.raises(ValueError, match="outside the grid"):
++        collect(wf.methane_plume(source_row=500, source_col=3))
++
++
++def test_rate_study_summarizes_both_methods():
++    rows = collect(wf.rate_study(first_seed=1, seeds=3, rates_kg_h="8000, 16000"))
++    summary = {(r[1], r[2]): r for r in rows if r[0] == "summary"}
++    assert set(summary) == {("MBMP", 8000.0), ("MBSP", 8000.0), ("MBMP", 16000.0), ("MBSP", 16000.0)}
++    assert summary[("MBMP", 8000.0)][3] == 3 and 0 < summary[("MBMP", 8000.0)][6] <= summary[("MBMP", 8000.0)][7] < 20
++    assert len([r for r in rows if r[0] == "scene"]) == 6
++    with pytest.raises(ValueError, match="rates_kg_h"):
++        collect(wf.rate_study(rates_kg_h="a lot"))
++
++
++def test_link_sources_on_the_synthetic_example_and_on_files():
++    rows = collect(wf.link_sources())
++    summary = next(r for r in rows if r[0] == "summary")
++    assert summary[2:6] == (127.0, 127.0, 3.0, 3.0)
++    det = WorkflowData.from_records([{"lon": 0.005, "lat": 0.0, "time": "2026-01-01", "rate_kg_h": 900, "wind_from_deg": 270}])
++    assets = WorkflowData.from_records([{"asset_id": "UP", "lon": 0.0, "lat": 0.0}, {"asset_id": "DOWN", "lon": 0.01, "lat": 0.0}])
++    rows = collect(wf.link_sources(data=det, assets=assets, max_km=2.0))
++    linked = next(r for r in rows if r[0] == "detection")
++    assert linked[7] == "UP" and linked[4] == 900.0
++    with pytest.raises(ValueError, match="max_km"):
++        collect(wf.link_sources(max_km=0))
++
++
++def test_sensitivity_checks_its_arguments():
++    assert wf.sensitivity() == pytest.approx(0.040, abs=0.001)
++    with pytest.raises(ValueError, match="S2C"):
++        wf.sensitivity(satellite="S2C")
++    with pytest.raises(ValueError, match="75 degrees"):
++        wf.sensitivity(latitude=61.0, day_of_year=15)
++
++
++def test_plume_from_pixels_gives_json():
++    bands, truth = lw.synthetic_bands(0)
++    pixels = [tuple(r.get(f, math.nan) for f in lw.BAND_FIELDS) for r in lw.bands_as_records(bands)]
++    text = asyncio.run(wf.plume_from_pixels(_items(pixels), sensitivity=0.4, u10_m_s=3.0, ueff_slope=1.0, ueff_intercept=0.0,
++                                            source_row=truth["source_rc"][0], source_col=truth["source_rc"][1]))
++    out = json.loads(text)
++    assert out["multipass"] and out["estimates"][0]["method"] == "MBMP"
++    assert round(out["estimates"][0]["rate_kg_h"] / 1000, 1) == 8.8
++    with pytest.raises(ValueError, match="6 values"):
++        asyncio.run(wf.plume_from_pixels(_items([(0, 0, 0.2)])))
++
++
++def test_attribute_stream_links_live_detections():
++    items = [(5.9512, 31.7992, math.nan), (6.3011, 31.9513, 270.0), (0.0, 0.0, math.nan)]
++    rows = collect(wf.attribute_stream(_items(items)))
++    assert [r[2] for r in rows] == ["WP-01", "WP-22", ""]
++    custom = json.dumps([{"asset_id": "UP", "lon": 0.0, "lat": 0.0}, {"asset_id": "DOWN", "lon": 0.01, "lat": 0.0}])
++    rows = collect(wf.attribute_stream(_items([(0.005, 0.0, 270.0)]), assets_json=custom))
++    assert rows[0][2] == "UP" and rows[0][4] is True
++    with pytest.raises(ValueError, match="list of records"):
++        collect(wf.attribute_stream(_items([]), assets_json='{"a": 1}'))
++
++
++def test_the_result_layouts_render_without_and_with_outputs():
++    assert set(check_results(wf.workflow)) == {"Methane plume", "Held-out rate study"}
++    layouts = {layout.title: layout for layout in wf.workflow.results}
++    run = Run(id="r", button_id="b", label="methane_plume", state="done", outputs=collect(wf.methane_plume()))
++    doc = json.loads(render(layouts["Methane plume"], run))
++    assert len(doc["visuals"]) == 8
++    run = Run(id="s", button_id="b", label="rate_study", state="done", outputs=collect(wf.rate_study(seeds=2)))
++    assert json.loads(render(layouts["Held-out rate study"], run))["visuals"]
++
++
++def test_a_file_without_reference_bands_gets_the_single_pass_retrieval():
++    bands, truth = lw.synthetic_bands(0)
++    records = [{"row": r["row"], "col": r["col"], "b11": r["b11"], "b12": r["b12"]} for r in lw.bands_as_records(bands)]
++    rows = collect(wf.methane_plume(data=WorkflowData.from_records(records), pictures=False,
++                                    source_row=truth["source_rc"][0], source_col=truth["source_rc"][1]))
++    assert [r[1] for r in rows if r[0] == "estimate"] == ["MBSP"]
++    assert next(r for r in rows if r[0] == "grid")[5] == 0.0
++    with pytest.raises(ValueError, match="lacks the fields b12"):
++        collect(wf.methane_plume(data=WorkflowData.from_records([{"row": 0, "col": 0, "b11": 0.2}])))
+diff --git a/tools/bands_to_json.py b/tools/bands_to_json.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..ffd0ab648bcaade80d3a073c8ac785e30ec6ca2c
+--- /dev/null
++++ b/tools/bands_to_json.py
+@@ -0,0 +1,57 @@
++"""Turn Sentinel-2 band grids into the JSON pixel records that the workflow reads.
++
++    python tools/bands_to_json.py b11.npy b12.npy                      # one scene, writes bands.json
++    python tools/bands_to_json.py b11.npy b12.npy b11_ref.npy b12_ref.npy site.json
++
++The inputs are two-dimensional NumPy arrays of top-of-atmosphere reflectance on the same 20 m grid, cut to the site, or CSV files with one grid row per line. The optional third and fourth arrays are the bands of a plume-free reference date. The result is a list of records ``{"row": 0, "col": 0, "b11": 0.251, "b12": 0.223, "b11_ref": 0.250, "b12_ref": 0.224}``. Arrays are read with ``allow_pickle=False``, so a file cannot run code. The script needs Python and NumPy alone.
++"""
++
++from __future__ import annotations
++
++import json
++import sys
++from pathlib import Path
++
++import numpy as np
++
++NAMES = ("b11", "b12", "b11_ref", "b12_ref")
++
++
++def read_grid(path: Path) -> np.ndarray:
++    if path.suffix.lower() == ".npy":
++        grid = np.load(path, allow_pickle=False)
++    else:
++        grid = np.loadtxt(path, delimiter=",", ndmin=2)
++    if grid.ndim != 2:
++        raise SystemExit(f"{path} holds an array of {grid.ndim} dimensions, and a band is a grid of two.")
++    return grid.astype(float)
++
++
++def main(arguments: list[str]) -> None:
++    inputs = [Path(a) for a in arguments if not a.lower().endswith(".json")]
++    outputs = [Path(a) for a in arguments if a.lower().endswith(".json")]
++    if len(inputs) not in (2, 4) or len(outputs) > 1:
++        raise SystemExit(__doc__)
++    target = outputs[0] if outputs else Path("bands.json")
++    grids = [read_grid(p) for p in inputs]
++    if len({g.shape for g in grids}) > 1:
++        raise SystemExit(f"The grids differ in size: {', '.join(str(g.shape) for g in grids)}.")
++    if grids[0].size > 1_000_000:
++        raise SystemExit(f"The grids hold {grids[0].size:,} pixels, and the workflow reads 1,000,000 at most. Cut them to the site.")
++    if np.nanmax(grids[0]) > 2:
++        raise SystemExit("The values look like digital numbers. Divide Sentinel-2 L1C values by 10,000 to get reflectance.")
++    lines = []
++    ny, nx = grids[0].shape
++    for r in range(ny):
++        for c in range(nx):
++            record = {"row": r, "col": c}
++            for name, g in zip(NAMES, grids):
++                v = float(g[r, c])
++                record[name] = round(v, 6) if np.isfinite(v) else None
++            lines.append(json.dumps(record))
++    target.write_text("[\n" + ",\n".join(lines) + "\n]\n", encoding="utf-8")
++    print(f"{target}: {ny * nx:,} pixels, {ny} rows by {nx} columns, bands {', '.join(NAMES[: len(grids)])}")
++
++
++if __name__ == "__main__":
++    main(sys.argv[1:])
+diff --git a/tools/to_json.py b/tools/to_json.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..efb124ccdf8d1501c82f207486f18558d5799b4f
+--- /dev/null
++++ b/tools/to_json.py
+@@ -0,0 +1,35 @@
++"""Turn a CSV file into the JSON that PERD's file manager takes.
++
++    python tools/to_json.py wells.csv            # writes wells.json
++    python tools/to_json.py wells.csv data.json
++
++The result is a list of records with the names of the columns. Numbers become JSON numbers, and empty cells become ``null``. The script needs Python alone.
++"""
++
++from __future__ import annotations
++
++import sys
++from pathlib import Path
++
++sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
++
++from user_files import json_text, records_of  # noqa: E402
++
++
++def main(arguments: list[str]) -> None:
++    if not 1 <= len(arguments) <= 2:
++        raise SystemExit(__doc__)
++    source = Path(arguments[0])
++    target = Path(arguments[1]) if len(arguments) > 1 else source.with_suffix(".json")
++    if target.resolve() == source.resolve():
++        raise SystemExit("The result needs another name than the source.")
++    try:
++        records = records_of(source.read_text(encoding="utf-8-sig", errors="replace"))
++    except ValueError as error:
++        raise SystemExit(f"{source}: {error}") from None
++    target.write_text(json_text(records), encoding="utf-8")
++    print(f"{target}: {len(records):,} records with the fields {', '.join(records[0]) if records else 'none'}")
++
++
++if __name__ == "__main__":
++    main(sys.argv[1:])
+diff --git a/user_files.py b/user_files.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..306964202156e0b67ac25dc8823f0cc66cc59f3a
+--- /dev/null
++++ b/user_files.py
+@@ -0,0 +1,108 @@
++"""Tables from PERD's file manager.
++
++The file manager keeps a table as JSON, a list of records with the names of its columns, such as ``[{"depth": 2100.0, "rop": 18.2}, {"depth": 2100.5, "rop": 17.9}]``. The readers of this workflow check CSV text, so :func:`csv_text` writes that text from the records. A file of the user's therefore passes the same checks as a table in a call from Python. ``tools/to_json.py`` turns a CSV file into such a JSON file.
++"""
++
++from __future__ import annotations
++
++import csv
++import io
++import json
++import math
++from collections.abc import Callable
++from typing import Any
++
++#: The most records read as one table. The checks of the workflow set lower limits of their own.
++MAX_RECORDS = 1_000_000
++
++HINT = "tools/to_json.py in this workflow's repository makes one from a CSV file."
++
++
++def csv_text(data: Any, max_records: int = MAX_RECORDS) -> str:
++    """The records of a file as CSV text, with one line per record.
++
++    ``data`` is the ``WorkflowData`` behind a file. The header names all columns that occur, and a missing value or ``null`` leaves its cell empty. A ``ValueError`` names the first problem of the file.
++    """
++    if not data.is_records:
++        raise ValueError(f"{data.name} is one JSON document, and the workflow needs a list of records with named columns. {HINT}")
++    if len(data) > max_records:
++        raise ValueError(f"{data.name} holds {len(data):,} records, and the workflow reads {max_records:,} at most.")
++    columns = list(data.columns)
++    out = io.StringIO()
++    writer = csv.DictWriter(out, fieldnames=columns, restval="", lineterminator="\n")
++    writer.writeheader()
++    for number, record in enumerate(data.records(), 1):
++        if not isinstance(record, dict):
++            raise ValueError(f"Record {number} of {data.name} is no object with named columns. {HINT}")
++        try:
++            writer.writerow(record)
++        except ValueError:
++            # A column that the file's index does not name: a very wide or uneven table.
++            extra = [name for name in record if name not in columns]
++            raise ValueError(f"Record {number} of {data.name} has the unexpected column {extra[0]!r}.") from None
++        for value in record.values():
++            if isinstance(value, (dict, list)):
++                raise ValueError(f"Record {number} of {data.name} holds a nested value. A table has one number or text per column.")
++    if not columns:
++        raise ValueError(f"{data.name} holds no records with named columns. {HINT}")
++    return out.getvalue()
++
++
++def value_of(cell: str | None) -> float | int | str | None:
++    """A cell of a CSV table as a JSON value."""
++    text = (cell or "").strip()
++    if not text or text.lower() in ("nan", "null", "none"):
++        return None
++    # A number with a leading zero, such as 007, is a name.
++    digits = text.lstrip("+-")
++    if len(digits) > 1 and digits[0] == "0" and digits[1].isdigit():
++        return text
++    try:
++        return int(text)
++    except ValueError:
++        pass
++    try:
++        number = float(text)
++    except ValueError:
++        return text
++    return number if math.isfinite(number) else None
++
++
++def records_of(table: str) -> list[dict]:
++    """The records of CSV text. The separator may be a comma, a semicolon or a tab."""
++    lines = table.lstrip("\ufeff").splitlines()
++    first = next((line for line in lines if line.strip()), "")
++    reader = csv.DictReader(lines, delimiter=max(",;\t", key=first.count), skipinitialspace=True)
++    if not reader.fieldnames:
++        raise ValueError("The table is empty.")
++    names = [str(name).strip() for name in reader.fieldnames]
++    if len(set(names)) < len(names) or "" in names:
++        raise ValueError("The first line must give each column a name of its own.")
++    return [{name: value_of(row.get(key)) for name, key in zip(names, reader.fieldnames)} for row in reader]
++
++
++def json_text(records: list) -> str:
++    """Records as a JSON list with one record per line, which the file manager reads piece by piece."""
++    return "[\n" + ",\n".join(json.dumps(r, ensure_ascii=False, allow_nan=False) for r in records) + "\n]\n"
++
++
++def read_once(state: Any, data: Any, read: Callable[[str], Any], key: str = "own file") -> tuple[Any, str | None]:
++    """``(what read makes of the file's table, None)``, or ``(None, the problem)`` for the file's owner.
++
++    A page runs again on all interactions, so ``state``, its session state, keeps the answer until another file is chosen. A file that cannot be reached for now is asked for again on the next run.
++    """
++    kept = state.get(key)
++    if kept is None or kept[0] is not data:
++        try:
++            kept = (data, read(csv_text(data)), None)
++        except ValueError as error:
++            kept = (data, None, str(error))
++        except RuntimeError as error:  # DataError, from the file manager
++            return None, str(error)
++        state[key] = kept
++    return kept[1], kept[2]
++
++
++def table_of(table: str, data: Any) -> str:
++    """The text of a call: that of the user's file if one came with it, else ``table``."""
++    return table if data is None else csv_text(data)
+diff --git a/workflow.py b/workflow.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..d48ee0608aeb8d5c91e163a08b7233d6261a807a
+--- /dev/null
++++ b/workflow.py
+@@ -0,0 +1,433 @@
++"""Satellite Leak Watch as a PERD workflow.
++
++The operations serve the Sentinel-2 methane method of oil-gas-leak-watch by Michele Vittorio. ``methane_plume`` finds a methane plume in band 11 and band 12 of a scene, estimates its emission rate with the multi-pass retrieval and the single-pass benchmark, and repeats the rate for low, central and high winds. ``rate_study`` scores both retrievals on synthetic scenes that the original did not use. ``link_sources`` links detections to facilities and clusters them into persistent sources. ``sensitivity`` gives the radiative-transfer factor for a place and a day. ``plume_from_pixels`` estimates a plume from a stream of pixels, and ``attribute_stream`` links a live stream of detections to facilities. The method itself lives in ``leak_watch.py`` and ``src/leakwatch``.
++"""
++
++from __future__ import annotations
++
++import asyncio
++import json
++import math
++import threading
++from typing import Any, AsyncIterator, Iterator
++
++from perd_worker import WorkflowData, WorkflowStreamInput, WorkflowStreamOutput, workflow
++
++from user_files import table_of
++
++# One row type for the streams, so the page can filter them by their first field.
++Row = WorkflowStreamOutput[str, str, float, float, float, float, float, float, str]
++LinkRow = WorkflowStreamOutput[str, str, float, float, float, float, float, str, str]
++
++
++def _num(value: Any) -> float:
++    """A finite float, with NaN for a missing value."""
++    try:
++        value = float(value)
++    except (TypeError, ValueError):
++        return math.nan
++    return value if math.isfinite(value) else math.nan
++
++
++async def _from_thread(items: Iterator[Any]) -> AsyncIterator[Any]:
++    """Run a blocking iterator in a thread, so the worker stays responsive.
++
++    The thread stops at its next item after the caller cancels the job.
++    """
++    loop = asyncio.get_running_loop()
++    queue: asyncio.Queue[Any] = asyncio.Queue()
++    cancelled = threading.Event()
++    finished = object()
++
++    def work() -> None:
++        try:
++            for item in items:
++                if cancelled.is_set():
++                    return
++                loop.call_soon_threadsafe(queue.put_nowait, item)
++        finally:
++            if not cancelled.is_set():
++                loop.call_soon_threadsafe(queue.put_nowait, finished)
++
++    task = asyncio.ensure_future(asyncio.to_thread(work))
++    try:
++        while (item := await queue.get()) is not finished:
++            yield item
++        await task  # raises the error of the thread, if any
++    finally:
++        cancelled.set()
++
++
++def _file_rows(data: WorkflowData, fields: tuple[str, ...], required: int = 4) -> Iterator[tuple]:
++    """The records of a file as tuples of ``fields``, read in batches, with None for the optional fields that the file lacks.
++
++    The first ``required`` fields must be there.
++    """
++    if not data.is_records:
++        raise ValueError(f"{data.name} is one JSON document, and the workflow needs a list of pixel records such as {{\"row\": 0, \"col\": 0, \"b11\": 0.25, \"b12\": 0.22}}. tools/bands_to_json.py makes one.")
++    columns = set(data.columns)
++    missing = [f for f in fields[:required] if f not in columns]
++    if missing:
++        raise ValueError(f"{data.name} lacks the fields {', '.join(missing)}. A pixel record needs {', '.join(fields[:required])}.")
++    present = [f for f in fields if f in columns]
++    where = [present.index(f) if f in present else None for f in fields]
++    for batch in data.batches(65536, fields=present):
++        for item in batch:
++            yield tuple(None if k is None else item[k] for k in where)
++
++
++def _check_calibration(sensitivity: float, pixel_m: float, u10_m_s: float, ueff_slope: float, ueff_intercept: float,
++                       z_threshold: float, min_pixels: int, wind_uncertainty: float) -> None:
++    import leak_watch as lw
++
++    lw.check_range("sensitivity", sensitivity, 1e-4, 10.0)
++    lw.check_range("pixel_m", pixel_m, 1.0, 1000.0)
++    lw.check_range("u10_m_s", u10_m_s, 0.1, 30.0)
++    lw.check_range("ueff_slope", ueff_slope, 0.0, 5.0)
++    lw.check_range("ueff_intercept", ueff_intercept, -5.0, 5.0)
++    if not ueff_slope * u10_m_s + ueff_intercept > 0:
++        raise ValueError(f"The effective wind {ueff_slope} * {u10_m_s} + {ueff_intercept} m/s is not positive. Raise u10_m_s or the coefficients.")
++    lw.check_range("z_threshold", z_threshold, 1.0, 10.0)
++    lw.check_range("min_pixels", min_pixels, 1, 100000)
++    lw.check_range("wind_uncertainty", wind_uncertainty, 0.0, 0.9)
++
++
++def _plume_rows(bands: Any, truth: dict | None, sensitivity: float, pixel_m: float, u10_m_s: float, ueff_slope: float,
++                ueff_intercept: float, z_threshold: float, min_pixels: int, source_rc: tuple | None,
++                wind_uncertainty: float, pictures: bool) -> Iterator[tuple]:
++    import numpy as np
++
++    import leak_watch as lw
++
++    ny, nx = bands.shape
++    valid = float(np.isfinite(bands.b11).mean())
++    yield "grid", "", float(ny), float(nx), valid, float(bands.multipass), _num(truth["rate_kg_h"]) if truth else math.nan, 0.0, bands.source
++    if source_rc is not None and not (0 <= source_rc[0] < ny and 0 <= source_rc[1] < nx):
++        raise ValueError(f"The source at row {source_rc[0]}, col {source_rc[1]} lies outside the grid of {ny} by {nx} pixels. Give -1 for no source.")
++    true_rate = _num(truth["rate_kg_h"]) if truth else math.nan
++    methods = lw.estimate(bands, sensitivity, pixel_m, u10_m_s, ueff_slope, ueff_intercept, z_threshold, int(min_pixels), source_rc)
++    for m in methods:
++        error = 100.0 * (m.rate_kg_h / true_rate - 1) if truth and math.isfinite(m.rate_kg_h) else math.nan
++        yield "estimate", m.name, _num(m.rate_kg_h), _num(m.ime_kg), _num(m.length_m), _num(m.u_eff_m_s), float(m.n_pixels), error, (
++            "no plume above the threshold" if m.n_pixels == 0 else f"axis bearing {m.bearing_deg:.0f} degrees")
++    for label in ("low", "central", "high"):
++        rates = [lw.wind_rates(m, u10_m_s, ueff_slope, ueff_intercept, wind_uncertainty)[label] for m in methods]
++        main = rates[0]
++        bench = rates[1][2] if len(rates) > 1 else math.nan
++        yield "wind", label, main[0], main[1], _num(main[2]), _num(bench), true_rate, 0.0, methods[0].name
++    if pictures:
++        for m in methods:
++            yield "picture", m.name, float(m.n_pixels), 0.0, 0.0, 0.0, 0.0, 0.0, lw.picture(m.enhancement, m.mask)
++    yield "status", "", 1.0, 1.0, 0.0, 0.0, 0.0, 0.0, f"Estimated the plume of the {bands.source}."
++
++
++@workflow.output_stream
++async def methane_plume(
++    seed: int = 0,
++    rate_kg_h: float = 8000.0,
++    sensitivity: float = 0.4,
++    pixel_m: float = 20.0,
++    u10_m_s: float = 3.0,
++    ueff_slope: float = 1.0,
++    ueff_intercept: float = 0.0,
++    z_threshold: float = 2.5,
++    min_pixels: int = 10,
++    source_row: int = -1,
++    source_col: int = -1,
++    wind_uncertainty: float = 0.5,
++    pictures: bool = True,
++    data: WorkflowData = None,
++) -> Row:
++    """Find a methane plume in Sentinel-2 bands and estimate its emission rate in kg/h.
++
++    Without ``data`` the scene is the synthetic scene of the original for ``seed``, with a plume of ``rate_kg_h`` built with an effective wind of 3 m/s. The defaults of the calibration (sensitivity 0.4, U10 3 m/s, slope 1, intercept 0) hold for that scene alone. For a real scene take the sensitivity from ``sensitivity`` (about 0.04 per mol/m²) and the effective wind of Varon et al. (2021), ``ueff_slope`` 0.33 and ``ueff_intercept`` 0.45, with U10 from a reanalysis.
++
++    ``data`` is a JSON file of pixel records ``{"row", "col", "b11", "b12", "b11_ref", "b12_ref"}`` with top-of-atmosphere reflectance. The reference bands of a plume-free date are optional. Without them only the single-pass retrieval runs. ``source_row`` and ``source_col`` name the pixel of a suspected source, and -1 keeps the largest plume.
++
++    The answers are rows of nine fields, and field 0 names their kind.
++
++    - ``("grid", "", rows, cols, valid fraction, multipass 1 or 0, true rate, 0, source)``
++    - ``("estimate", method, rate kg/h, IME kg, L m, U_eff m/s, mask pixels, error % against the true rate, note)``
++    - ``("wind", low|central|high, U10, U_eff, rate of the main method, rate of the benchmark, true rate, 0, main method)``
++    - ``("picture", method, mask pixels, 0, 0, 0, 0, 0, PNG data URI of the enhancement and the mask)``
++    - ``("status", "", 1, 1, 0, 0, 0, 0, message)``
++
++    The true rate and the error are NaN for a file of the user's.
++    """
++    import leak_watch as lw
++
++    _check_calibration(sensitivity, pixel_m, u10_m_s, ueff_slope, ueff_intercept, z_threshold, min_pixels, wind_uncertainty)
++    lw.check_range("seed", seed, 0, 2**31 - 1)
++    source_rc = None if source_row < 0 or source_col < 0 else (int(source_row), int(source_col))
++    yield "status", "", 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, "Reading the scene."
++    if data is None:
++        lw.check_range("rate_kg_h", rate_kg_h, 100.0, 200000.0)
++        bands, truth = await asyncio.to_thread(lw.synthetic_bands, int(seed), float(rate_kg_h))
++        if source_rc is None:
++            source_rc = truth["source_rc"]
++    else:
++        truth = None
++        if data.is_records and len(data) > lw.MAX_PIXELS:
++            raise ValueError(f"{data.name} holds {len(data):,} pixels, and the workflow reads {lw.MAX_PIXELS:,} at most. Cut the scene to the site.")
++        bands = await asyncio.to_thread(lambda: lw.bands_from_rows(_file_rows(data, lw.BAND_FIELDS), data.name))
++    async for row in _from_thread(_plume_rows(bands, truth, sensitivity, pixel_m, u10_m_s, ueff_slope, ueff_intercept,
++                                              z_threshold, min_pixels, source_rc, wind_uncertainty, pictures)):
++        yield row
++
++
++@workflow.result(methane_plume, title="Methane plume", columns=12)
++def plume_report(run):
++    import perdlit as pl
++
++    with pl.cell(1, 1, width=3, height=2):
++        pl.metric("Multi-pass rate (kg/h)", run, field=2, fmt=",.0f", where=[(0, "estimate"), (1, "MBMP")])
++    with pl.cell(4, 1, width=3, height=2):
++        pl.metric("Single-pass benchmark (kg/h)", run, field=2, fmt=",.0f", where=[(0, "estimate"), (1, "MBSP")])
++    with pl.cell(7, 1, width=3, height=2):
++        pl.metric("True rate, synthetic (kg/h)", run, field=6, fmt=",.0f", where=(0, "grid"))
++    with pl.cell(10, 1, width=3, height=2):
++        pl.metric("Mask pixels", run, field=6, fmt=",.0f", where=[(0, "estimate"), (1, "MBMP")])
++    with pl.cell(1, 3, width=6, height=7):
++        pl.image(run, field=8, where=[(0, "picture"), (1, "MBMP")], caption="Multi-pass enhancement, mask in black")
++    with pl.cell(7, 3, width=6, height=7):
++        pl.image(run, field=8, where=[(0, "picture"), (1, "MBSP")], caption="Single-pass enhancement, mask in black")
++    with pl.cell(1, 10, width=12, height=4):
++        pl.feed(run, fields=[1, 2, 3, 4, 5, 6], where=(0, "wind"),
++                labels=["Wind", "U10 (m/s)", "U_eff (m/s)", "Main rate (kg/h)", "Benchmark rate (kg/h)", "True rate (kg/h)"],
++                empty="No wind scenarios.")
++    with pl.cell(1, 14, width=12, height=2):
++        pl.text("On 20 held-out synthetic scenes of 8 t/h the multi-pass rate lies 9 % to 17 % above the truth, and the single-pass benchmark lies 36 % below to 75 % above it. A wind error of 50 % moves the rate by 50 %.")
++
++
++def _study_rows(first_seed: int, seeds: int, rates: list[float], z_threshold: float) -> Iterator[tuple]:
++    import numpy as np
++
++    import leak_watch as lw
++
++    rows = []
++    total = seeds * len(rates)
++    for number, r in enumerate(lw.study(range(first_seed, first_seed + seeds), rates, z_threshold), 1):
++        rows.append(r)
++        e1 = 100 * (r["MBMP"] / r["true_kg_h"] - 1)
++        e2 = 100 * (r["MBSP"] / r["true_kg_h"] - 1)
++        yield "scene", f"seed {r['seed']}", float(r["seed"]), r["true_kg_h"], _num(r["MBMP"]), _num(e1), _num(r["MBSP"]), _num(e2), ""
++        yield "progress", "", float(number), float(total), 0.0, 0.0, 0.0, 0.0, f"Scene {number} of {total}."
++    for rate in rates:
++        part = [r for r in rows if r["true_kg_h"] == rate]
++        for name in ("MBMP", "MBSP"):
++            err = np.array([100 * (r[name] / rate - 1) for r in part])
++            found = err[np.isfinite(err)]
++            if found.size:
++                yield ("summary", name, rate, float(found.size), float(len(part)), _num(np.mean(np.abs(found))), _num(found.min()), _num(found.max()),
++                       f"mean error {np.mean(found):+.0f} %")
++            else:
++                yield "summary", name, rate, 0.0, float(len(part)), math.nan, math.nan, math.nan, "no plume found"
++
++
++@workflow.output_stream
++async def rate_study(first_seed: int = 1, seeds: int = 20, rates_kg_h: str = "2000, 4000, 8000, 16000", z_threshold: float = 2.5) -> Row:
++    """Score the multi-pass retrieval and the single-pass benchmark on synthetic scenes of new seeds.
++
++    The original tuned its mask threshold on seed 0, so the seeds from 1 up act as held-out scenes. The wind and the sensitivity are the true ones, so the error comes from the retrieval and the mask. ``rates_kg_h`` is a list of true rates separated by commas.
++
++    - ``("scene", label, seed, true rate, MBMP rate, MBMP error %, MBSP rate, MBSP error %, "")``
++    - ``("progress", "", scenes done, scenes, 0, 0, 0, 0, message)``
++    - ``("summary", method, true rate, scenes with a plume, scenes, mean abs error %, min error %, max error %, note)``
++    """
++    import leak_watch as lw
++
++    lw.check_range("first_seed", first_seed, 0, 2**31 - 1000)
++    lw.check_range("seeds", seeds, 1, 200)
++    lw.check_range("z_threshold", z_threshold, 1.0, 10.0)
++    try:
++        rates = [float(v) for v in rates_kg_h.replace(";", ",").split(",") if v.strip()]
++    except ValueError:
++        raise ValueError(f"rates_kg_h must be numbers separated by commas, such as 4000, 8000, not {rates_kg_h!r}.") from None
++    if not 1 <= len(rates) <= 10:
++        raise ValueError(f"rates_kg_h must name between 1 and 10 rates, not {len(rates)}.")
++    for rate in rates:
++        lw.check_range("A rate of rates_kg_h", rate, 100.0, 200000.0)
++    if seeds * len(rates) > 400:
++        raise ValueError(f"The study would run {seeds * len(rates)} scenes. Keep seeds times rates at 400 or fewer.")
++    async for row in _from_thread(_study_rows(int(first_seed), int(seeds), rates, float(z_threshold))):
++        yield row
++
++
++@workflow.result(rate_study, title="Held-out rate study", columns=12)
++def study_report(run):
++    import perdlit as pl
++
++    with pl.cell(1, 1, width=12, height=5):
++        pl.feed(run, fields=[1, 2, 3, 4, 5, 6, 7, 8], where=(0, "summary"),
++                labels=["Method", "True rate (kg/h)", "Plumes found", "Scenes", "Mean abs error %", "Min error %", "Max error %", "Note"],
++                empty="No summary.")
++    with pl.cell(1, 6, width=12, height=6):
++        pl.feed(run, fields=[1, 3, 4, 5, 6, 7], where=(0, "scene"),
++                labels=["Scene", "True rate", "MBMP rate", "MBMP error %", "MBSP rate", "MBSP error %"], empty="No scenes.")
++
++
++def _link_rows(table: str, assets_table: str, provider: str, max_km: float, radius_km: float, min_detections: int,
++               min_span_days: int, max_angle: float) -> Iterator[tuple]:
++    import leak_watch as lw
++
++    det, assets, source = lw.detections_and_assets(table, assets_table, provider)
++    yield "status", "", float(len(det)), float(0 if assets is None else len(assets)), 0.0, 0.0, 0.0, "", f"Read {source}."
++    det, src = lw.link(det, assets, max_km, radius_km, int(min_detections), int(min_span_days), max_angle)
++    for s in src.itertuples(index=False):
++        yield ("source", str(s.source_id), _num(s.lon), _num(s.lat), _num(s.median_rate_kg_h), _num(s.asset_distance_km),
++               float(s.detections), "" if s.asset_id is None else str(s.asset_id),
++               f"{'persistent' if s.persistent else 'occasional'}, {int(s.providers)} providers, {int(s.span_days)} days")
++    for d in det.itertuples(index=False):
++        when = "" if str(d.time) in ("NaT", "nan", "None") else str(d.time)[:19]
++        yield ("detection", str(d.detection_id), _num(d.lon), _num(d.lat), _num(d.rate_kg_h), _num(d.asset_distance_km), 0.0,
++               "" if d.asset_id is None else str(d.asset_id), f"{d.provider} {when}".strip())
++    linked = int(det["asset_id"].notna().sum())
++    yield "summary", "", float(len(det)), float(linked), float(len(src)), float(src["persistent"].sum()) if len(src) else 0.0, 0.0, "", (
++        f"{linked} of {len(det)} detections linked to an asset, {len(src)} sources.")
++
++
++@workflow.output_stream
++async def link_sources(
++    table: str = "",
++    assets_table: str = "",
++    provider: str = "user",
++    max_km: float = 1.0,
++    radius_km: float = 1.0,
++    min_detections: int = 3,
++    min_span_days: int = 14,
++    max_angle: float = 60.0,
++    data: WorkflowData = None,
++    assets: WorkflowData = None,
++) -> LinkRow:
++    """Link methane detections to facilities and cluster repeated detections into persistent sources.
++
++    ``table`` is CSV text of detections with longitude and latitude columns, and optional time, rate (kg/h or t/h, such as ``emission_t_h``) and ``wind_from_deg`` columns. Common column names of Carbon Mapper, IMEO, EMIT and GHGSat exports are found. ``assets_table`` is CSV text with ``asset_id``, ``lon`` and ``lat``. With both empty the operation uses the synthetic detections of two providers and the four assets of the original. ``data`` and ``assets`` are JSON files from PERD's file manager and take the place of the two tables.
++
++    A detection goes to the nearest asset within ``max_km``. With a wind direction the asset must also lie upwind within ``max_angle`` degrees. Detections within ``radius_km`` form a source, which counts as persistent with ``min_detections`` or more over ``min_span_days`` or more.
++
++    - ``("status", "", detections, assets, 0, 0, 0, "", message)``
++    - ``("source", id, lon, lat, median rate kg/h, asset distance km, detections, asset id, note)``
++    - ``("detection", id, lon, lat, rate kg/h, asset distance km, 0, asset id, provider and time)``
++    - ``("summary", "", detections, linked, sources, persistent sources, 0, "", message)``
++    """
++    import leak_watch as lw
++
++    table = await asyncio.to_thread(table_of, table, data)
++    assets_table = await asyncio.to_thread(table_of, assets_table, assets)
++    lw.check_range("max_km", max_km, 0.01, 100.0)
++    lw.check_range("radius_km", radius_km, 0.01, 100.0)
++    lw.check_range("min_detections", min_detections, 1, 10000)
++    lw.check_range("min_span_days", min_span_days, 0, 100000)
++    lw.check_range("max_angle", max_angle, 1.0, 180.0)
++    async for row in _from_thread(_link_rows(table, assets_table, provider, max_km, radius_km, min_detections, min_span_days, max_angle)):
++        yield row
++
++
++@workflow.unary
++def sensitivity(latitude: float = 31.9, day_of_year: int = 196, view_zenith_deg: float = 5.0, satellite: str = "S2A") -> float:
++    """Approximate MBSP sensitivity per mol/m² at the Sentinel-2 overpass, scaled from Varon et al. (2021) by the air-mass factor.
++
++    It is a starting value for screening, without aerosols, water vapour or terrain height. ``satellite`` is S2A or S2B. Solar zenith angles of 75 degrees or more are refused.
++    """
++    import leak_watch as lw
++
++    lw.check_range("latitude", latitude, -90.0, 90.0)
++    lw.check_range("day_of_year", day_of_year, 1, 366)
++    lw.check_range("view_zenith_deg", view_zenith_deg, 0.0, 60.0)
++    if satellite not in ("S2A", "S2B"):
++        raise ValueError(f"satellite is S2A or S2B, not {satellite!r}. Sentinel-2C has no published reference value.")
++    return float(lw.sensitivity_for(latitude, int(day_of_year), view_zenith_deg, satellite)[1])
++
++
++@workflow.input_stream
++async def plume_from_pixels(
++    pixels: WorkflowStreamInput[int, int, float, float, float, float],
++    sensitivity: float = 0.04,
++    pixel_m: float = 20.0,
++    u10_m_s: float = 4.0,
++    ueff_slope: float = 0.33,
++    ueff_intercept: float = 0.45,
++    z_threshold: float = 2.5,
++    min_pixels: int = 10,
++    source_row: int = -1,
++    source_col: int = -1,
++) -> str:
++    """Plume estimate from a stream of pixels ``(row, col, b11, b12, b11_ref, b12_ref)``, as JSON text.
++
++    The reference bands may be NaN throughout, and only the single-pass retrieval then runs. The defaults are the effective wind of Varon et al. (2021) and a sensitivity of 0.04 per mol/m², a typical value for mid-latitude summer. The result names the method, the rate in kg/h, the rates for low and high winds, the IME, the mask size and the axis bearing of the plume.
++    """
++    import leak_watch as lw
++
++    _check_calibration(sensitivity, pixel_m, u10_m_s, ueff_slope, ueff_intercept, z_threshold, min_pixels, 0.5)
++    rows = []
++    async for item in pixels:
++        values = tuple(item) if isinstance(item, (tuple, list)) else (item,)
++        if len(values) != 6:
++            raise ValueError(f"A pixel needs 6 values (row, col, b11, b12, b11_ref, b12_ref), and pixel {len(rows) + 1} has {len(values)}.")
++        rows.append(values)
++        if len(rows) > lw.MAX_PIXELS:
++            raise ValueError(f"The stream holds more than {lw.MAX_PIXELS:,} pixels. Cut the scene to the site.")
++    source_rc = None if source_row < 0 or source_col < 0 else (int(source_row), int(source_col))
++
++    def work() -> str:
++        bands = lw.bands_from_rows(rows, "the stream")
++        out = []
++        for m in lw.estimate(bands, sensitivity, pixel_m, u10_m_s, ueff_slope, ueff_intercept, z_threshold, int(min_pixels), source_rc):
++            w = lw.wind_rates(m, u10_m_s, ueff_slope, ueff_intercept)
++            out.append({
++                "method": m.name,
++                "rate_kg_h": None if not math.isfinite(m.rate_kg_h) else round(m.rate_kg_h, 1),
++                "rate_low_wind_kg_h": None if not math.isfinite(w["low"][2]) else round(w["low"][2], 1),
++                "rate_high_wind_kg_h": None if not math.isfinite(w["high"][2]) else round(w["high"][2], 1),
++                "ime_kg": round(m.ime_kg, 2),
++                "mask_pixels": m.n_pixels,
++                "bearing_deg": None if not math.isfinite(m.bearing_deg) else round(m.bearing_deg, 1),
++            })
++        return json.dumps({"rows": bands.shape[0], "cols": bands.shape[1], "multipass": bands.multipass, "estimates": out})
++
++    return await asyncio.to_thread(work)
++
++
++@workflow.bi_di
++async def attribute_stream(
++    detections: WorkflowStreamInput[float, float, float],
++    assets_json: str = "",
++    max_km: float = 2.0,
++    max_angle: float = 60.0,
++) -> WorkflowStreamOutput[float, float, str, float, bool]:
++    """Link a live stream of detections ``(lon, lat, wind from degrees)`` to the nearest upwind facility.
++
++    ``assets_json`` is JSON text of a list of records with ``asset_id``, ``lon`` and ``lat``. Empty, it stands for the four synthetic assets of the original. A NaN wind direction skips the upwind check. The answers are ``(lon, lat, asset id, distance km, upwind checked)``, with an empty asset id when no asset lies within ``max_km``.
++    """
++    import pandas as pd
++
++    import leak_watch as lw
++
++    lw.check_range("max_km", max_km, 0.01, 100.0)
++    lw.check_range("max_angle", max_angle, 1.0, 180.0)
++    if assets_json.strip():
++        try:
++            records = json.loads(assets_json)
++        except ValueError as error:
++            raise ValueError(f"assets_json is not valid JSON: {error}") from None
++        if not isinstance(records, list) or not all(isinstance(r, dict) for r in records):
++            raise ValueError("assets_json must be a list of records such as [{\"asset_id\": \"WP-01\", \"lon\": 5.95, \"lat\": 31.8}].")
++        table = pd.DataFrame(records)
++        missing = [c for c in ("asset_id", "lon", "lat") if c not in table.columns]
++        if missing:
++            raise ValueError(f"The records of assets_json lack {', '.join(missing)}.")
++        table["lon"] = pd.to_numeric(table["lon"], errors="coerce")
++        table["lat"] = pd.to_numeric(table["lat"], errors="coerce")
++        table = table.dropna(subset=["lon", "lat"]).reset_index(drop=True)
++    else:
++        table = lw.synthetic.detections_table()[2]
++    async for item in detections:
++        values = tuple(item) if isinstance(item, (tuple, list)) else (item,)
++        if len(values) != 3:
++            raise ValueError(f"A detection needs 3 values (lon, lat, wind from degrees), and this one has {len(values)}.")
++        lon, lat, wind = (_num(v) for v in values)
++        if not (math.isfinite(lon) and math.isfinite(lat)):
++            yield lon, lat, "", math.nan, False
++            continue
++        asset, km, upwind = await asyncio.to_thread(lw.nearest_upwind, lon, lat, wind, table, max_km, max_angle)
++        yield lon, lat, asset, km, upwind
