@@ -1,0 +1,2577 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..7da0d854a299e476ad5f279d1b0c5305a6c045f9
+--- /dev/null
++++ b/CHANGELOG.md
+@@ -0,0 +1,9 @@
++# Changelog
++
++## 0.1.0
++
++- First version as a PERD workflow, made from PlumeNav by Murad at commit 1302a4d.
++- Six operations: `simulate_mission`, `estimate_flight_log`, `run_benchmark`, `estimate_readings`, `live_estimate` and `scenario_info`, with a page and three result layouts.
++- The estimator reads flight logs from PERD's file manager, in local metres or in degrees, and the page offers simulated example logs.
++- `run_mission` takes an optional progress callback, and `MissionConfig` an optional `run_seed` for other particle and planner draws. The defaults give the published results unchanged.
++- The original README moved to `docs/UPSTREAM_README.md`.
+diff --git a/README.md b/README.md
+index f69c98b4f9288fdb179bdcc193e7c9a213010024..269539298808896d6322113ab63f9fa429374811 100644
+--- a/README.md
++++ b/README.md
+@@ -1,267 +1,86 @@
+-# PlumeNav
++# PlumeNav Leak Finder
+ 
+-**Autonomous UAV localisation and quantification of methane leaks.** A UAV with an in-situ
+-CH₄ analyser and an anemometer has to find a leak and measure its emission rate in a meandering
+-wind. PlumeNav does this with Bayesian source term estimation (a resample-move particle filter
+-over position, release height, emission rate and wind-direction bias) and information-driven
+-path planning. Planning runs on both multirotor and fixed-wing aircraft (L1 guidance, bank
+-limits), and is evaluated against reactive search, an exhaustive survey and the
+-industry-standard mass-balance flux method on an intermittent plume simulator.
++A drone with a methane analyser and an anemometer looks for a leak at an oil and gas site and measures its emission rate. This workflow runs **PlumeNav**, a method by Murad, on PERD. A particle filter weighs hypotheses of the leak's position, release height and rate and of the error of the measured wind direction. An information-seeking planner (infotaxis) chooses where the drone flies next and stops the search once the estimate is tight.
+ 
+-<p align="center">
+-  <img src="docs/figures/mission_multirotor.gif" width="520" alt="Infotaxis mission: the multirotor flies to where the plume must be, picks it up, works upwind and stops once the posterior is tight">
+-</p>
+-<p align="center"><sub>A typical infotaxis mission: the benchmark run closest to the median search time (seed 1025). Orange is the instantaneous CH₄ field at 5 m, blue dots are posterior samples of the leak position, the blue ellipse is 2σ and the star is the true leak. The search stops itself after 2.8 min, 2.1 m from the leak. Q is estimated at 13.7 kg/h (90 % interval 11.0-16.7) against 18.5 kg/h true, one of the cases where the interval is too narrow.</sub></p>
++The original repository is [muradhub/plumenav](https://github.com/muradhub/plumenav), under the MIT licence. Its README is kept in [`docs/UPSTREAM_README.md`](docs/UPSTREAM_README.md), and the method is written up in [`docs/method.md`](docs/method.md). All credit for the method, the simulator and the benchmark goes to its author.
+ 
+-## Why this problem
++## Operations
+ 
+-Methane traps about 80 times more heat than CO₂ over 20 years, and a small number of large
+-leaks dominate emissions from oil and gas sites. Drones with in-situ analysers are now a
+-routine way to find and size these leaks. The hard part is the data, not the drone:
++| Operation | Mode | Purpose |
++| --- | --- | --- |
++| `simulate_mission` | output stream | Flies one simulated mission of a multirotor or a fixed-wing drone and streams the estimate after each one-second reading, then a result and a map |
++| `estimate_flight_log` | output stream | Runs the estimator over a flight log from PERD's file manager, or over a simulated example log, without the planner |
++| `run_benchmark` | output stream | Flies search strategies over seeded scenarios and summarises the share of leaks localised, as the original does |
++| `estimate_readings` | input stream | Takes a stream of readings and returns the estimate as JSON text |
++| `live_estimate` | bidirectional | Answers a stream of raw readings with the estimate after each second, as on board a drone |
++| `scenario_info` | unary | Describes the leak, the weather and the launch point of a simulated scenario |
+ 
+-- **The plume is intermittent.** A sensor where the *mean* concentration is high often reads
+-  pure background, then a puff arrives at three times the mean. A time-averaged dispersion
+-  model never matches an individual reading.
+-- **The wind meanders**, so the plume swings across the area. A few degrees of error in the
+-  mean wind direction puts the predicted plume tens of metres off at a few hundred metres
+-  range.
+-- **The aircraft must decide in flight** where to go next and when it knows enough to stop,
+-  within one battery. A fixed-wing cannot stop or turn on the spot to take a second look.
++The search strategies are infotaxis, Entrotaxis, cast and surge, a lawnmower survey and a mass balance curtain. The two platforms of the original are a multirotor over a 300 m site with leaks of 1 to 30 kg/h and a 15 min battery, and a fixed-wing over a 1 km block with leaks of 30 to 400 kg/h and a 30 min budget.
+ 
+-## What is in here
+-
+-| | |
+-|---|---|
+-| **Truth simulator** | Lagrangian puff model with OU wind meander, per-puff drift and small puffs. Its hour-long average matches the Gaussian plume to 2-5 %, while 1 s readings fluctuate from background to 2.7 times the mean. The estimator never sees data from its own model ([validation](docs/figures/truth_model.png)). |
+-| **Forward model** | Gaussian plume, Briggs/Pasquill dispersion, ground reflection, finite source size. Mass conservation is unit-tested. |
+-| **Estimator** | 4000-particle resample-move SMC over `(x, y, h, log₁₀Q, δφ)`, with adaptive tempering of decisive readings, a variance-stabilised robust likelihood and correlation-aware tempering. |
+-| **Planner** | Infotaxis: Monte Carlo mutual information with common random numbers, candidates rolled out through the vehicle's own guidance, and a global information map when nothing nearby is informative. Also Entrotaxis, cast-and-surge, a lawnmower survey and a mass-balance curtain. |
+-| **Vehicles** | Multirotor (speed and acceleration limits) and fixed-wing (coordinated turns, 30° bank limit, roll lag, wind drift, PX4-style L1 path following). |
+-| **Evaluation** | Paired Monte Carlo benchmark on held-out seeds, 6 estimator ablations, model-validation figures and 49 tests in CI. |
+-
+-The method, equations and design decisions are written up in [`docs/method.md`](docs/method.md).
++The method lives in the package `plumenav/` and in `leak_finder.py`, which work without PERD. The page is `page.py`.
+ 
+ ## Results
+ 
+-All numbers come from 50 scenarios per platform. They were drawn from seeds 1000-1049, which
+-were never looked at during development; parameters were tuned on seeds 1-16. Every strategy
+-flies the same scenarios through the same plume realisation, so comparisons are paired.
+-Commands to reproduce them are under [Quick start](#quick-start).
+-
+-<p align="center"><img src="docs/figures/benchmark_localisation.png" width="900" alt="Share of missions with the leak localised versus flight time, per strategy and platform"></p>
++The original evaluates its strategies on 50 scenarios per platform drawn from seeds 1000 to 1049, which were not used during development. Its parameters were tuned on seeds 1 to 16, so these scores are held out. A mission counts as localised when the search stops by its own confidence test with the leak within 10 m (multirotor) or 40 m (fixed-wing).
+ 
+-**Multirotor, 300 m site, 1-30 kg/h** (50 scenarios; success radius 10 m, flight budget 15 min)
++| Measure | Published | Reproduced here |
++| --- | --- | --- |
++| Multirotor, infotaxis, localised | 94 % (95 % interval 84 to 98 %) | 94 %, all 50 missions identical |
++| Multirotor, infotaxis, median time and error | 169 s, 2.8 m | 169 s, 2.8 m |
++| Multirotor, infotaxis, median rate error factor | 1.15 | 1.15 |
++| Fixed-wing, infotaxis, localised | 86 % | 86 %, all 50 missions identical |
++| Example mission, seed 1025 | 2.1 m, 13.7 kg/h (11.0 to 16.7) against 18.5 kg/h | the same |
+ 
+-| strategy | localised (95% CI) | confidently wrong | time to localise | error when localised | final error, all missions | Q error | Q within 2x | 90% CI covers Q | flight distance |
+-|---|---|---|---|---|---|---|---|---|---|
+-| Infotaxis | 94% (84–98) | 6% | 169 s | 2.8 m | 3.1 m | x1.15 | 98% | 72% | 0.7 km |
+-| Entrotaxis | 40% (28–54) | 10% | 353 s | 4.0 m | 5.3 m | x1.11 | 100% | 65% | 2.8 km |
+-| Cast & surge | 30% (19–44) | 4% | 518 s | 4.1 m | 7.9 m | x1.16 | 100% | 60% | 3.9 km |
+-| Lawnmower | 0% (0–7) | 2% | – | – | 11.8 m | x– | – | – | 4.4 km |
+-| Mass balance | n/a (rate only) | – | – | – | – | x1.31 | 72% | – | 1.8 km |
++The simplest searches serve as the benchmark, on the same held-out scenarios and the same plumes.
+ 
+-**Fixed-wing, 1 km block, 30-400 kg/h** (50 scenarios; success radius 40 m, flight budget 30 min)
++| Multirotor strategy | Localised | Rate error factor |
++| --- | --- | --- |
++| Infotaxis | 94 % | 1.15 |
++| Entrotaxis | 40 % | 1.11 |
++| Cast and surge | 30 % | 1.16 |
++| Lawnmower survey | 0 % | none localised |
++| Mass balance curtain | rate only | 1.31 |
+ 
+-| strategy | localised (95% CI) | confidently wrong | time to localise | error when localised | final error, all missions | Q error | Q within 2x | 90% CI covers Q | flight distance |
+-|---|---|---|---|---|---|---|---|---|---|
+-| Infotaxis | 86% (74–93) | 12% | 206 s | 12.4 m | 13.5 m | x1.07 | 100% | 93% | 3.6 km |
+-| Entrotaxis | 90% (79–96) | 6% | 228 s | 10.1 m | 10.4 m | x1.08 | 100% | 87% | 4.2 km |
+-| Cast & surge | 70% (56–81) | 0% | 1027 s | 10.3 m | 10.9 m | x1.13 | 100% | 94% | 23.7 km |
+-| Lawnmower | 16% (8–29) | 0% | 1132 s | 18.8 m | 22.7 m | x1.14 | 100% | 88% | 31.2 km |
+-| Mass balance | n/a (rate only) | – | – | – | – | x1.23 | 79% | – | 8.2 km |
++On the fixed-wing, Entrotaxis (90 %) and infotaxis (86 %) tie, and the lawnmower survey localises 16 %.
+ 
+-**What the numbers say**
++With three other seeds of the particles and the planner (the option `run_seed`), the multirotor infotaxis search localised 96 %, 94 % and 94 % of the 50 held-out leaks, with median errors of 3.0 to 3.2 m. The coverage of the 90 % interval of the rate ranged from 72 % to 85 %.
+ 
+-- **Multirotor: infotaxis is the only strategy that reliably finishes on one battery.** It
+-  localises 94 % of leaks (95 % CI 84-98 %) in a median 2.8 min, with a median error of 2.8 m,
+-  flying 0.7 km. Entrotaxis manages 40 % and cast-and-surge 30 %. In all 27 scenarios where
+-  infotaxis and Entrotaxis disagree, infotaxis is the one that succeeds (paired McNemar test,
+-  p ≈ 10⁻⁸). The lawnmower survey never reaches a confident answer within 15 min, though its
+-  final estimate is still within 12 m (median).
+-- **Fixed-wing: the two information-driven planners tie.** Infotaxis localises 86 % and
+-  Entrotaxis 90 % of super-emitters, with 2 vs 4 discordant scenarios (p = 0.69). Both take a
+-  median 3.4-3.8 min. Cast-and-surge gets to 70 % but needs a median 17 min and 24 km of flight.
+-- **Quantification comes almost for free.** Once a searcher has localised the leak, its
+-  emission-rate estimate has a median error factor of 1.07-1.16. 98-100 % of infotaxis
+-  estimates are within a factor of 2. The mass-balance curtain, flown for this purpose alone,
+-  has a median factor of 1.23-1.31 and 72-79 % within 2x, with a tail of large
+-  under-estimates in stable air, where the plume passes below the lowest transect.
+-- **Where it fails.** 6 % (multirotor) and 12 % (fixed-wing) of infotaxis searches stop
+-  confidently but outside the success radius (11-21 m and 42-63 m away). On the multirotor the
+-  90 % interval for Q covers the truth in only 72 % of localised missions; on the 16
+-  development seeds it was 88 %. The intervals are still somewhat too narrow on short
+-  missions; on the fixed-wing coverage is 93 %. Both failure modes are consistent with the
+-  snapshot problem described under [Limitations](#limitations).
++The flight-log operation was checked on the same 50 scenarios with lawnmower survey logs, read afresh by the estimator. It placed the leak a median 13.8 m from the truth and within 10 m in 32 % of the logs. The simple benchmark, the position of the strongest reading, was a median 54.7 m off and never within 10 m. `experiments/perd_offline_logs.py` repeats this check.
+ 
+-<p align="center"><img src="docs/figures/benchmark_quantification.png" width="900" alt="Estimated over true emission rate per strategy"></p>
+-<p align="center"><sub>Estimated / true emission rate. Searchers: missions that localised the leak; mass balance: every curtain. Bars are medians, the shaded band is a factor of 2, and values below ÷30 are drawn at ÷30.</sub></p>
++**Weaknesses.** In 6 % (multirotor) and 12 % (fixed-wing) of searches infotaxis stops confidently in the wrong place. On the multirotor the 90 % interval of the rate covers the truth in only 72 % of localised missions, so the intervals are too narrow. All results come from a simulator. The method has not been tested on field data.
+ 
+-<p align="center"><img src="docs/figures/strategies_multirotor.png" width="1000" alt="Four strategies flying the same scenario"></p>
+-<p align="center"><sub>The same scenario and plume for each searcher (seed 1025, the example mission above). The lawnmower, cast-and-surge and Entrotaxis all use the full 15 min without becoming confident. Infotaxis flies to the downwind side the global information map points to, picks up the plume, works upwind and stops after 2.8 min.</sub></p>
++## The user's own data
+ 
+-<p align="center"><img src="docs/figures/mission_fixedwing.png" width="1000" alt="Fixed-wing infotaxis mission"></p>
+-<p align="center"><sub>A typical fixed-wing mission (seed 1002, the run closest to the median search time): 18 m/s, 30° bank limit, L1 guidance. At 30 m the plume from a ground-level leak only becomes visible a few hundred metres downwind, so the aircraft finds it far from the source and works its way up with wide L1 turns.</sub></p>
++`estimate_flight_log` reads a JSON file of the type `json` from PERD's file manager. The file is a list of records, one per reading.
+ 
+-### Estimator ablations
++| Field | Unit | Required |
++| --- | --- | --- |
++| `t_s` | s | yes |
++| `x_m`, `y_m` | m east and north of any local origin | either these |
++| `lat`, `lon` | degrees | or these |
++| `z_m` | m above ground | yes |
++| `ch4_ppm` | ppm, the absolute methane concentration | yes |
++| `wind_speed_mps` | m/s | if known |
++| `wind_from_deg` | degrees clockwise from north that the wind blows from | if known |
+ 
+-Multirotor, infotaxis, the same 50 scenarios. Each row removes one ingredient of the estimator.
++An example record is `{"t_s": 12.0, "x_m": -84.2, "y_m": 31.5, "z_m": 5.0, "ch4_ppm": 2.41, "wind_speed_mps": 3.2, "wind_from_deg": 250}`. Readings are averaged to one second, as the estimator was tuned for. The background is the 10th percentile of the readings unless the page names one, and a wind for the whole flight stands in for records without wind. The page also asks for the Pasquill stability class and the margin of the search area around the flight. A record with a missing or wrong value stops the run with a message that names the record. `tools/to_json.py` makes such a file from a CSV table with these columns.
+ 
+-| variant | localised (95% CI) | paired p vs full | confidently wrong | median time | median error | median Q bias | 90% CI covers Q |
+-|---|---|---|---|---|---|---|---|
+-| Full estimator (robust asinh likelihood, tempering 0.5, h and wind bias estimated, lag compensated) | 94% (84–98) | – | 6% | 169 s | 2.8 m | x0.90 | 72% |
+-| Gaussian likelihood, var = n² + (a·mu)² | 86% (74–93) | 0.34 | 14% | 142 s | 3.4 m | x0.91 | 67% |
+-| asinh likelihood without the miss/outlier mixture | 76% (63–86) | 0.022 | 24% | 146 s | 4.4 m | x0.85 | 50% |
+-| No likelihood tempering (independent 1 s readings) | 76% (63–86) | 0.022 | 22% | 154 s | 4.2 m | x0.93 | 71% |
+-| Release height fixed at 1.5 m | 82% (69–90) | 0.11 | 18% | 161 s | 3.6 m | x0.96 | 83% |
+-| Wind direction taken from the anemometer as is | 98% (90–100) | 0.62 | 2% | 180 s | 4.0 m | x0.96 | 78% |
+-| No sensor-lag compensation | 98% (90–100) | 0.5 | 2% | 169 s | 3.5 m | x0.92 | 69% |
++Without a file, the page flies a simulated lawnmower survey or search and estimates from its log, with the truth known.
+ 
+-*Paired p: exact McNemar test on localised / not localised over the same 50 scenarios. Median Q bias: signed median of estimated / true rate over localised missions.*
++## Data
+ 
+-- **What the estimator needs:** the miss/outlier mixture and the likelihood tempering are
+-  each worth about 18 points of localisation rate (94 % vs 76 %, paired p = 0.022). Without
+-  them the filter becomes confident in the wrong place 22-24 % of the time instead of 6 %.
+-- **Suggestive, not significant:** estimating the release height (82 % when it is fixed,
+-  p = 0.11) and the variance-stabilised likelihood (86 % with the usual Gaussian, p = 0.34).
+-- **No measurable effect here:** the wind-bias state and sensor-lag compensation. The
+-  simulated anemometer bias is only 3°, and at 5 m/s the 0.6 s lag shifts readings by 3 m, so
+-  there is little for either to correct on a multirotor. Both are kept for larger mounting
+-  errors and faster aircraft, but this benchmark does not show they help.
+-- **Q bias is not the likelihood's doing.** Every variant estimates Q about 5-15 % low in
+-  the closed loop, the usual Gaussian included. The likelihood fix removes the likelihood's
+-  own bias (see below); the remaining low bias most likely comes from sampling snapshots of
+-  a meandering plume.
+-
+-## How it works
+-
+-```mermaid
+-flowchart LR
+-    subgraph world [Simulated world]
+-        W["Meandering wind<br/>(OU direction and speed)"] --> P["Puff plume<br/>(patchy, intermittent)"]
+-    end
+-    P -- "CH₄ at 10 Hz" --> S["Analyser<br/>lag + noise"]
+-    W -- wind --> A["Anemometer<br/>bias + noise"]
+-    S -- "1 s means at lag-corrected positions" --> E["SMC estimator<br/>x, y, h, Q, wind bias"]
+-    A -- "running mean wind" --> E
+-    E -- "posterior samples" --> PL["Planner<br/>expected information gain"]
+-    PL -- "candidate waypoints" --> R["Roll-outs through the<br/>vehicle's own guidance"]
+-    R -- "predicted measurement points" --> PL
+-    PL -- waypoint --> V["Multirotor or<br/>fixed-wing (L1)"]
+-    V -- position --> S
+-```
++The data are synthetic and come from the code of the repository, a Lagrangian puff simulator with a meandering wind. No external data are included.
+ 
+-1. Every second the estimator assimilates a lag-corrected 1 s average of the CH₄ enhancement.
+-   The particles are hypotheses about where the leak is, how high, how strong, and how wrong
+-   the anemometer's mean wind direction is.
+-2. Every few seconds the planner draws 500 posterior samples, rolls 12 candidate waypoints
+-   through the vehicle's guidance, and simulates what each path would measure under each
+-   hypothesis. It flies the path with the largest expected information gain. If no nearby
+-   path is informative, it flies to the best spot on a coarse global information map.
+-3. The search stops when the posterior position spread is below 4 m (multirotor) or 15 m
+-   (fixed-wing) and the emission rate is pinned to about ±20 %. The answer is the posterior
+-   mean position plus the median and 90 % interval of Q.
+-
+-## Quick start
++## Run locally
+ 
+ ```bash
+-pip install -e ".[viz]"          # numpy is the only hard dependency
+-
+-# one mission, with a figure and an animation
+-plumenav run --platform multirotor --strategy infotaxis --seed 1025 --png mission.png --gif mission.gif
+-plumenav run --platform fixedwing  --strategy infotaxis --seed 1002
+-
+-pytest -q                         # 49 tests, ~1 min
+-bash experiments/reproduce.sh     # every number in this README, ~1.5 h on 8 CPU threads
+-```
+-
+-`plumenav run` prints the outcome as JSON: whether it converged, the time, the localisation
+-error, the estimated and true emission rate, the 90 % interval and the flight distance.
+-
+-Nothing here needs a GPU. The heaviest part, the benchmark, is many independent CPU-bound
+-missions, so it parallelises across cores.
+-
+-## Repository layout
+-
++pip install -r requirements.txt perd-worker
++python -m pytest -q tests
++plumenav run --platform multirotor --strategy infotaxis --seed 1025
+ ```
+-plumenav/
+-  atmosphere.py   Pasquill-Gifford classes, Briggs sigma_y / sigma_z
+-  plume.py        Gaussian plume forward model (broadcasts over particles x receptors)
+-  puff.py         Lagrangian puff "truth" simulator
+-  wind.py         OU wind meander, anemometer, running wind estimate
+-  sensor.py       CH4 analyser (first-order lag, noise, background calibration)
+-  vehicles.py     multirotor and fixed-wing models, L1 guidance
+-  estimation.py   likelihoods and the resample-move SMC estimator
+-  planners.py     infotaxis / entrotaxis, cast and surge, lawnmower, mass-balance curtain
+-  massbalance.py  flux-plane emission estimate
+-  mission.py      closed-loop simulation and metrics
+-  scenarios.py    platform profiles and seeded scenario generation
+-  viz.py, cli.py  figures, animations, command line
+-experiments/      benchmark, model validation, figures, example missions, reproduce.sh
+-results/          benchmark CSVs, summary tables, validation numbers
+-docs/             method write-up and figures
+-tests/            unit, property and end-to-end tests
+-```
+-
+-## Things that turned out to matter
+-
+-Most of these came out of the development runs (seeds 1-16); the ablation table above tests
+-them on the held-out scenarios.
+-
+-1. **Intermittency has to be in the likelihood.** A mean-plume model predicts a plume where the
+-   sensor, at that moment, sees background, and the other way round. With a plain Gaussian
+-   error model, one such reading can eliminate the correct hypothesis. The miss/outlier
+-   mixture is one of the two most important ingredients (94 % vs 76 % localised, p = 0.022).
+-2. **Correlated readings make the filter confidently wrong.** One-second readings of a
+-   meandering plume are not independent. Treating them as independent made the posterior
+-   shrink onto wrong answers, and shortening the averaging window made it worse. Tempering
+-   each reading's likelihood (β = 0.5) cuts confident-but-wrong stops from 22 % to 6 %
+-   (p = 0.022). The 90 % intervals for Q are still too narrow (72 % coverage on the
+-   multirotor), so this is a mitigation, not a cure.
+-3. **Myopic infotaxis gets stuck before it starts.** Launched outside every hypothesised plume,
+-   all nearby candidates predict pure background, the information gain is exactly zero, and the
+-   aircraft drifts along the fence. In development this wasted whole missions. A global
+-   information map with an information-rate criterion fixes it.
+-4. **One decisive reading can collapse a particle filter.** The first pass through the plume
+-   can make almost every particle negligible at once, leaving a zero-width interval for Q.
+-   Assimilating such a reading in tempered stages, with MCMC moves between them, removed these
+-   collapses.
+-5. **The textbook likelihood under-estimates emission rates.** The usual model
+-   `z ~ N(μ, n² + (aμ)²)` has a normalising constant that grows with μ, so it rewards
+-   predicting less. Even with a perfect plume model, the best fit is `Q·(√(1+4a²)−1)/(2a²)`,
+-   i.e. 22 % low at a = 0.6 ([figure](docs/figures/likelihood_bias.png), regression-tested).
+-   PlumeNav puts the model error in a variance-stabilising coordinate, `asinh(z/c₀)`, whose
+-   Jacobian does not depend on μ. In the closed loop this effect is masked by the snapshot
+-   bias (see the ablations).
+-6. **In stable air the release height cannot simply be assumed.** At a 5 m survey altitude a
+-   1.5 m and a 3 m release differ several-fold in predicted concentration. Fixing the height
+-   tripled confident-but-wrong stops in the ablation (18 % vs 6 %, p = 0.11).
+-7. **Mass balance fails where the plume is shallow.** The flux-plane method needs no
+-   dispersion model, but it extrapolates below the lowest safe transect. For a ground-level
+-   leak in stable air under a fixed-wing that cannot fly below 30 m, most of the plume is
+-   underneath the curtain, which produces the long tail of under-estimates in the
+-   quantification figure.
+-
+-## Limitations
+-
+-The simulator is meant to be hard in the ways that matter, but it is still a simulator:
+-
+-- Wind is uniform in space, with meander modelled as a rotation of the whole flow. This is
+-  realistic over a few hundred metres and optimistic over a kilometre.
+-- Terrain is flat, with no buildings, a single continuous source and a stability class known
+-  to the estimator.
+-- Search planning is 2-D at a fixed altitude; only the mass-balance curtain uses altitude.
+-- A single pass samples one realisation of the meandering plume, which is narrower and offset
+-  from the time average. Short missions keep some position and rate error from this.
+-- **No field data yet.** The next steps are validation on a public controlled-release dataset,
+-  multiple sources, 3-D (altitude-aware) planning, and a ROS 2 / PX4 SITL bridge.
+-
+-## References
+ 
+-Vergassola et al. 2007 (infotaxis), Hutchinson et al. 2018 (Entrotaxis), Farrell et al. 2002
+-(filament plume model), Briggs 1973 (dispersion coefficients), Park, Deyst & How 2004 (L1
+-guidance), Gilks & Berzuini 2001 (resample-move), Del Moral et al. 2006 and Jasra et al. 2011
+-(SMC samplers, adaptive tempering). Full citations are in [`docs/method.md`](docs/method.md).
++`bash experiments/reproduce.sh` repeats every number of the original README in about an hour on eight threads. On this workflow's machine a mission takes 4 to 9 s.
+ 
+-## License
++## Licence
+ 
+-MIT
++MIT, as the original. The copyright line of the original, "Copyright (c) 2026 Murad", is kept in `LICENSE`. `user_files.py` and `tools/to_json.py` come from the PERD workflow [Mechtanium/perd-drillopt-mse](https://github.com/Mechtanium/perd-drillopt-mse), also under the MIT licence.
+diff --git a/docs/UPSTREAM_README.md b/docs/UPSTREAM_README.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..f69c98b4f9288fdb179bdcc193e7c9a213010024
+--- /dev/null
++++ b/docs/UPSTREAM_README.md
+@@ -0,0 +1,267 @@
++# PlumeNav
++
++**Autonomous UAV localisation and quantification of methane leaks.** A UAV with an in-situ
++CH₄ analyser and an anemometer has to find a leak and measure its emission rate in a meandering
++wind. PlumeNav does this with Bayesian source term estimation (a resample-move particle filter
++over position, release height, emission rate and wind-direction bias) and information-driven
++path planning. Planning runs on both multirotor and fixed-wing aircraft (L1 guidance, bank
++limits), and is evaluated against reactive search, an exhaustive survey and the
++industry-standard mass-balance flux method on an intermittent plume simulator.
++
++<p align="center">
++  <img src="docs/figures/mission_multirotor.gif" width="520" alt="Infotaxis mission: the multirotor flies to where the plume must be, picks it up, works upwind and stops once the posterior is tight">
++</p>
++<p align="center"><sub>A typical infotaxis mission: the benchmark run closest to the median search time (seed 1025). Orange is the instantaneous CH₄ field at 5 m, blue dots are posterior samples of the leak position, the blue ellipse is 2σ and the star is the true leak. The search stops itself after 2.8 min, 2.1 m from the leak. Q is estimated at 13.7 kg/h (90 % interval 11.0-16.7) against 18.5 kg/h true, one of the cases where the interval is too narrow.</sub></p>
++
++## Why this problem
++
++Methane traps about 80 times more heat than CO₂ over 20 years, and a small number of large
++leaks dominate emissions from oil and gas sites. Drones with in-situ analysers are now a
++routine way to find and size these leaks. The hard part is the data, not the drone:
++
++- **The plume is intermittent.** A sensor where the *mean* concentration is high often reads
++  pure background, then a puff arrives at three times the mean. A time-averaged dispersion
++  model never matches an individual reading.
++- **The wind meanders**, so the plume swings across the area. A few degrees of error in the
++  mean wind direction puts the predicted plume tens of metres off at a few hundred metres
++  range.
++- **The aircraft must decide in flight** where to go next and when it knows enough to stop,
++  within one battery. A fixed-wing cannot stop or turn on the spot to take a second look.
++
++## What is in here
++
++| | |
++|---|---|
++| **Truth simulator** | Lagrangian puff model with OU wind meander, per-puff drift and small puffs. Its hour-long average matches the Gaussian plume to 2-5 %, while 1 s readings fluctuate from background to 2.7 times the mean. The estimator never sees data from its own model ([validation](docs/figures/truth_model.png)). |
++| **Forward model** | Gaussian plume, Briggs/Pasquill dispersion, ground reflection, finite source size. Mass conservation is unit-tested. |
++| **Estimator** | 4000-particle resample-move SMC over `(x, y, h, log₁₀Q, δφ)`, with adaptive tempering of decisive readings, a variance-stabilised robust likelihood and correlation-aware tempering. |
++| **Planner** | Infotaxis: Monte Carlo mutual information with common random numbers, candidates rolled out through the vehicle's own guidance, and a global information map when nothing nearby is informative. Also Entrotaxis, cast-and-surge, a lawnmower survey and a mass-balance curtain. |
++| **Vehicles** | Multirotor (speed and acceleration limits) and fixed-wing (coordinated turns, 30° bank limit, roll lag, wind drift, PX4-style L1 path following). |
++| **Evaluation** | Paired Monte Carlo benchmark on held-out seeds, 6 estimator ablations, model-validation figures and 49 tests in CI. |
++
++The method, equations and design decisions are written up in [`docs/method.md`](docs/method.md).
++
++## Results
++
++All numbers come from 50 scenarios per platform. They were drawn from seeds 1000-1049, which
++were never looked at during development; parameters were tuned on seeds 1-16. Every strategy
++flies the same scenarios through the same plume realisation, so comparisons are paired.
++Commands to reproduce them are under [Quick start](#quick-start).
++
++<p align="center"><img src="docs/figures/benchmark_localisation.png" width="900" alt="Share of missions with the leak localised versus flight time, per strategy and platform"></p>
++
++**Multirotor, 300 m site, 1-30 kg/h** (50 scenarios; success radius 10 m, flight budget 15 min)
++
++| strategy | localised (95% CI) | confidently wrong | time to localise | error when localised | final error, all missions | Q error | Q within 2x | 90% CI covers Q | flight distance |
++|---|---|---|---|---|---|---|---|---|---|
++| Infotaxis | 94% (84–98) | 6% | 169 s | 2.8 m | 3.1 m | x1.15 | 98% | 72% | 0.7 km |
++| Entrotaxis | 40% (28–54) | 10% | 353 s | 4.0 m | 5.3 m | x1.11 | 100% | 65% | 2.8 km |
++| Cast & surge | 30% (19–44) | 4% | 518 s | 4.1 m | 7.9 m | x1.16 | 100% | 60% | 3.9 km |
++| Lawnmower | 0% (0–7) | 2% | – | – | 11.8 m | x– | – | – | 4.4 km |
++| Mass balance | n/a (rate only) | – | – | – | – | x1.31 | 72% | – | 1.8 km |
++
++**Fixed-wing, 1 km block, 30-400 kg/h** (50 scenarios; success radius 40 m, flight budget 30 min)
++
++| strategy | localised (95% CI) | confidently wrong | time to localise | error when localised | final error, all missions | Q error | Q within 2x | 90% CI covers Q | flight distance |
++|---|---|---|---|---|---|---|---|---|---|
++| Infotaxis | 86% (74–93) | 12% | 206 s | 12.4 m | 13.5 m | x1.07 | 100% | 93% | 3.6 km |
++| Entrotaxis | 90% (79–96) | 6% | 228 s | 10.1 m | 10.4 m | x1.08 | 100% | 87% | 4.2 km |
++| Cast & surge | 70% (56–81) | 0% | 1027 s | 10.3 m | 10.9 m | x1.13 | 100% | 94% | 23.7 km |
++| Lawnmower | 16% (8–29) | 0% | 1132 s | 18.8 m | 22.7 m | x1.14 | 100% | 88% | 31.2 km |
++| Mass balance | n/a (rate only) | – | – | – | – | x1.23 | 79% | – | 8.2 km |
++
++**What the numbers say**
++
++- **Multirotor: infotaxis is the only strategy that reliably finishes on one battery.** It
++  localises 94 % of leaks (95 % CI 84-98 %) in a median 2.8 min, with a median error of 2.8 m,
++  flying 0.7 km. Entrotaxis manages 40 % and cast-and-surge 30 %. In all 27 scenarios where
++  infotaxis and Entrotaxis disagree, infotaxis is the one that succeeds (paired McNemar test,
++  p ≈ 10⁻⁸). The lawnmower survey never reaches a confident answer within 15 min, though its
++  final estimate is still within 12 m (median).
++- **Fixed-wing: the two information-driven planners tie.** Infotaxis localises 86 % and
++  Entrotaxis 90 % of super-emitters, with 2 vs 4 discordant scenarios (p = 0.69). Both take a
++  median 3.4-3.8 min. Cast-and-surge gets to 70 % but needs a median 17 min and 24 km of flight.
++- **Quantification comes almost for free.** Once a searcher has localised the leak, its
++  emission-rate estimate has a median error factor of 1.07-1.16. 98-100 % of infotaxis
++  estimates are within a factor of 2. The mass-balance curtain, flown for this purpose alone,
++  has a median factor of 1.23-1.31 and 72-79 % within 2x, with a tail of large
++  under-estimates in stable air, where the plume passes below the lowest transect.
++- **Where it fails.** 6 % (multirotor) and 12 % (fixed-wing) of infotaxis searches stop
++  confidently but outside the success radius (11-21 m and 42-63 m away). On the multirotor the
++  90 % interval for Q covers the truth in only 72 % of localised missions; on the 16
++  development seeds it was 88 %. The intervals are still somewhat too narrow on short
++  missions; on the fixed-wing coverage is 93 %. Both failure modes are consistent with the
++  snapshot problem described under [Limitations](#limitations).
++
++<p align="center"><img src="docs/figures/benchmark_quantification.png" width="900" alt="Estimated over true emission rate per strategy"></p>
++<p align="center"><sub>Estimated / true emission rate. Searchers: missions that localised the leak; mass balance: every curtain. Bars are medians, the shaded band is a factor of 2, and values below ÷30 are drawn at ÷30.</sub></p>
++
++<p align="center"><img src="docs/figures/strategies_multirotor.png" width="1000" alt="Four strategies flying the same scenario"></p>
++<p align="center"><sub>The same scenario and plume for each searcher (seed 1025, the example mission above). The lawnmower, cast-and-surge and Entrotaxis all use the full 15 min without becoming confident. Infotaxis flies to the downwind side the global information map points to, picks up the plume, works upwind and stops after 2.8 min.</sub></p>
++
++<p align="center"><img src="docs/figures/mission_fixedwing.png" width="1000" alt="Fixed-wing infotaxis mission"></p>
++<p align="center"><sub>A typical fixed-wing mission (seed 1002, the run closest to the median search time): 18 m/s, 30° bank limit, L1 guidance. At 30 m the plume from a ground-level leak only becomes visible a few hundred metres downwind, so the aircraft finds it far from the source and works its way up with wide L1 turns.</sub></p>
++
++### Estimator ablations
++
++Multirotor, infotaxis, the same 50 scenarios. Each row removes one ingredient of the estimator.
++
++| variant | localised (95% CI) | paired p vs full | confidently wrong | median time | median error | median Q bias | 90% CI covers Q |
++|---|---|---|---|---|---|---|---|
++| Full estimator (robust asinh likelihood, tempering 0.5, h and wind bias estimated, lag compensated) | 94% (84–98) | – | 6% | 169 s | 2.8 m | x0.90 | 72% |
++| Gaussian likelihood, var = n² + (a·mu)² | 86% (74–93) | 0.34 | 14% | 142 s | 3.4 m | x0.91 | 67% |
++| asinh likelihood without the miss/outlier mixture | 76% (63–86) | 0.022 | 24% | 146 s | 4.4 m | x0.85 | 50% |
++| No likelihood tempering (independent 1 s readings) | 76% (63–86) | 0.022 | 22% | 154 s | 4.2 m | x0.93 | 71% |
++| Release height fixed at 1.5 m | 82% (69–90) | 0.11 | 18% | 161 s | 3.6 m | x0.96 | 83% |
++| Wind direction taken from the anemometer as is | 98% (90–100) | 0.62 | 2% | 180 s | 4.0 m | x0.96 | 78% |
++| No sensor-lag compensation | 98% (90–100) | 0.5 | 2% | 169 s | 3.5 m | x0.92 | 69% |
++
++*Paired p: exact McNemar test on localised / not localised over the same 50 scenarios. Median Q bias: signed median of estimated / true rate over localised missions.*
++
++- **What the estimator needs:** the miss/outlier mixture and the likelihood tempering are
++  each worth about 18 points of localisation rate (94 % vs 76 %, paired p = 0.022). Without
++  them the filter becomes confident in the wrong place 22-24 % of the time instead of 6 %.
++- **Suggestive, not significant:** estimating the release height (82 % when it is fixed,
++  p = 0.11) and the variance-stabilised likelihood (86 % with the usual Gaussian, p = 0.34).
++- **No measurable effect here:** the wind-bias state and sensor-lag compensation. The
++  simulated anemometer bias is only 3°, and at 5 m/s the 0.6 s lag shifts readings by 3 m, so
++  there is little for either to correct on a multirotor. Both are kept for larger mounting
++  errors and faster aircraft, but this benchmark does not show they help.
++- **Q bias is not the likelihood's doing.** Every variant estimates Q about 5-15 % low in
++  the closed loop, the usual Gaussian included. The likelihood fix removes the likelihood's
++  own bias (see below); the remaining low bias most likely comes from sampling snapshots of
++  a meandering plume.
++
++## How it works
++
++```mermaid
++flowchart LR
++    subgraph world [Simulated world]
++        W["Meandering wind<br/>(OU direction and speed)"] --> P["Puff plume<br/>(patchy, intermittent)"]
++    end
++    P -- "CH₄ at 10 Hz" --> S["Analyser<br/>lag + noise"]
++    W -- wind --> A["Anemometer<br/>bias + noise"]
++    S -- "1 s means at lag-corrected positions" --> E["SMC estimator<br/>x, y, h, Q, wind bias"]
++    A -- "running mean wind" --> E
++    E -- "posterior samples" --> PL["Planner<br/>expected information gain"]
++    PL -- "candidate waypoints" --> R["Roll-outs through the<br/>vehicle's own guidance"]
++    R -- "predicted measurement points" --> PL
++    PL -- waypoint --> V["Multirotor or<br/>fixed-wing (L1)"]
++    V -- position --> S
++```
++
++1. Every second the estimator assimilates a lag-corrected 1 s average of the CH₄ enhancement.
++   The particles are hypotheses about where the leak is, how high, how strong, and how wrong
++   the anemometer's mean wind direction is.
++2. Every few seconds the planner draws 500 posterior samples, rolls 12 candidate waypoints
++   through the vehicle's guidance, and simulates what each path would measure under each
++   hypothesis. It flies the path with the largest expected information gain. If no nearby
++   path is informative, it flies to the best spot on a coarse global information map.
++3. The search stops when the posterior position spread is below 4 m (multirotor) or 15 m
++   (fixed-wing) and the emission rate is pinned to about ±20 %. The answer is the posterior
++   mean position plus the median and 90 % interval of Q.
++
++## Quick start
++
++```bash
++pip install -e ".[viz]"          # numpy is the only hard dependency
++
++# one mission, with a figure and an animation
++plumenav run --platform multirotor --strategy infotaxis --seed 1025 --png mission.png --gif mission.gif
++plumenav run --platform fixedwing  --strategy infotaxis --seed 1002
++
++pytest -q                         # 49 tests, ~1 min
++bash experiments/reproduce.sh     # every number in this README, ~1.5 h on 8 CPU threads
++```
++
++`plumenav run` prints the outcome as JSON: whether it converged, the time, the localisation
++error, the estimated and true emission rate, the 90 % interval and the flight distance.
++
++Nothing here needs a GPU. The heaviest part, the benchmark, is many independent CPU-bound
++missions, so it parallelises across cores.
++
++## Repository layout
++
++```
++plumenav/
++  atmosphere.py   Pasquill-Gifford classes, Briggs sigma_y / sigma_z
++  plume.py        Gaussian plume forward model (broadcasts over particles x receptors)
++  puff.py         Lagrangian puff "truth" simulator
++  wind.py         OU wind meander, anemometer, running wind estimate
++  sensor.py       CH4 analyser (first-order lag, noise, background calibration)
++  vehicles.py     multirotor and fixed-wing models, L1 guidance
++  estimation.py   likelihoods and the resample-move SMC estimator
++  planners.py     infotaxis / entrotaxis, cast and surge, lawnmower, mass-balance curtain
++  massbalance.py  flux-plane emission estimate
++  mission.py      closed-loop simulation and metrics
++  scenarios.py    platform profiles and seeded scenario generation
++  viz.py, cli.py  figures, animations, command line
++experiments/      benchmark, model validation, figures, example missions, reproduce.sh
++results/          benchmark CSVs, summary tables, validation numbers
++docs/             method write-up and figures
++tests/            unit, property and end-to-end tests
++```
++
++## Things that turned out to matter
++
++Most of these came out of the development runs (seeds 1-16); the ablation table above tests
++them on the held-out scenarios.
++
++1. **Intermittency has to be in the likelihood.** A mean-plume model predicts a plume where the
++   sensor, at that moment, sees background, and the other way round. With a plain Gaussian
++   error model, one such reading can eliminate the correct hypothesis. The miss/outlier
++   mixture is one of the two most important ingredients (94 % vs 76 % localised, p = 0.022).
++2. **Correlated readings make the filter confidently wrong.** One-second readings of a
++   meandering plume are not independent. Treating them as independent made the posterior
++   shrink onto wrong answers, and shortening the averaging window made it worse. Tempering
++   each reading's likelihood (β = 0.5) cuts confident-but-wrong stops from 22 % to 6 %
++   (p = 0.022). The 90 % intervals for Q are still too narrow (72 % coverage on the
++   multirotor), so this is a mitigation, not a cure.
++3. **Myopic infotaxis gets stuck before it starts.** Launched outside every hypothesised plume,
++   all nearby candidates predict pure background, the information gain is exactly zero, and the
++   aircraft drifts along the fence. In development this wasted whole missions. A global
++   information map with an information-rate criterion fixes it.
++4. **One decisive reading can collapse a particle filter.** The first pass through the plume
++   can make almost every particle negligible at once, leaving a zero-width interval for Q.
++   Assimilating such a reading in tempered stages, with MCMC moves between them, removed these
++   collapses.
++5. **The textbook likelihood under-estimates emission rates.** The usual model
++   `z ~ N(μ, n² + (aμ)²)` has a normalising constant that grows with μ, so it rewards
++   predicting less. Even with a perfect plume model, the best fit is `Q·(√(1+4a²)−1)/(2a²)`,
++   i.e. 22 % low at a = 0.6 ([figure](docs/figures/likelihood_bias.png), regression-tested).
++   PlumeNav puts the model error in a variance-stabilising coordinate, `asinh(z/c₀)`, whose
++   Jacobian does not depend on μ. In the closed loop this effect is masked by the snapshot
++   bias (see the ablations).
++6. **In stable air the release height cannot simply be assumed.** At a 5 m survey altitude a
++   1.5 m and a 3 m release differ several-fold in predicted concentration. Fixing the height
++   tripled confident-but-wrong stops in the ablation (18 % vs 6 %, p = 0.11).
++7. **Mass balance fails where the plume is shallow.** The flux-plane method needs no
++   dispersion model, but it extrapolates below the lowest safe transect. For a ground-level
++   leak in stable air under a fixed-wing that cannot fly below 30 m, most of the plume is
++   underneath the curtain, which produces the long tail of under-estimates in the
++   quantification figure.
++
++## Limitations
++
++The simulator is meant to be hard in the ways that matter, but it is still a simulator:
++
++- Wind is uniform in space, with meander modelled as a rotation of the whole flow. This is
++  realistic over a few hundred metres and optimistic over a kilometre.
++- Terrain is flat, with no buildings, a single continuous source and a stability class known
++  to the estimator.
++- Search planning is 2-D at a fixed altitude; only the mass-balance curtain uses altitude.
++- A single pass samples one realisation of the meandering plume, which is narrower and offset
++  from the time average. Short missions keep some position and rate error from this.
++- **No field data yet.** The next steps are validation on a public controlled-release dataset,
++  multiple sources, 3-D (altitude-aware) planning, and a ROS 2 / PX4 SITL bridge.
++
++## References
++
++Vergassola et al. 2007 (infotaxis), Hutchinson et al. 2018 (Entrotaxis), Farrell et al. 2002
++(filament plume model), Briggs 1973 (dispersion coefficients), Park, Deyst & How 2004 (L1
++guidance), Gilks & Berzuini 2001 (resample-move), Del Moral et al. 2006 and Jasra et al. 2011
++(SMC samplers, adaptive tempering). Full citations are in [`docs/method.md`](docs/method.md).
++
++## License
++
++MIT
+diff --git a/experiments/perd_offline_logs.py b/experiments/perd_offline_logs.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..b6365970b3ba278ab07f48031524e11510649455
+--- /dev/null
++++ b/experiments/perd_offline_logs.py
+@@ -0,0 +1,60 @@
++"""Held-out check of the flight-log operation of the PERD workflow.
++
++The simulator flies a lawnmower survey or an infotaxis search over the held-out scenarios (seeds 1000 to 1049). The estimator then reads the flight log afresh, as ``estimate_log`` does for a log that a person brings. The naive benchmark places the leak at the strongest one-second reading.
++
++    python experiments/perd_offline_logs.py --strategy lawnmower --seeds 1000:1050
++"""
++
++from __future__ import annotations
++
++import argparse
++import json
++import math
++import sys
++from concurrent.futures import ProcessPoolExecutor
++from pathlib import Path
++
++import numpy as np
++
++sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
++
++import leak_finder as lf  # noqa: E402
++
++
++def one(platform: str, strategy: str, seed: int) -> dict:
++    records, scenario = lf.log_of_mission(platform, strategy, seed)
++    log = lf.read_log(records)
++    out = lf.score(lf.estimate_log(log, stability=scenario.stability, platform=platform, seed=seed), scenario)
++    k = int(np.argmax(log.ppm))
++    naive = math.hypot(log.x[k] - scenario.source.x, log.y[k] - scenario.source.y)
++    return {"seed": seed, "error_m": out.pos_error, "naive_error_m": naive, "converged": out.converged,
++            "q_factor": 10 ** abs(math.log10(out.q_kgph / scenario.source.q_kgph)),
++            "q_in_ci90": out.q_ci90[0] <= scenario.source.q_kgph <= out.q_ci90[1]}
++
++
++def main() -> None:
++    ap = argparse.ArgumentParser()
++    ap.add_argument("--platform", default="multirotor")
++    ap.add_argument("--strategy", default="lawnmower")
++    ap.add_argument("--seeds", default="1000:1050")
++    ap.add_argument("--workers", type=int, default=4)
++    args = ap.parse_args()
++    a, b = (int(v) for v in args.seeds.split(":"))
++    with ProcessPoolExecutor(args.workers) as pool:
++        rows = list(pool.map(one, [args.platform] * (b - a), [args.strategy] * (b - a), range(a, b)))
++    radius = lf.PROFILES[args.platform].success_radius
++    err = np.array([r["error_m"] for r in rows])
++    naive = np.array([r["naive_error_m"] for r in rows])
++    print(json.dumps({
++        "platform": args.platform, "strategy": args.strategy, "n": len(rows),
++        "median_error_m": round(float(np.median(err)), 2), "naive_median_error_m": round(float(np.median(naive)), 2),
++        "within_radius": round(float(np.mean(err <= radius)), 3),
++        "naive_within_radius": round(float(np.mean(naive <= radius)), 3),
++        "estimator_closer": round(float(np.mean(err < naive)), 3),
++        "median_q_factor": round(float(np.median([r["q_factor"] for r in rows])), 3),
++        "q_in_ci90": round(float(np.mean([r["q_in_ci90"] for r in rows])), 3),
++    }, indent=1))
++
++
++if __name__ == "__main__":
++    main()
+diff --git a/leak_finder.py b/leak_finder.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..ee0a9288dab0791dbad3c6b9b837a778a73d7ebe
+--- /dev/null
++++ b/leak_finder.py
+@@ -0,0 +1,588 @@
++"""Methane leak localisation and quantification with PlumeNav, for use with or without PERD.
++
++The module wraps the ``plumenav`` package of Murad (MIT licence) in three tasks.
++
++- ``simulate`` flies one simulated mission of a multirotor or a fixed-wing aircraft against the puff plume simulator and reports the estimate after each one-second reading.
++- ``estimate_log`` runs the same Bayesian source term estimator over a flight log of methane readings that a person brings, without the planner.
++- ``benchmark`` flies a strategy over many seeded scenarios and summarises the share of leaks localised, as in the README of the original.
++
++All positions are in metres east (x) and north (y) of a local origin, heights in metres above ground, methane in ppm, wind speeds in m/s, wind directions in degrees clockwise from north that the wind blows from, and emission rates in kg/h.
++"""
++
++from __future__ import annotations
++
++import base64
++import io
++import math
++from collections.abc import Callable, Iterable, Iterator
++from dataclasses import dataclass, field, replace
++from typing import Any
++
++import numpy as np
++
++from plumenav.estimation import IQ, IX, IY, ForwardModel, Prior, SourceTermEstimator
++from plumenav.mission import MissionConfig, MissionResult, run_mission
++from plumenav.scenarios import PROFILES, STRATEGIES, Scenario, likelihood_for, sample_scenario
++from plumenav.units import math_toward_to_met_from, met_from_to_math_toward
++
++PLATFORMS = tuple(sorted(PROFILES))
++SEARCHERS = ("infotaxis", "entrotaxis", "cast_surge", "lawnmower")
++STABILITY = ("A", "B", "C", "D", "E", "F")
++#: Seeds of the held-out benchmark of the original. Its parameters were tuned on seeds 1 to 16.
++HELD_OUT_SEEDS = range(1000, 1050)
++#: Fields of a flight log record. Position is either x_m and y_m or lat and lon.
++LOG_FIELDS = ("t_s", "x_m", "y_m", "lat", "lon", "z_m", "ch4_ppm", "wind_speed_mps", "wind_from_deg")
++EARTH_RADIUS_M = 6_371_000.0
++MAX_LOG_READINGS = 20_000
++
++
++# ---------------------------------------------------------------- simulation
++@dataclass
++class Step:
++    """One assimilated one-second reading and the estimate after it."""
++
++    t: float
++    x: float
++    y: float
++    z: float
++    ppm: float
++    est_x: float
++    est_y: float
++    spread: float
++    q_kgph: float
++    q_lo: float
++    q_hi: float
++
++
++@dataclass
++class Outcome:
++    """The answer of a mission or of a flight log, with the truth when it is known."""
++
++    converged: bool
++    t_end: float
++    est_x: float
++    est_y: float
++    est_h: float
++    q_kgph: float
++    q_ci90: tuple[float, float]
++    spread: float
++    n_readings: int
++    true_x: float | None = None
++    true_y: float | None = None
++    true_q_kgph: float | None = None
++    pos_error: float | None = None
++    success: bool | None = None
++    t_converged: float | None = None
++    flight_km: float | None = None
++    particles: np.ndarray = field(default_factory=lambda: np.zeros((0, 5)), repr=False)
++    track: list[Step] = field(default_factory=list, repr=False)
++    extra: dict = field(default_factory=dict)
++
++    def summary(self) -> dict:
++        """The plain numbers of the outcome, for JSON."""
++        keys = ("converged", "t_end", "est_x", "est_y", "est_h", "q_kgph", "spread", "n_readings", "true_x", "true_y",
++                "true_q_kgph", "pos_error", "success", "t_converged", "flight_km")
++        out: dict[str, Any] = {}
++        for key in keys:
++            value = getattr(self, key)
++            out[key] = round(value, 3) if isinstance(value, float) else value
++        out["q_ci90"] = [round(self.q_ci90[0], 3), round(self.q_ci90[1], 3)]
++        out.update(self.extra)
++        return out
++
++
++def check_choice(name: str, value: str, choices: Iterable[str]) -> str:
++    choices = tuple(choices)
++    if value not in choices:
++        raise ValueError(f"{name} must be one of {', '.join(choices)}, not {value!r}.")
++    return value
++
++
++def check_range(name: str, value: float, low: float, high: float) -> float:
++    if not (isinstance(value, (int, float)) and math.isfinite(value) and low <= value <= high):
++        raise ValueError(f"{name} must lie between {low} and {high}, not {value}.")
++    return value
++
++
++def simulate(
++    platform: str = "multirotor",
++    strategy: str = "infotaxis",
++    seed: int = 1025,
++    run_seed: int = 0,
++    n_particles: int = 4000,
++    max_time: float = 0.0,
++    on_step: Callable[[Step], None] | None = None,
++) -> Outcome:
++    """Fly one mission and return its outcome.
++
++    ``seed`` fixes the world, that is the leak, the weather, the launch point and the plume. ``run_seed`` 0 keeps the random streams of the published benchmark, and other values fly the same world with other particles and planner draws. ``max_time`` 0 keeps the flight budget of the platform.
++    """
++    check_choice("platform", platform, PLATFORMS)
++    check_choice("strategy", strategy, STRATEGIES)
++    check_range("seed", seed, 0, 2**31 - 1)
++    check_range("run_seed", run_seed, 0, 2**31 - 1)
++    check_range("n_particles", n_particles, 200, 20_000)
++    check_range("max_time", max_time, 0, 3600)
++    scenario = sample_scenario(platform, int(seed))
++    cfg = MissionConfig(
++        n_particles=int(n_particles),
++        max_time=float(max_time) or None,
++        run_seed=int(run_seed) or None,
++    )
++    track: list[Step] = []
++    last: dict[str, Any] = {}
++
++    def progress(t, pos, ppm, post, estimator) -> None:
++        lo, hi = post.q_kgph_ci90
++        step = Step(float(t), float(pos[0]), float(pos[1]), float(pos[2]), float(ppm), float(post.mean[IX]),
++                    float(post.mean[IY]), post.position_spread, post.q_kgph_median, lo, hi)
++        track.append(step)
++        last["estimator"] = estimator
++        if on_step is not None:
++            on_step(step)
++
++    result = run_mission(scenario, strategy, cfg, progress=progress)
++    return _outcome_of(result, track, last.get("estimator"))
++
++
++def _outcome_of(result: MissionResult, track: list[Step], estimator: SourceTermEstimator | None) -> Outcome:
++    s = result.scenario
++    particles = sample_particles(estimator, 400, seed=s.seed) if estimator is not None else np.zeros((0, 5))
++    est_h = float(np.median(particles[:, 2])) if particles.size else float("nan")
++    extra = {"platform": s.platform, "strategy": result.strategy, "seed": s.seed, "stability": s.stability,
++             "wind_speed": round(s.wind_speed, 2), "wind_from_deg": round(s.wind_from_deg, 1),
++             "success_radius": s.profile.success_radius}
++    if result.mass_balance is not None:
++        extra["mass_balance_q_kgph"] = round(result.mass_balance.q_kgph, 3)
++    return Outcome(
++        converged=result.converged, t_end=result.t_end, est_x=result.est_x, est_y=result.est_y, est_h=est_h,
++        q_kgph=result.est_q_kgph, q_ci90=result.q_ci90, spread=result.position_spread,
++        n_readings=result.n_measurements, true_x=s.source.x, true_y=s.source.y, true_q_kgph=s.source.q_kgph,
++        pos_error=result.pos_error, success=result.converged and result.success, t_converged=result.t_converged,
++        flight_km=result.flight_distance / 1000.0, particles=particles, track=track, extra=extra,
++    )
++
++
++def sample_particles(estimator: SourceTermEstimator, n: int, seed: int = 0) -> np.ndarray:
++    """``n`` equally weighted posterior samples of (x, y, h, log10 Q, wind bias)."""
++    w = estimator.weights
++    rng = np.random.default_rng(seed)
++    return estimator.particles[rng.choice(estimator.n, size=n, p=w / w.sum())].copy()
++
++
++# ---------------------------------------------------------------- flight logs
++@dataclass
++class FlightLog:
++    """One-second readings of a flight in local metres, ready for the estimator."""
++
++    t: np.ndarray
++    x: np.ndarray
++    y: np.ndarray
++    z: np.ndarray
++    ppm: np.ndarray  # enhancement above the background
++    wind_speed: np.ndarray
++    wind_toward: np.ndarray  # math angle (rad) of the direction the air moves to
++    background_ppm: float
++    origin: tuple[float, float] | None = None  # latitude and longitude of x = y = 0, for logs in degrees
++
++    def __len__(self) -> int:
++        return int(self.t.size)
++
++    def to_latlon(self, x: float, y: float) -> tuple[float, float] | None:
++        if self.origin is None:
++            return None
++        lat0, lon0 = self.origin
++        lat = lat0 + math.degrees(y / EARTH_RADIUS_M)
++        lon = lon0 + math.degrees(x / (EARTH_RADIUS_M * math.cos(math.radians(lat0))))
++        return lat, lon
++
++
++class LogError(ValueError):
++    """A flight log that the estimator cannot use, with the record and the reason."""
++
++
++def _number(record: dict, name: str, index: int, required: bool = True) -> float | None:
++    value = record.get(name)
++    if value is None:
++        if required:
++            raise LogError(f"Record {index + 1} has no value for {name}. Add it, or drop the record.")
++        return None
++    if isinstance(value, bool) or not isinstance(value, (int, float)):
++        raise LogError(f"Record {index + 1} has {name} = {value!r}, and it must be a number.")
++    if not math.isfinite(value):
++        raise LogError(f"Record {index + 1} has {name} = {value}, and it must be finite.")
++    return float(value)
++
++
++def read_log(
++    records: Iterable[dict],
++    background_ppm: float = 0.0,
++    wind_speed: float = 0.0,
++    wind_from_deg: float = -1.0,
++) -> FlightLog:
++    """Check the records of a flight log and average them into one-second readings.
++
++    The records carry ``t_s``, a position as ``x_m`` and ``y_m`` or as ``lat`` and ``lon``, ``z_m`` and ``ch4_ppm``, and may carry ``wind_speed_mps`` and ``wind_from_deg``. Where a record has no wind, ``wind_speed`` and ``wind_from_deg`` stand in. ``background_ppm`` 0 takes the 10th percentile of the readings as the background.
++    """
++    rows = []
++    use_degrees = None
++    for index, record in enumerate(records):
++        if not isinstance(record, dict):
++            raise LogError(f"Record {index + 1} is not an object with named fields.")
++        if index >= MAX_LOG_READINGS * 20:
++            raise LogError(f"The log has more than {MAX_LOG_READINGS * 20} records. Split the flight into parts.")
++        has_xy = record.get("x_m") is not None and record.get("y_m") is not None
++        has_ll = record.get("lat") is not None and record.get("lon") is not None
++        if use_degrees is None:
++            if not (has_xy or has_ll):
++                raise LogError(f"Record {index + 1} has neither x_m and y_m nor lat and lon.")
++            use_degrees = not has_xy
++        if use_degrees:
++            a, b = _number(record, "lon", index), _number(record, "lat", index)
++            if not (-90 <= b <= 90 and -180 <= a <= 180):
++                raise LogError(f"Record {index + 1} has lat {b} and lon {a}, outside the range of degrees.")
++        else:
++            a, b = _number(record, "x_m", index), _number(record, "y_m", index)
++        t = _number(record, "t_s", index)
++        z = _number(record, "z_m", index)
++        ppm = _number(record, "ch4_ppm", index)
++        ws = _number(record, "wind_speed_mps", index, required=False)
++        wd = _number(record, "wind_from_deg", index, required=False)
++        if ws is None:
++            if wind_speed <= 0:
++                raise LogError(f"Record {index + 1} has no wind_speed_mps. Add it, or give a wind speed for the whole log.")
++            ws = wind_speed
++        if wd is None:
++            if wind_from_deg < 0:
++                raise LogError(f"Record {index + 1} has no wind_from_deg. Add it, or give a wind direction for the whole log.")
++            wd = wind_from_deg
++        if not 0 <= z <= 500:
++            raise LogError(f"Record {index + 1} has z_m = {z}, and the height above ground must lie between 0 and 500 m.")
++        if ppm < 0 or ppm > 10_000:
++            raise LogError(f"Record {index + 1} has ch4_ppm = {ppm}, outside 0 to 10,000 ppm.")
++        if not 0.5 <= ws <= 30:
++            raise LogError(f"Record {index + 1} has a wind speed of {ws} m/s. The plume model needs 0.5 to 30 m/s.")
++        rows.append((t, a, b, z, ppm, ws, wd % 360.0))
++    if len(rows) < 10:
++        raise LogError(f"The log has {len(rows)} usable records, and the estimator needs at least 10.")
++    data = np.array(rows)
++    data = data[np.argsort(data[:, 0], kind="stable")]
++    origin = None
++    if use_degrees:
++        lat0, lon0 = float(data[0, 2]), float(data[0, 1])
++        origin = (lat0, lon0)
++        data[:, 1] = np.radians(data[:, 1] - lon0) * EARTH_RADIUS_M * math.cos(math.radians(lat0))
++        data[:, 2] = np.radians(data[:, 2] - lat0) * EARTH_RADIUS_M
++    # one-second means, as the estimator was tuned for; the wind is averaged as a vector
++    second = np.floor(data[:, 0] - data[0, 0]).astype(int)
++    _, start = np.unique(second, return_index=True)
++    toward = met_from_to_math_toward(data[:, 6])
++    u, v = data[:, 5] * np.cos(toward), data[:, 5] * np.sin(toward)
++    mean = np.add.reduceat
++    count = np.diff(np.append(start, len(second)))
++    cols = [mean(data[:, k], start) / count for k in range(5)] + [mean(u, start) / count, mean(v, start) / count]
++    t, x, y, z, ppm, um, vm = cols
++    if t.size > MAX_LOG_READINGS:
++        raise LogError(f"The log covers {t.size} seconds, more than {MAX_LOG_READINGS}. Split the flight into parts.")
++    if background_ppm <= 0:
++        background_ppm = float(np.percentile(ppm, 10))
++    return FlightLog(t=t - t[0], x=x, y=y, z=z, ppm=ppm - background_ppm, wind_speed=np.hypot(um, vm),
++                     wind_toward=np.arctan2(vm, um), background_ppm=background_ppm, origin=origin)
++
++
++def log_of_mission(platform: str = "multirotor", strategy: str = "lawnmower", seed: int = 1025,
++                   max_time: float = 0.0) -> tuple[list[dict], Scenario]:
++    """A flight log in the format of ``read_log``, flown by the simulator, with the scenario that holds the truth."""
++    check_choice("platform", platform, PLATFORMS)
++    check_choice("strategy", strategy, SEARCHERS)
++    scenario = sample_scenario(platform, int(seed))
++    records: list[dict] = []
++    background = MissionConfig().sensor.background_ppm
++
++    def progress(t, pos, ppm, post, estimator) -> None:
++        row = estimator.log.view()[-1]
++        records.append({
++            "t_s": round(float(t), 2), "x_m": round(float(pos[0]), 2), "y_m": round(float(pos[1]), 2),
++            "z_m": round(float(pos[2]), 2), "ch4_ppm": round(background + float(ppm), 4),
++            "wind_speed_mps": round(float(row[5]), 3),
++            "wind_from_deg": round(float(math_toward_to_met_from(row[6])), 2),
++        })
++
++    run_mission(scenario, strategy, MissionConfig(max_time=float(max_time) or None), progress=progress)
++    return records, scenario
++
++
++def estimate_log(
++    log: FlightLog,
++    stability: str = "D",
++    platform: str = "multirotor",
++    site_margin: float = 50.0,
++    q_min_kgph: float = 0.3,
++    q_max_kgph: float = 500.0,
++    n_particles: int = 4000,
++    seed: int = 0,
++    on_step: Callable[[Step], None] | None = None,
++    stop: Callable[[], bool] | None = None,
++) -> Outcome:
++    """Run the source term estimator over a flight log and return the posterior.
++
++    The prior on the leak position is uniform over the box around the flight path grown by ``site_margin``. ``platform`` picks the outlier scale of the likelihood and the stopping rule of that aircraft in the original, so ``converged`` says whether the posterior is as tight as a search would have required.
++    """
++    check_choice("stability", stability, STABILITY)
++    check_choice("platform", platform, PLATFORMS)
++    check_range("site_margin", site_margin, 0, 5000)
++    check_range("q_min_kgph", q_min_kgph, 0.01, 10_000)
++    check_range("q_max_kgph", q_max_kgph, q_min_kgph * 1.5, 100_000)
++    check_range("n_particles", n_particles, 200, 20_000)
++    prof = PROFILES[platform]
++    prior = Prior(
++        float(log.x.min() - site_margin), float(log.x.max() + site_margin),
++        float(log.y.min() - site_margin), float(log.y.max() + site_margin),
++        log10_q_min=math.log10(q_min_kgph), log10_q_max=math.log10(q_max_kgph),
++    )
++    estimator = SourceTermEstimator(prior, ForwardModel(stability), likelihood_for(prof), n_particles=int(n_particles),
++                                    rng=np.random.default_rng(int(seed)))
++    track: list[Step] = []
++    held, t_converged = 0, None
++    post = estimator.posterior()
++    for i in range(len(log)):
++        if stop is not None and stop():
++            break
++        pos = (float(log.x[i]), float(log.y[i]), float(log.z[i]))
++        estimator.update(float(log.t[i]), pos, float(log.ppm[i]), float(log.wind_speed[i]), float(log.wind_toward[i]))
++        post = estimator.posterior()
++        held = held + 1 if post.position_spread < prof.pos_tol and post.log10_q_std < prof.log10_q_tol else 0
++        if held >= 5 and t_converged is None:
++            t_converged = float(log.t[i])
++        lo, hi = post.q_kgph_ci90
++        step = Step(float(log.t[i]), *pos, float(log.ppm[i]), float(post.mean[IX]), float(post.mean[IY]),
++                    post.position_spread, post.q_kgph_median, lo, hi)
++        track.append(step)
++        if on_step is not None:
++            on_step(step)
++    particles = sample_particles(estimator, 400, seed=int(seed))
++    extra: dict[str, Any] = {"background_ppm": round(log.background_ppm, 4), "stability": stability,
++                             "platform": platform, "prior_box": [round(v, 1) for v in (prior.xmin, prior.xmax,
++                                                                                         prior.ymin, prior.ymax)]}
++    ll = log.to_latlon(float(post.mean[IX]), float(post.mean[IY]))
++    if ll is not None:
++        extra["est_lat"], extra["est_lon"] = round(ll[0], 7), round(ll[1], 7)
++    return Outcome(
++        converged=t_converged is not None, t_end=float(track[-1].t) if track else 0.0, est_x=float(post.mean[IX]),
++        est_y=float(post.mean[IY]), est_h=float(np.median(particles[:, 2])), q_kgph=post.q_kgph_median,
++        q_ci90=post.q_kgph_ci90, spread=post.position_spread, n_readings=len(track), t_converged=t_converged,
++        particles=particles, track=track, extra=extra,
++    )
++
++
++class OnlineEstimator:
++    """The estimator fed one raw reading at a time, as on board, with one-second averaging.
++
++    ``box`` is (x min, x max, y min, y max) in metres, the area that holds the leak. ``background_ppm`` is subtracted from the readings. ``add`` returns a ``Step`` when a one-second window closes, and None otherwise.
++    """
++
++    def __init__(self, box: tuple[float, float, float, float], stability: str = "D", platform: str = "multirotor",
++                 background_ppm: float = 1.95, q_min_kgph: float = 0.3, q_max_kgph: float = 500.0,
++                 n_particles: int = 4000, seed: int = 0):
++        check_choice("stability", stability, STABILITY)
++        check_choice("platform", platform, PLATFORMS)
++        x0, x1, y0, y1 = (float(v) for v in box)
++        if not (x1 - x0 >= 1 and y1 - y0 >= 1):
++            raise ValueError(f"The search box {box} is empty. Give x_max above x_min and y_max above y_min.")
++        if (x1 - x0) * (y1 - y0) > 1e8:
++            raise ValueError("The search box is larger than 10 km by 10 km. Narrow it to the site.")
++        check_range("background_ppm", background_ppm, 0, 1000)
++        check_range("q_min_kgph", q_min_kgph, 0.01, 10_000)
++        check_range("q_max_kgph", q_max_kgph, q_min_kgph * 1.5, 100_000)
++        check_range("n_particles", n_particles, 200, 20_000)
++        self.prof = PROFILES[platform]
++        self.background = float(background_ppm)
++        prior = Prior(x0, x1, y0, y1, log10_q_min=math.log10(q_min_kgph), log10_q_max=math.log10(q_max_kgph))
++        self.estimator = SourceTermEstimator(prior, ForwardModel(stability), likelihood_for(self.prof),
++                                             n_particles=int(n_particles), rng=np.random.default_rng(int(seed)))
++        self.window: list[tuple[float, ...]] = []
++        self.window_second: int | None = None
++        self.t0: float | None = None
++        self.last_t = -math.inf
++        self.track: list[Step] = []
++        self.held = 0
++        self.t_converged: float | None = None
++        self.seed = int(seed)
++
++    def add(self, t: float, x: float, y: float, z: float, ch4_ppm: float, wind_speed: float,
++            wind_from_deg: float) -> Step | None:
++        values = (t, x, y, z, ch4_ppm, wind_speed, wind_from_deg)
++        if not all(isinstance(v, (int, float)) and math.isfinite(v) for v in values):
++            raise ValueError(f"The reading {values} holds a value that is not a finite number.")
++        if t < self.last_t:
++            raise ValueError(f"The reading at t = {t} s comes after one at t = {self.last_t} s. Send them in order.")
++        if not 0.5 <= wind_speed <= 30:
++            raise ValueError(f"The reading at t = {t} s has a wind speed of {wind_speed} m/s. The plume model needs 0.5 to 30 m/s.")
++        self.last_t = t
++        if self.t0 is None:
++            self.t0 = t
++        second = int(math.floor(t - self.t0))
++        step = None
++        if self.window_second is not None and second != self.window_second:
++            step = self.flush()
++        self.window_second = second
++        toward = float(met_from_to_math_toward(wind_from_deg))
++        self.window.append((t, x, y, z, ch4_ppm - self.background, wind_speed * math.cos(toward),
++                            wind_speed * math.sin(toward)))
++        return step
++
++    def flush(self) -> Step | None:
++        """Assimilate the open window, if any, and return the step."""
++        if not self.window:
++            return None
++        w = np.array(self.window)
++        self.window = []
++        t, x, y, z, ppm, u, v = w.mean(axis=0)
++        t = float(t - self.t0)
++        pos = (float(x), float(y), float(z))
++        self.estimator.update(t, pos, float(ppm), float(math.hypot(u, v)), float(math.atan2(v, u)))
++        post = self.estimator.posterior()
++        ok = post.position_spread < self.prof.pos_tol and post.log10_q_std < self.prof.log10_q_tol
++        self.held = self.held + 1 if ok else 0
++        if self.held >= 5 and self.t_converged is None:
++            self.t_converged = t
++        lo, hi = post.q_kgph_ci90
++        step = Step(t, *pos, float(ppm), float(post.mean[IX]), float(post.mean[IY]), post.position_spread,
++                    post.q_kgph_median, lo, hi)
++        self.track.append(step)
++        return step
++
++    def outcome(self) -> Outcome:
++        post = self.estimator.posterior()
++        particles = sample_particles(self.estimator, 400, seed=self.seed)
++        return Outcome(
++            converged=self.t_converged is not None, t_end=self.track[-1].t if self.track else 0.0,
++            est_x=float(post.mean[IX]), est_y=float(post.mean[IY]), est_h=float(np.median(particles[:, 2])),
++            q_kgph=post.q_kgph_median, q_ci90=post.q_kgph_ci90, spread=post.position_spread,
++            n_readings=len(self.track), t_converged=self.t_converged, particles=particles, track=self.track,
++            extra={"background_ppm": self.background},
++        )
++
++
++def score(outcome: Outcome, scenario: Scenario) -> Outcome:
++    """Fill in the truth of a simulated scenario, for a log made by ``log_of_mission``."""
++    s = scenario.source
++    err = math.hypot(outcome.est_x - s.x, outcome.est_y - s.y)
++    return replace(outcome, true_x=s.x, true_y=s.y, true_q_kgph=s.q_kgph, pos_error=err,
++                   success=outcome.converged and err <= scenario.profile.success_radius)
++
++
++# ---------------------------------------------------------------- benchmark
++@dataclass
++class Summary:
++    """Statistics of one strategy over a set of scenarios, defined as in the original."""
++
++    strategy: str
++    n: int
++    localised: float
++    ci_lo: float
++    ci_hi: float
++    confidently_wrong: float
++    t_median: float
++    err_median: float
++    q_factor_median: float
++    q_ci_cover: float
++    flight_km: float
++
++
++def wilson(k: int, n: int, z: float = 1.96) -> tuple[float, float]:
++    """The Wilson score interval of a share k/n."""
++    if n == 0:
++        return float("nan"), float("nan")
++    p = k / n
++    d = 1 + z * z / n
++    c = (p + z * z / (2 * n)) / d
++    h = z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / d
++    return c - h, c + h
++
++
++def summarise(strategy: str, outcomes: list[Outcome]) -> Summary:
++    """Localised means that the search stopped by its own test and the leak lies within the success radius."""
++    n = len(outcomes)
++    ok = [o for o in outcomes if o.success]
++    wrong = [o for o in outcomes if o.converged and not o.success]
++    lo, hi = wilson(len(ok), n)
++
++    def med(values: list[float]) -> float:
++        return float(np.median(values)) if values else float("nan")
++
++    if strategy == "mass_balance":
++        errs = [abs(math.log10(o.extra["mass_balance_q_kgph"] / o.true_q_kgph)) for o in outcomes
++                if o.extra.get("mass_balance_q_kgph", 0) > 0]
++    else:
++        errs = [abs(math.log10(o.q_kgph / o.true_q_kgph)) for o in ok]
++    cover = [o.q_ci90[0] <= o.true_q_kgph <= o.q_ci90[1] for o in ok]
++    return Summary(
++        strategy=strategy, n=n, localised=len(ok) / n if n else float("nan"), ci_lo=lo, ci_hi=hi,
++        confidently_wrong=len(wrong) / n if n else float("nan"), t_median=med([o.t_converged for o in ok]),
++        err_median=med([o.pos_error for o in ok]), q_factor_median=10 ** med(errs) if errs else float("nan"),
++        q_ci_cover=float(np.mean(cover)) if cover else float("nan"), flight_km=med([o.flight_km for o in outcomes]),
++    )
++
++
++def benchmark(platform: str, strategies: Iterable[str], seeds: Iterable[int], run_seed: int = 0,
++              n_particles: int = 4000) -> Iterator[tuple[str, Outcome | Summary]]:
++    """Fly the strategies over the scenarios and yield ``("mission", outcome)`` items and, per strategy, a ``("summary", summary)``."""
++    seeds = list(seeds)
++    for strategy in strategies:
++        outcomes = []
++        for seed in seeds:
++            o = simulate(platform, strategy, seed, run_seed=run_seed, n_particles=n_particles)
++            o.track, o.particles = [], np.zeros((0, 5))
++            outcomes.append(o)
++            yield "mission", o
++        yield "summary", summarise(strategy, outcomes)
++
++
++# ---------------------------------------------------------------- picture
++def mission_picture(outcome: Outcome, title: str = "") -> str:
++    """A map of the flight, the readings, the posterior samples, the estimate and the truth, as a PNG data URI."""
++    import matplotlib
++
++    matplotlib.use("Agg")
++    import matplotlib.pyplot as plt
++
++    fig, ax = plt.subplots(figsize=(6.4, 5.6), dpi=110)
++    try:
++        if outcome.track:
++            x = np.array([s.x for s in outcome.track])
++            y = np.array([s.y for s in outcome.track])
++            ppm = np.array([max(s.ppm, 0.0) for s in outcome.track])
++            ax.plot(x, y, color="#9a9a9a", lw=0.8, zorder=1)
++            sc = ax.scatter(x, y, c=ppm, s=8 + 40 * (ppm / (ppm.max() or 1.0)), cmap="Oranges", zorder=2,
++                            vmin=0, vmax=max(float(np.percentile(ppm, 99)), 0.05))
++            fig.colorbar(sc, ax=ax, shrink=0.8, label="CH₄ enhancement (ppm)")
++            ax.plot(x[0], y[0], marker="^", color="#191919", ms=7, ls="none", label="start", zorder=4)
++        if outcome.particles.size:
++            ax.scatter(outcome.particles[:, IX], outcome.particles[:, IY], s=3, color="#257de0", alpha=0.35,
++                       zorder=3, label="posterior samples")
++        ax.plot(outcome.est_x, outcome.est_y, marker="o", mfc="white", mec="#257de0", mew=2, ms=9, ls="none",
++                label="estimate", zorder=5)
++        if outcome.true_x is not None:
++            ax.plot(outcome.true_x, outcome.true_y, marker="*", color="#d62728", ms=14, ls="none", label="true leak",
++                    zorder=6)
++        ax.set_aspect("equal", adjustable="datalim")
++        ax.set_xlabel("east (m)")
++        ax.set_ylabel("north (m)")
++        ax.legend(loc="best", fontsize=7, frameon=False)
++        ax.set_title(title, fontsize=9, loc="left")
++        for side in ("top", "right"):
++            ax.spines[side].set_visible(False)
++        buf = io.BytesIO()
++        fig.tight_layout()
++        fig.savefig(buf, format="png")
++    finally:
++        plt.close(fig)
++    return "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode()
++
++
++__all__ = [
++    "HELD_OUT_SEEDS", "LOG_FIELDS", "OnlineEstimator", "PLATFORMS", "SEARCHERS", "STABILITY", "STRATEGIES", "FlightLog", "LogError",
++    "Outcome", "Step", "Summary", "benchmark", "estimate_log", "log_of_mission", "mission_picture", "read_log",
++    "sample_particles", "score", "simulate", "summarise", "wilson", "IQ",
++]
+diff --git a/page.py b/page.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..f4215d3c93ee5865f02ece284d96821471533a72
+--- /dev/null
++++ b/page.py
+@@ -0,0 +1,191 @@
++"""The page of PlumeNav Leak Finder, with the settings on the left and the results on the right.
++
++The task in the sidebar chooses between a simulated mission, the estimate from a flight log and the benchmark of the search strategies.
++"""
++
++import json
++
++import perdlit as pl
++
++from workflow import estimate_flight_log, run_benchmark, simulate_mission
++
++PLATFORMS = ["multirotor", "fixedwing"]
++STRATEGIES = ["infotaxis", "entrotaxis", "cast_surge", "lawnmower", "mass_balance"]
++SEARCHERS = ["infotaxis", "entrotaxis", "cast_surge", "lawnmower"]
++LOG_HELP = (
++    "A JSON list of records, one per reading, with t_s (s), x_m and y_m (m east and north of any origin) or lat and "
++    "lon (degrees), z_m (m above ground), ch4_ppm (ppm) and, if known, wind_speed_mps (m/s) and wind_from_deg "
++    "(degrees from north that the wind blows from). tools/to_json.py in the workflow's repository makes one from a "
++    "CSV file."
++)
++BENCHMARK_TEXT = (
++    "Benchmark of the original on 50 held-out multirotor scenarios (seeds 1000 to 1049): infotaxis localised **94 %** "
++    "of leaks (95 % interval 84 to 98 %) in a median 169 s. The simplest search, a lawnmower survey, localised **0 %** "
++    "in 15 min, cast and surge 30 % and Entrotaxis 40 %. For the rate, the mass balance curtain came within a median "
++    "factor of 1.31 of the truth, against 1.15 for infotaxis. On the fixed-wing, Entrotaxis (90 %) and infotaxis (86 %) "
++    "tie. In 6 % of multirotor searches infotaxis stops confidently in the wrong place, and its 90 % interval of the "
++    "rate covers the truth in only 72 % of localised missions."
++)
++
++
++def run_line(run: pl.Run, idle: str) -> None:
++    """The state of a run in words."""
++    if run.state == "running":
++        pl.caption("Running. The charts fill in as the readings arrive.")
++    elif run.state == "error":
++        pl.markdown(f"**The run failed.** `{run.error}`")
++    elif run.state == "done" and run.started_at and run.finished_at:
++        pl.caption(f"Finished in {run.finished_at - run.started_at:.0f} s.")
++    elif run.state == "detached":
++        pl.caption("The page restarted during this run. Run it again for its results.")
++    else:
++        pl.caption(idle)
++
++
++def last_result(run: pl.Run) -> dict | None:
++    rows = [o for o in run.outputs if isinstance(o, (list, tuple)) and o and o[0] == "result"]
++    return json.loads(rows[-1][9]) if rows else None
++
++
++def show_estimate(run: pl.Run, known_truth: bool) -> None:
++    """The metrics, the map and the charts of a mission or a flight log."""
++    a, b, c, d = pl.columns(4)
++    a.metric("Estimated rate (kg/h)", run, field=5, fmt=".2f", where=(0, "result"))
++    b.metric("Position spread (m)", run, field=7, fmt=".1f", where=(0, "step"))
++    c.metric("Time (s)", run, field=1, fmt=".0f", where=(0, "step"))
++    if known_truth:
++        d.metric("Distance to the leak (m)", run, field=4, fmt=".1f", where=(0, "result"))
++    else:
++        d.metric("Readings", len([o for o in run.outputs if o and o[0] == "step"]))
++    result = last_result(run)
++    if result:
++        lo, hi = result["q_ci90"]
++        words = f"The search **{'stopped by its own test' if result['converged'] else 'did not become confident'}**. "
++        words += f"The leak is estimated at x = {result['est_x']:.1f} m, y = {result['est_y']:.1f} m"
++        if "est_lat" in result:
++            words += f" (latitude {result['est_lat']}, longitude {result['est_lon']})"
++        words += f", with a rate of {result['q_kgph']:.2f} kg/h and a 90 % interval of {lo:.2f} to {hi:.2f} kg/h."
++        if result.get("true_q_kgph") is not None:
++            words += (f" The true leak lies at x = {result['true_x']:.1f} m, y = {result['true_y']:.1f} m, with "
++                      f"{result['true_q_kgph']:.2f} kg/h.")
++        if "mass_balance_q_kgph" in result:
++            words += f" The mass balance curtain gives {result['mass_balance_q_kgph']:.2f} kg/h."
++        pl.markdown(words)
++    left, right = pl.columns([1.1, 1])
++    with left:
++        pl.image(run, field=9, where=(0, "picture"), caption="Flight path coloured by methane, posterior samples in blue")
++    with right:
++        pl.line_chart(run, x=1, y=7, where=(0, "step"), labels=["time (s)", "position spread (m)"], y_scale="log",
++                      height=200, key="spread")
++        pl.line_chart(run, x=1, y=8, where=(0, "step"), labels=["time (s)", "median rate (kg/h)"], y_scale="log",
++                      height=200, key="rate")
++        pl.line_chart(run, x=1, y=4, where=(0, "step"), labels=["time (s)", "CH₄ enhancement (ppm)"], height=200,
++                      key="ppm")
++
++
++# --------------------------------------------------------------------- sidebar
++with pl.sidebar:
++    pl.header("Task")
++    task = pl.radio("Task", ["Simulated mission", "My flight log", "Benchmark"], key="task")
++    data = None
++    if task == "Simulated mission":
++        platform = pl.selectbox("Aircraft", PLATFORMS, key="platform")
++        strategy = pl.selectbox("Search strategy", STRATEGIES, key="strategy")
++        seed = pl.number_input("Scenario seed", 0, 2**31 - 1, 1025, 1, key="seed",
++                               help="Fixes the leak, the weather and the plume. Seeds 1000 to 1049 are the held-out scenarios.")
++        run_seed = pl.number_input("Run seed", 0, 2**31 - 1, 0, 1, key="run_seed",
++                                   help="0 keeps the random draws of the published benchmark. Other values change the particles and the planner.")
++        with pl.expander("Estimator"):
++            particles = pl.number_input("Particles", 200, 20000, 4000, 500, key="particles")
++            max_time = pl.number_input("Flight budget (s), 0 for the aircraft's own", 0, 3600, 0, 60, key="max_time")
++    elif task == "My flight log":
++        source = pl.radio("Log", ["Simulated example", "My file"], key="source")
++        if source == "My file":
++            data = pl.get_data("Flight log", type="json", key="log", help=LOG_HELP)
++        else:
++            example_strategy = pl.selectbox("Example flight", SEARCHERS, 3, key="example_strategy")
++            example_seed = pl.number_input("Example scenario seed", 0, 2**31 - 1, 1025, 1, key="example_seed")
++        stability = pl.selectbox("Pasquill stability class", ["A", "B", "C", "D", "E", "F"], 3, key="stability",
++                                 help="A is very unstable (sunny, light wind), D neutral (overcast or windy), F very stable (clear night). The simulated example uses its own class.")
++        log_platform = pl.selectbox("Aircraft type", PLATFORMS, key="log_platform",
++                                    help="Sets the outlier scale of the likelihood and the stopping rule of that aircraft in the original.")
++        with pl.expander("Prior and readings"):
++            margin = pl.number_input("Search margin around the flight (m)", 0, 5000, 50, 10, key="margin")
++            background = pl.number_input("Background CH₄ (ppm), 0 for automatic", 0.0, 1000.0, 0.0, 0.01, key="background")
++            wind_speed = pl.number_input("Wind speed for records without one (m/s)", 0.0, 30.0, 0.0, 0.5, key="wind_speed")
++            wind_from = pl.number_input("Wind from (degrees) for records without one, -1 for none", -1.0, 360.0, -1.0, 5.0,
++                                        key="wind_from")
++            q_min = pl.number_input("Smallest rate (kg/h)", 0.01, 10000.0, 0.3, 0.1, key="q_min")
++            q_max = pl.number_input("Largest rate (kg/h)", 1.0, 100000.0, 500.0, 10.0, key="q_max")
++            log_particles = pl.number_input("Particles", 200, 20000, 4000, 500, key="log_particles")
++    else:
++        bench_platform = pl.selectbox("Aircraft", PLATFORMS, key="bench_platform")
++        chosen = [s for s in STRATEGIES if pl.checkbox(s, s in ("infotaxis", "lawnmower"), key=f"use_{s}")]
++        first_seed = pl.number_input("First seed", 0, 2**31 - 1000, 1000, 1, key="first_seed",
++                                     help="Seeds 1000 to 1049 are the held-out scenarios of the original.")
++        n_scenarios = pl.number_input("Scenarios", 1, 200, 10, 1, key="n_scenarios")
++        bench_run_seed = pl.number_input("Run seed", 0, 2**31 - 1, 0, 1, key="bench_run_seed")
++
++# ------------------------------------------------------------------------ page
++pl.title("PlumeNav Leak Finder")
++pl.markdown(
++    "A drone with a methane analyser and an anemometer looks for a leak and measures its rate. A particle filter weighs "
++    "hypotheses of the leak's position, height and rate and of the error of the wind direction, and an information-seeking "
++    "planner chooses where to fly next. The method is PlumeNav by Murad, tested here on its own plume simulator. It has "
++    "not yet been tested on field data."
++)
++
++if task == "Simulated mission":
++    run = pl.button(
++        "Fly the mission",
++        callable=simulate_mission,
++        kwargs={"platform": platform, "strategy": strategy, "seed": seed, "run_seed": run_seed,
++                "n_particles": particles, "max_time": max_time},
++        key="fly",
++    )
++    run_line(run, "An infotaxis mission takes 5 to 30 s. A search that never becomes confident flies the whole budget and takes up to 2 min.")
++    show_estimate(run, known_truth=True)
++    pl.caption(BENCHMARK_TEXT)
++
++elif task == "My flight log":
++    kwargs = {"stability": stability, "platform": log_platform, "site_margin": margin, "background_ppm": background,
++              "wind_speed": wind_speed, "wind_from_deg": wind_from, "q_min_kgph": q_min, "q_max_kgph": q_max,
++              "n_particles": log_particles}
++    if data is not None:
++        kwargs["data"] = data
++    else:
++        kwargs.update({"example_strategy": example_strategy, "example_seed": example_seed})
++    waiting = source == "My file" and data is None
++    run = pl.button("Estimate the leak", callable=estimate_flight_log, kwargs=kwargs, key="estimate", disabled=waiting)
++    run_line(run, "Choose a file with Flight log in the sidebar to begin." if waiting else
++             "The estimate takes about 5 s per 1,000 one-second readings.")
++    pl.markdown(
++        "The estimator reads the whole log at once and does not plan the flight. On 50 held-out simulated lawnmower "
++        "surveys it placed the leak a median **13.8 m** from the truth, and within 10 m in 32 % of them. The simple "
++        "benchmark, the position of the strongest reading, was a median 54.7 m off and never within 10 m. Readings "
++        "that a planner gathered do better (see Simulated mission)."
++    )
++    show_estimate(run, known_truth=data is None)
++
++else:
++    total = max(1, len(chosen)) * n_scenarios
++    run = pl.button(
++        "Run the benchmark",
++        callable=run_benchmark,
++        kwargs={"platform": bench_platform, "strategies": ",".join(chosen), "first_seed": first_seed,
++                "n_scenarios": n_scenarios, "run_seed": bench_run_seed},
++        key="benchmark",
++        deadline_s=12 * 3600,
++        disabled=not chosen,
++    )
++    run_line(run, f"{total} missions. A multirotor mission takes 3 to 30 s, and one that flies its whole budget up to 2 min.")
++    pl.progress(run, total=total, field=1, where=(0, "mission"))
++    pl.bar_chart(run, x=9, y=2, where=(0, "summary"), labels=["strategy", "share localised"])
++    pl.feed(run, fields=[9, 2, 3, 4, 5, 6, 7, 8], where=(0, "summary"),
++            labels=["strategy", "localised", "95 % low", "95 % high", "confidently wrong", "median time (s)",
++                    "median error (m)", "Q error factor"], key="summaries",
++            empty="The summary of a strategy appears after its last mission.")
++    pl.feed(run, fields=[9, 2, 3, 4, 5, 6, 7, 8], where=(0, "mission"),
++            labels=["mission", "localised", "converged", "error (m)", "end (s)", "Q (kg/h)", "true Q (kg/h)", "flight (km)"],
++            key="missions")
++    pl.markdown(BENCHMARK_TEXT)
+diff --git a/perd.toml b/perd.toml
+new file mode 100644
+index 0000000000000000000000000000000000000000..c26505139ca5ac00770d980980e80d74525b7dfc
+--- /dev/null
++++ b/perd.toml
+@@ -0,0 +1,17 @@
++# PERD's build and Store settings for this workflow.
++# Guide: https://perd.app/docs/workflows/publishing/#compute-class-perdtoml
++
++[compute]
++# small is 2 vCPU and 8 GiB. Measured on two cores, the main operation,
++# simulate_mission, takes 4 s for the infotaxis example (seed 1025) and 9 s
++# for a fixed-wing mission that flies its whole 30 min budget. The default
++# benchmark of 10 infotaxis missions takes 38 s, and the worker peaks near
++# 200 MB. The method is numpy alone and needs no GPU and no disk.
++class = "small"
++
++[workflow]
++summary = "Locate a methane leak and estimate its rate from a drone, with Bayesian source term estimation, information-driven flight planning, a plume simulator and the benchmark of the original against a lawnmower survey and a mass balance curtain."
++tags = ["methane", "emissions", "leak-detection", "uav", "drone", "particle-filter", "infotaxis", "bayesian", "simulation"]
++category = "HSE"
++license = "MIT"
++homepage = "https://github.com/Mechtanium/perd-plumenav"
+diff --git a/plumenav/mission.py b/plumenav/mission.py
+index 56154ef2efdc33f50d8770a784c5d60634602b2b..5382984ff7ae65453000fda7e0254f2e98872445 100644
+--- a/plumenav/mission.py
++++ b/plumenav/mission.py
+@@ -6,6 +6,7 @@ import dataclasses
+ import math
+ import time
+ from collections import deque
++from collections.abc import Callable
+ from dataclasses import dataclass, field
+ 
+ import numpy as np
+@@ -41,6 +42,9 @@ class MissionConfig:
+     record: bool = False
+     snapshot_every: float = 10.0  # s between recorded particle snapshots
+     max_time: float | None = None  # override the profile's flight budget
++    # Seed of the estimator and planner streams. None keeps the streams of the scenario seed, as in the
++    # published benchmark. Another value flies the same world with other particles and planner draws.
++    run_seed: int | None = None
+ 
+ 
+ @dataclass
+@@ -115,7 +119,13 @@ def build_world(scenario: Scenario, cfg: MissionConfig, rng: np.random.Generator
+     return wind, plume
+ 
+ 
+-def run_mission(scenario: Scenario, strategy: str, cfg: MissionConfig | None = None) -> MissionResult:
++def run_mission(
++    scenario: Scenario,
++    strategy: str,
++    cfg: MissionConfig | None = None,
++    progress: Callable[..., None] | None = None,
++) -> MissionResult:
++    """Fly one mission. ``progress(t, position, reading, posterior, estimator)`` is called after each update."""
+     cfg = cfg or MissionConfig()
+     wall0 = time.perf_counter()
+     prof = scenario.profile
+@@ -124,6 +134,9 @@ def run_mission(scenario: Scenario, strategy: str, cfg: MissionConfig | None = N
+     truth_rng, sensor_rng, est_rng, plan_rng = (
+         np.random.default_rng(s) for s in np.random.SeedSequence(scenario.seed).spawn(4)
+     )
++    if cfg.run_seed is not None:
++        streams = np.random.SeedSequence([scenario.seed, cfg.run_seed]).spawn(2)
++        est_rng, plan_rng = (np.random.default_rng(s) for s in streams)
+     wind, plume = build_world(scenario, cfg, truth_rng)
+     anemometer = Anemometer(cfg.anemometer, sensor_rng)
+     sensor = MethaneSensor(cfg.sensor, sensor_rng)
+@@ -222,6 +235,8 @@ def run_mission(scenario: Scenario, strategy: str, cfg: MissionConfig | None = N
+             if converged_count >= cfg.hold_updates and t_converged is None:
+                 t_converged = t
+                 converged = True
++            if progress is not None:
++                progress(t, pbar, zbar, post, estimator)
+             if trace is not None:
+                 trace["traj"].append((t, x, y, z))
+                 trace["meas"].append((t, *pbar, zbar))
+diff --git a/pyproject.toml b/pyproject.toml
+index f659294ba0bc4b04ae2fc37e260be4da87b5443c..3256783bc9f8412218244d8b330cdeb80f1df318 100644
+--- a/pyproject.toml
++++ b/pyproject.toml
+@@ -34,3 +34,13 @@ select = ["E", "F", "I", "UP", "B"]
+ 
+ [tool.pytest.ini_options]
+ testpaths = ["tests"]
++
++[tool.ruff.lint.per-file-ignores]
++# The files of the PERD workflow keep docstrings and messages on single lines.
++"{workflow,page,leak_finder}.py" = ["E501"]
++# user_files.py and the checks of PERD are copied unchanged from other projects.
++"user_files.py" = ["E501", "B905"]
++"tools/*.py" = ["E501"]
++"experiments/perd_offline_logs.py" = ["E501"]
++"tests/test_{leak_finder,workflow,user_files}.py" = ["E501"]
++"tests/test_perd_checks.py" = ["E501", "I001"]
+diff --git a/requirements.txt b/requirements.txt
+new file mode 100644
+index 0000000000000000000000000000000000000000..80975e8087457e4b819559d5f04e799694b47050
+--- /dev/null
++++ b/requirements.txt
+@@ -0,0 +1,6 @@
++# The workflow's own Python dependencies. The build installs perd-worker
++# itself, so it is not listed here. PlumeNav needs numpy alone, and matplotlib
++# draws the map of a mission.
++numpy==2.4.1
++matplotlib==3.11.2
++pillow==13.0.0
+diff --git a/tests/conftest.py b/tests/conftest.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..8982b6e723c8f9c8eb6cfa4a95bdec6838e8abcf
+--- /dev/null
++++ b/tests/conftest.py
+@@ -0,0 +1,5 @@
++import sys
++from pathlib import Path
++
++# The workflow and the page import as top-level modules, as on PERD.
++sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+diff --git a/tests/test_leak_finder.py b/tests/test_leak_finder.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..aff88ad412da32918b06be4b20d8ea9626d06ed2
+--- /dev/null
++++ b/tests/test_leak_finder.py
+@@ -0,0 +1,148 @@
++"""The method of the workflow, without PERD."""
++
++import math
++
++import numpy as np
++import pytest
++
++import leak_finder as lf
++from plumenav import MissionConfig, run_mission, sample_scenario
++
++
++@pytest.fixture(scope="module")
++def example():
++    """The example mission of the original README, multirotor infotaxis on seed 1025."""
++    return lf.simulate("multirotor", "infotaxis", 1025)
++
++
++def test_the_example_mission_of_the_readme_is_reproduced(example):
++    # The README reports a stop after 2.8 min, 2.1 m from the leak, with 13.7 kg/h (90 % interval 11.0-16.7)
++    # against 18.5 kg/h true.
++    assert example.converged and example.success
++    assert example.t_end == pytest.approx(169.0)
++    assert example.pos_error == pytest.approx(2.14, abs=0.05)
++    assert example.q_kgph == pytest.approx(13.7, abs=0.05)
++    assert example.q_ci90[0] == pytest.approx(11.0, abs=0.05)
++    assert example.q_ci90[1] == pytest.approx(16.7, abs=0.05)
++    assert example.true_q_kgph == pytest.approx(18.49, abs=0.01)
++
++
++def test_the_track_streams_one_step_per_second(example):
++    assert len(example.track) == example.n_readings == 169
++    assert [s.t for s in example.track[:3]] == pytest.approx([1.0, 2.0, 3.0])
++    assert example.track[-1].spread < 4.0
++    assert example.particles.shape == (400, 5)
++
++
++def test_run_seed_zero_keeps_the_published_streams_and_other_seeds_change_them():
++    scenario = sample_scenario("multirotor", 1003)
++    original = run_mission(scenario, "infotaxis", MissionConfig(max_time=40))
++    same = lf.simulate("multirotor", "infotaxis", 1003, run_seed=0, max_time=40)
++    other = lf.simulate("multirotor", "infotaxis", 1003, run_seed=7, max_time=40)
++    assert same.est_x == original.est_x and same.q_kgph == original.est_q_kgph
++    assert other.est_x != original.est_x
++
++
++def test_arguments_out_of_range_name_the_problem():
++    with pytest.raises(ValueError, match="platform must be one of"):
++        lf.simulate("helicopter")
++    with pytest.raises(ValueError, match="n_particles must lie between"):
++        lf.simulate(n_particles=10)
++
++
++def test_read_log_averages_to_one_second_and_subtracts_the_background():
++    records = [{"t_s": 0.1 * i, "x_m": float(i), "y_m": 0.0, "z_m": 5.0, "ch4_ppm": 2.0 + (i % 10 == 0),
++                "wind_speed_mps": 3.0, "wind_from_deg": 270.0} for i in range(200)]
++    log = lf.read_log(records, background_ppm=2.0)
++    assert len(log) == 20
++    assert log.ppm[0] == pytest.approx(0.1)
++    assert log.x[0] == pytest.approx(4.5)
++    assert log.wind_speed[0] == pytest.approx(3.0)
++    assert log.wind_toward[0] == pytest.approx(0.0, abs=1e-9)  # from the west means toward the east
++
++
++def test_read_log_converts_degrees_and_fills_in_the_wind():
++    records = [{"t_s": float(i), "lat": 52.0 + 1e-5 * i, "lon": 4.0, "z_m": 5.0, "ch4_ppm": 2.0} for i in range(12)]
++    log = lf.read_log(records, wind_speed=4.0, wind_from_deg=180.0)
++    assert log.y[-1] == pytest.approx(11 * 1e-5 * math.pi / 180 * lf.EARTH_RADIUS_M)
++    assert log.wind_toward[0] == pytest.approx(math.pi / 2)
++    lat, lon = log.to_latlon(0.0, float(log.y[-1]))
++    assert lat == pytest.approx(52.00011) and lon == pytest.approx(4.0)
++
++
++@pytest.mark.parametrize(
++    ("change", "message"),
++    [
++        ({"ch4_ppm": None}, "Record 3 has no value for ch4_ppm"),
++        ({"z_m": "high"}, "Record 3 has z_m = 'high'"),
++        ({"wind_speed_mps": 0.1}, "Record 3 has a wind speed of 0.1"),
++        ({"wind_from_deg": None}, "Record 3 has no wind_from_deg"),
++    ],
++)
++def test_read_log_names_the_wrong_record(change, message):
++    records = [{"t_s": float(i), "x_m": 0.0, "y_m": 0.0, "z_m": 5.0, "ch4_ppm": 2.0, "wind_speed_mps": 3.0,
++                "wind_from_deg": 90.0} for i in range(12)]
++    records[2] = {**records[2], **change}
++    with pytest.raises(lf.LogError, match=message):
++        lf.read_log(records)
++
++
++def test_a_short_log_is_refused():
++    with pytest.raises(lf.LogError, match="at least 10"):
++        lf.read_log([{"t_s": 0.0, "x_m": 0.0, "y_m": 0.0, "z_m": 5.0, "ch4_ppm": 2.0, "wind_speed_mps": 3.0,
++                      "wind_from_deg": 0.0}])
++
++
++def test_the_estimator_finds_the_leak_again_in_the_log_of_a_search():
++    records, scenario = lf.log_of_mission("multirotor", "infotaxis", 1003)
++    out = lf.score(lf.estimate_log(lf.read_log(records), stability=scenario.stability), scenario)
++    assert out.pos_error < 10.0
++    assert out.q_ci90[0] < scenario.source.q_kgph * 1.5 and out.q_ci90[1] > scenario.source.q_kgph / 1.5
++
++
++def test_the_online_estimator_matches_the_log_estimate():
++    records, scenario = lf.log_of_mission("multirotor", "infotaxis", 1010)
++    log = lf.read_log(records, background_ppm=1.95)
++    box = (log.x.min() - 50, log.x.max() + 50, log.y.min() - 50, log.y.max() + 50)
++    online = lf.OnlineEstimator(box, scenario.stability, background_ppm=1.95)
++    for r in records:
++        online.add(r["t_s"], r["x_m"], r["y_m"], r["z_m"], r["ch4_ppm"], r["wind_speed_mps"], r["wind_from_deg"])
++    online.flush()
++    batch = lf.estimate_log(log, stability=scenario.stability)
++    live = online.outcome()
++    assert live.n_readings == batch.n_readings == len(records)
++    assert math.hypot(live.est_x - batch.est_x, live.est_y - batch.est_y) == pytest.approx(0.0, abs=1e-6)
++    assert math.hypot(live.est_x - scenario.source.x, live.est_y - scenario.source.y) < 10.0
++
++
++def test_the_online_estimator_refuses_readings_out_of_order():
++    online = lf.OnlineEstimator((-100, 100, -100, 100))
++    online.add(5.0, 0, 0, 5, 2.0, 3.0, 90.0)
++    with pytest.raises(ValueError, match="Send them in order"):
++        online.add(4.0, 0, 0, 5, 2.0, 3.0, 90.0)
++    with pytest.raises(ValueError, match="search box"):
++        lf.OnlineEstimator((0, 0, 0, 10))
++
++
++def test_summaries_follow_the_definitions_of_the_original():
++    assert lf.wilson(47, 50) == pytest.approx((0.8378, 0.9794), abs=1e-4)
++
++    def outcome(success, converged, err, q=10.0):
++        return lf.Outcome(converged=converged, t_end=100.0, est_x=0, est_y=0, est_h=1, q_kgph=q, q_ci90=(5.0, 20.0),
++                          spread=1, n_readings=100, true_q_kgph=10.0, pos_error=err, success=success,
++                          t_converged=100.0 if converged else None, flight_km=1.0)
++
++    s = lf.summarise("infotaxis", [outcome(True, True, 2.0), outcome(False, True, 30.0), outcome(False, False, 5.0)])
++    assert s.localised == pytest.approx(1 / 3)
++    assert s.confidently_wrong == pytest.approx(1 / 3)
++    assert s.err_median == 2.0 and s.q_factor_median == pytest.approx(1.0) and s.q_ci_cover == 1.0
++
++
++def test_the_picture_is_a_png_data_uri(example):
++    uri = lf.mission_picture(example, "test")
++    assert uri.startswith("data:image/png;base64,") and len(uri) > 10_000
++
++
++def test_the_held_out_seeds_are_those_of_the_original():
++    assert list(lf.HELD_OUT_SEEDS) == list(range(1000, 1050))
++    assert np.isfinite(lf.sample_scenario("fixedwing", 1000).source.q_kgph)
+diff --git a/tests/test_perd_checks.py b/tests/test_perd_checks.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..7d76b5e4b00b1a2a0d9e74994c8056f10ee14892
+--- /dev/null
++++ b/tests/test_perd_checks.py
+@@ -0,0 +1,44 @@
++"""PERD's pre-publish checks, run locally. Copy this file unchanged."""
++
++import tomllib
++from pathlib import Path
++
++from perd_worker.compiler import compile_contract
++
++import workflow
++
++ROOT = Path(__file__).resolve().parents[1]
++
++
++def test_the_operations_compile_as_on_perd():
++    assert workflow.workflow.ops
++    assert compile_contract("rework", workflow.workflow) is not None
++
++
++def test_perd_toml_passes_the_build_schema():
++    data = tomllib.loads((ROOT / "perd.toml").read_text())
++    assert set(data) <= {"compute", "workflow"}
++    assert set(data["compute"]) <= {"class", "disk"}
++    assert data["compute"]["class"] in {"small", "medium", "large", "gpu_t4"}
++    meta = data["workflow"]
++    assert set(meta) <= {"summary", "tags", "category", "license", "homepage"}
++    assert 0 < len(meta["summary"]) <= 500
++    assert len(meta["tags"]) <= 12 and all(len(tag) <= 32 for tag in meta["tags"])
++    assert all(len(meta.get(key, "")) <= 200 for key in ("category", "license", "homepage"))
++
++
++def test_the_requirements_leave_perd_worker_to_the_build():
++    lines = (ROOT / "requirements.txt").read_text().splitlines()
++    assert not any(line.strip().lower().startswith(("perd-worker", "perd_worker")) for line in lines)
++
++
++def test_the_icon_is_within_the_limit():
++    icon = ROOT / "favicon.ico"
++    assert not icon.exists() or icon.stat().st_size <= 256 * 1024
++
++
++def test_the_page_renders_and_runs_an_operation():
++    from perdlit._script import check_page
++
++    summary = check_page("page", "workflow")
++    assert summary["buttons"]
+diff --git a/tests/test_user_files.py b/tests/test_user_files.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..45fcbcfa05661e03818df081d96756bee24780c0
+--- /dev/null
++++ b/tests/test_user_files.py
+@@ -0,0 +1,70 @@
++"""Files of the user's reach the operations as the tables that they check."""
++
++import csv
++import io
++import json
++import subprocess
++import sys
++from pathlib import Path
++
++import pytest
++from perd_worker import WorkflowData
++
++from user_files import csv_text, read_once, table_of
++
++ROOT = Path(__file__).resolve().parents[1]
++
++
++def test_records_become_csv_text_with_all_columns():
++    data = WorkflowData.from_records([{"a": 1.5, "b": "x, y"}, {"a": None, "b": "z", "c": 3}])
++    rows = list(csv.DictReader(io.StringIO(csv_text(data))))
++    assert rows == [{"a": "1.5", "b": "x, y", "c": ""}, {"a": "", "b": "z", "c": "3"}]
++    assert table_of("typed", None) == "typed"
++    assert table_of("typed", data) == csv_text(data)
++
++
++@pytest.mark.parametrize(
++    ("content", "problem"),
++    [
++        ({"a": [1, 2]}, "one JSON document"),
++        ([[1, 2], [3, 4]], "no object with named columns"),
++        ([{"a": {"b": 1}}], "nested value"),
++        ([], "no records"),
++    ],
++)
++def test_a_file_that_is_no_table_is_named_with_its_problem(content, problem):
++    data = WorkflowData.from_bytes(json.dumps(content).encode(), name="mine.json")
++    with pytest.raises(ValueError, match=problem) as error:
++        csv_text(data)
++    assert "mine.json" in str(error.value)
++
++
++def test_a_page_reads_a_file_once_and_keeps_its_problem():
++    state, calls = {}, []
++
++    def read(text):
++        calls.append(text)
++        if "bad" in text:
++            raise ValueError("no such column")
++        return len(text.splitlines())
++
++    first, second = WorkflowData.from_records([{"a": 1}]), WorkflowData.from_records([{"bad": 1}])
++    assert read_once(state, first, read) == read_once(state, first, read) == (2, None)
++    assert read_once(state, second, read) == read_once(state, second, read) == (None, "no such column")
++    assert len(calls) == 2
++
++
++def test_a_long_file_is_refused_before_it_is_read():
++    data = WorkflowData.from_records([{"a": i} for i in range(11)])
++    with pytest.raises(ValueError, match="holds 11 records"):
++        csv_text(data, max_records=10)
++
++
++def test_the_script_makes_a_file_that_reads_as_the_csv_file_did(tmp_path):
++    source = tmp_path / "wells.csv"
++    source.write_text("\ufeffwell;depth;note\nA-1;12.5;\n007;3;ok\n", encoding="utf-8")
++    subprocess.run([sys.executable, str(ROOT / "tools/to_json.py"), str(source)], check=True, capture_output=True)
++    records = json.loads((tmp_path / "wells.json").read_text())
++    assert records == [{"well": "A-1", "depth": 12.5, "note": None}, {"well": "007", "depth": 3, "note": "ok"}]
++    data = WorkflowData.from_file(tmp_path / "wells.json")
++    assert csv_text(data) == "well,depth,note\nA-1,12.5,\n007,3,ok\n"
+diff --git a/tests/test_workflow.py b/tests/test_workflow.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..5fc61522262d0128e8fc1e3bbc7903982f402f22
+--- /dev/null
++++ b/tests/test_workflow.py
+@@ -0,0 +1,135 @@
++"""The operations of the workflow, called as PERD calls them."""
++
++import asyncio
++import json
++
++import pytest
++from perd_worker import WorkflowData
++from perd_worker.compiler import compile_contract
++from perdlit._runs import Run
++from perdlit.results import render
++
++import leak_finder as lf
++import workflow
++
++
++def collect(stream):
++    async def run():
++        return [item async for item in stream]
++
++    return asyncio.run(run())
++
++
++async def feed(rows):
++    for row in rows:
++        yield row
++
++
++def typed(op, rows):
++    types = workflow.workflow.ops[op].output_item_types
++    return all(tuple(type(v) for v in row) == types for row in rows)
++
++
++def test_the_operations_compile_with_all_four_modes():
++    assert compile_contract("plumenav", workflow.workflow) is not None
++    modes = {name: op.mode for name, op in workflow.workflow.ops.items()}
++    assert set(modes.values()) == {"unary", "input_stream", "output_stream", "bi_di"}
++
++
++@pytest.fixture(scope="module")
++def mission():
++    return collect(workflow.simulate_mission(platform="multirotor", strategy="infotaxis", seed=1025))
++
++
++def test_simulate_mission_streams_steps_a_result_and_a_picture(mission):
++    assert typed("simulate_mission", mission)
++    kinds = [row[0] for row in mission]
++    assert kinds.count("step") == 169 and kinds[-2:] == ["result", "picture"]
++    result = mission[-2]
++    assert result[4] == pytest.approx(2.14, abs=0.05) and result[5] == pytest.approx(13.7, abs=0.05)
++    summary = json.loads(result[9])
++    assert summary["converged"] and summary["success"] and summary["strategy"] == "infotaxis"
++    assert mission[-1][9].startswith("data:image/png;base64,")
++
++
++def test_simulate_mission_checks_its_arguments():
++    with pytest.raises(ValueError, match="strategy must be one of"):
++        collect(workflow.simulate_mission(strategy="random"))
++    with pytest.raises(ValueError, match="max_time must lie between"):
++        collect(workflow.simulate_mission(max_time=-5))
++
++
++def test_estimate_flight_log_runs_the_simulated_example():
++    rows = collect(workflow.estimate_flight_log(example_strategy="infotaxis", example_seed=1003, n_particles=2000))
++    assert typed("estimate_flight_log", rows)
++    result = next(row for row in rows if row[0] == "result")
++    assert 0 <= result[4] < 10.0 and result[8] > 0
++
++
++def test_estimate_flight_log_reads_a_file_from_the_file_manager():
++    records, scenario = lf.log_of_mission("multirotor", "infotaxis", 1010)
++    data = WorkflowData.from_records(records)
++    rows = collect(workflow.estimate_flight_log(stability=scenario.stability, data=data))
++    result = next(row for row in rows if row[0] == "result")
++    assert result[4] == -1.0 and result[8] == -1.0  # no truth for a file of the user's
++    est = (result[2] - scenario.source.x) ** 2 + (result[3] - scenario.source.y) ** 2
++    assert est ** 0.5 < 10.0
++
++
++def test_estimate_flight_log_names_a_wrong_record():
++    records = [{"t_s": float(i), "x_m": 0.0, "y_m": 0.0, "z_m": 5.0, "ch4_ppm": 2.0, "wind_speed_mps": 3.0,
++                "wind_from_deg": 90.0} for i in range(20)]
++    records[4]["ch4_ppm"] = "n/a"
++    with pytest.raises(ValueError, match="Record 5 has ch4_ppm"):
++        collect(workflow.estimate_flight_log(data=WorkflowData.from_records(records)))
++
++
++def test_run_benchmark_streams_missions_and_a_summary():
++    rows = collect(workflow.run_benchmark(strategies="infotaxis, mass_balance", first_seed=1003, n_scenarios=1))
++    assert typed("run_benchmark", rows)
++    assert [row[0] for row in rows] == ["mission", "summary", "mission", "summary"]
++    info = rows[1]
++    assert info[9] == "infotaxis" and info[1] == 1.0 and info[2] == 1.0
++    assert rows[3][9] == "mass_balance" and rows[3][8] > 0
++    with pytest.raises(ValueError, match="strategies must be one of"):
++        collect(workflow.run_benchmark(strategies="infotaxis,zigzag"))
++
++
++def test_scenario_info_describes_a_held_out_scenario():
++    info = json.loads(asyncio.run(workflow.scenario_info(platform="multirotor", seed=1025)))
++    assert info["held_out"] and info["q_kgph"] == pytest.approx(18.492, abs=1e-3)
++
++
++@pytest.fixture(scope="module")
++def readings():
++    records, scenario = lf.log_of_mission("multirotor", "infotaxis", 1003)
++    rows = [(r["t_s"], r["x_m"], r["y_m"], r["z_m"], r["ch4_ppm"], r["wind_speed_mps"], r["wind_from_deg"])
++            for r in records]
++    return rows, scenario
++
++
++def test_estimate_readings_returns_the_estimate_as_json(readings):
++    rows, scenario = readings
++    out = json.loads(asyncio.run(workflow.estimate_readings(feed(rows), stability=scenario.stability)))
++    assert ((out["est_x"] - scenario.source.x) ** 2 + (out["est_y"] - scenario.source.y) ** 2) ** 0.5 < 10.0
++    assert out["n_readings"] == len(rows)
++    with pytest.raises(ValueError, match="must have 7 numbers"):
++        asyncio.run(workflow.estimate_readings(feed([(1.0, 2.0)] * 12)))
++
++
++def test_live_estimate_answers_once_per_second(readings):
++    rows, scenario = readings
++    out = collect(workflow.live_estimate(feed(rows), stability=scenario.stability, n_particles=2000))
++    assert len(out) == len(rows)
++    assert typed("live_estimate", out)
++    assert out[-1][3] < out[0][3]  # the spread shrinks
++
++
++def test_the_results_lay_out_with_and_without_outputs(mission):
++    for layout in workflow.workflow.results:
++        empty = Run(id="e", button_id="e", label=layout.operation, state="done")
++        assert render(layout, empty)
++    layout = next(item for item in workflow.workflow.results if item.operation == "simulate_mission")
++    full = Run(id="f", button_id="f", label="simulate_mission", state="done", outputs=list(mission))
++    doc = json.loads(render(layout, full))
++    assert len(doc["visuals"]) >= 8
+diff --git a/tools/to_json.py b/tools/to_json.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..efb124ccdf8d1501c82f207486f18558d5799b4f
+--- /dev/null
++++ b/tools/to_json.py
+@@ -0,0 +1,35 @@
++"""Turn a CSV file into the JSON that PERD's file manager takes.
++
++    python tools/to_json.py wells.csv            # writes wells.json
++    python tools/to_json.py wells.csv data.json
++
++The result is a list of records with the names of the columns. Numbers become JSON numbers, and empty cells become ``null``. The script needs Python alone.
++"""
++
++from __future__ import annotations
++
++import sys
++from pathlib import Path
++
++sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
++
++from user_files import json_text, records_of  # noqa: E402
++
++
++def main(arguments: list[str]) -> None:
++    if not 1 <= len(arguments) <= 2:
++        raise SystemExit(__doc__)
++    source = Path(arguments[0])
++    target = Path(arguments[1]) if len(arguments) > 1 else source.with_suffix(".json")
++    if target.resolve() == source.resolve():
++        raise SystemExit("The result needs another name than the source.")
++    try:
++        records = records_of(source.read_text(encoding="utf-8-sig", errors="replace"))
++    except ValueError as error:
++        raise SystemExit(f"{source}: {error}") from None
++    target.write_text(json_text(records), encoding="utf-8")
++    print(f"{target}: {len(records):,} records with the fields {', '.join(records[0]) if records else 'none'}")
++
++
++if __name__ == "__main__":
++    main(sys.argv[1:])
+diff --git a/user_files.py b/user_files.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..306964202156e0b67ac25dc8823f0cc66cc59f3a
+--- /dev/null
++++ b/user_files.py
+@@ -0,0 +1,108 @@
++"""Tables from PERD's file manager.
++
++The file manager keeps a table as JSON, a list of records with the names of its columns, such as ``[{"depth": 2100.0, "rop": 18.2}, {"depth": 2100.5, "rop": 17.9}]``. The readers of this workflow check CSV text, so :func:`csv_text` writes that text from the records. A file of the user's therefore passes the same checks as a table in a call from Python. ``tools/to_json.py`` turns a CSV file into such a JSON file.
++"""
++
++from __future__ import annotations
++
++import csv
++import io
++import json
++import math
++from collections.abc import Callable
++from typing import Any
++
++#: The most records read as one table. The checks of the workflow set lower limits of their own.
++MAX_RECORDS = 1_000_000
++
++HINT = "tools/to_json.py in this workflow's repository makes one from a CSV file."
++
++
++def csv_text(data: Any, max_records: int = MAX_RECORDS) -> str:
++    """The records of a file as CSV text, with one line per record.
++
++    ``data`` is the ``WorkflowData`` behind a file. The header names all columns that occur, and a missing value or ``null`` leaves its cell empty. A ``ValueError`` names the first problem of the file.
++    """
++    if not data.is_records:
++        raise ValueError(f"{data.name} is one JSON document, and the workflow needs a list of records with named columns. {HINT}")
++    if len(data) > max_records:
++        raise ValueError(f"{data.name} holds {len(data):,} records, and the workflow reads {max_records:,} at most.")
++    columns = list(data.columns)
++    out = io.StringIO()
++    writer = csv.DictWriter(out, fieldnames=columns, restval="", lineterminator="\n")
++    writer.writeheader()
++    for number, record in enumerate(data.records(), 1):
++        if not isinstance(record, dict):
++            raise ValueError(f"Record {number} of {data.name} is no object with named columns. {HINT}")
++        try:
++            writer.writerow(record)
++        except ValueError:
++            # A column that the file's index does not name: a very wide or uneven table.
++            extra = [name for name in record if name not in columns]
++            raise ValueError(f"Record {number} of {data.name} has the unexpected column {extra[0]!r}.") from None
++        for value in record.values():
++            if isinstance(value, (dict, list)):
++                raise ValueError(f"Record {number} of {data.name} holds a nested value. A table has one number or text per column.")
++    if not columns:
++        raise ValueError(f"{data.name} holds no records with named columns. {HINT}")
++    return out.getvalue()
++
++
++def value_of(cell: str | None) -> float | int | str | None:
++    """A cell of a CSV table as a JSON value."""
++    text = (cell or "").strip()
++    if not text or text.lower() in ("nan", "null", "none"):
++        return None
++    # A number with a leading zero, such as 007, is a name.
++    digits = text.lstrip("+-")
++    if len(digits) > 1 and digits[0] == "0" and digits[1].isdigit():
++        return text
++    try:
++        return int(text)
++    except ValueError:
++        pass
++    try:
++        number = float(text)
++    except ValueError:
++        return text
++    return number if math.isfinite(number) else None
++
++
++def records_of(table: str) -> list[dict]:
++    """The records of CSV text. The separator may be a comma, a semicolon or a tab."""
++    lines = table.lstrip("\ufeff").splitlines()
++    first = next((line for line in lines if line.strip()), "")
++    reader = csv.DictReader(lines, delimiter=max(",;\t", key=first.count), skipinitialspace=True)
++    if not reader.fieldnames:
++        raise ValueError("The table is empty.")
++    names = [str(name).strip() for name in reader.fieldnames]
++    if len(set(names)) < len(names) or "" in names:
++        raise ValueError("The first line must give each column a name of its own.")
++    return [{name: value_of(row.get(key)) for name, key in zip(names, reader.fieldnames)} for row in reader]
++
++
++def json_text(records: list) -> str:
++    """Records as a JSON list with one record per line, which the file manager reads piece by piece."""
++    return "[\n" + ",\n".join(json.dumps(r, ensure_ascii=False, allow_nan=False) for r in records) + "\n]\n"
++
++
++def read_once(state: Any, data: Any, read: Callable[[str], Any], key: str = "own file") -> tuple[Any, str | None]:
++    """``(what read makes of the file's table, None)``, or ``(None, the problem)`` for the file's owner.
++
++    A page runs again on all interactions, so ``state``, its session state, keeps the answer until another file is chosen. A file that cannot be reached for now is asked for again on the next run.
++    """
++    kept = state.get(key)
++    if kept is None or kept[0] is not data:
++        try:
++            kept = (data, read(csv_text(data)), None)
++        except ValueError as error:
++            kept = (data, None, str(error))
++        except RuntimeError as error:  # DataError, from the file manager
++            return None, str(error)
++        state[key] = kept
++    return kept[1], kept[2]
++
++
++def table_of(table: str, data: Any) -> str:
++    """The text of a call: that of the user's file if one came with it, else ``table``."""
++    return table if data is None else csv_text(data)
+diff --git a/workflow.py b/workflow.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..5a467fb56e7e735d9665466e4343c4210c54635b
+--- /dev/null
++++ b/workflow.py
+@@ -0,0 +1,402 @@
++"""PlumeNav Leak Finder as a PERD workflow.
++
++Three streaming operations and one quick one serve the method of Murad's PlumeNav, which lives in ``plumenav/`` and ``leak_finder.py``.
++
++- ``simulate_mission`` flies a simulated drone to a methane leak and streams its estimate after each one-second reading.
++- ``estimate_flight_log`` runs the Bayesian source term estimator over a flight log from PERD's file manager, or over a simulated example log.
++- ``run_benchmark`` flies search strategies over the held-out scenarios of the original and summarises the share of leaks localised.
++- ``estimate_readings`` takes a stream of readings and returns the estimate as JSON text.
++- ``live_estimate`` answers a stream of raw readings with the estimate after each second, as on board a drone.
++- ``scenario_info`` describes a simulated scenario without flying it.
++
++The output streams of the first three carry rows of ten fields, ``(kind, a, b, c, d, e, f, g, h, text)``, where field 0 names the kind and the docstrings of the operations name the other fields.
++"""
++
++from __future__ import annotations
++
++import asyncio
++import json
++import math
++import threading
++from collections.abc import AsyncIterator, Callable
++from typing import Any
++
++from perd_worker import WorkflowData, WorkflowStreamInput, WorkflowStreamOutput, workflow
++
++Row = tuple[str, float, float, float, float, float, float, float, float, str]
++
++
++class _Stopped(Exception):
++    """The caller cancelled the job."""
++
++
++async def _stream(work: Callable[[Callable[[Row], None], Callable[[], bool]], None]) -> AsyncIterator[Row]:
++    """Run ``work(emit, stopped)`` in a thread and yield the rows it emits, so the worker stays responsive."""
++    loop = asyncio.get_running_loop()
++    queue: asyncio.Queue[Any] = asyncio.Queue()
++    cancelled = threading.Event()
++    finished = object()
++
++    def emit(row: Row) -> None:
++        if cancelled.is_set():
++            raise _Stopped()
++        loop.call_soon_threadsafe(queue.put_nowait, row)
++
++    def run() -> None:
++        try:
++            work(emit, cancelled.is_set)
++        except _Stopped:
++            pass
++        finally:
++            if not cancelled.is_set():
++                loop.call_soon_threadsafe(queue.put_nowait, finished)
++
++    task = asyncio.ensure_future(asyncio.to_thread(run))
++    try:
++        while (item := await queue.get()) is not finished:
++            yield item
++        await task  # raises the error of the thread, if any
++    finally:
++        cancelled.set()
++
++
++def _num(value: float | None) -> float:
++    """A finite float for a stream field, with -1 for an unknown value."""
++    if value is None or not math.isfinite(value):
++        return -1.0
++    return float(value)
++
++
++def _row(kind: str, *values: Any) -> Row:
++    """A stream row with plain Python floats, as the contract of the operation requires."""
++    *numbers, text = values
++    return (kind, *(float(v) for v in numbers), str(text))
++
++
++def _step_row(step: Any) -> Row:
++    return _row("step", step.t, step.x, step.y, step.ppm, step.est_x, step.est_y, step.spread, step.q_kgph, "")
++
++
++def _result_row(outcome: Any) -> Row:
++    return _row("result", outcome.t_end, outcome.est_x, outcome.est_y, _num(outcome.pos_error), outcome.q_kgph,
++            outcome.q_ci90[0], outcome.q_ci90[1], _num(outcome.true_q_kgph), json.dumps(outcome.summary()))
++
++
++@workflow.output_stream
++async def simulate_mission(
++    platform: str = "multirotor",
++    strategy: str = "infotaxis",
++    seed: int = 1025,
++    run_seed: int = 0,
++    n_particles: int = 4000,
++    max_time: float = 0.0,
++) -> WorkflowStreamOutput[str, float, float, float, float, float, float, float, float, str]:
++    """Fly one simulated mission to a methane leak and stream the estimate.
++
++    ``platform`` is ``multirotor`` (300 m site, leaks of 1 to 30 kg/h, 15 min battery) or ``fixedwing`` (1 km block, 30 to 400 kg/h, 30 min). ``strategy`` is ``infotaxis``, ``entrotaxis``, ``cast_surge``, ``lawnmower`` or ``mass_balance``. ``seed`` fixes the leak, the weather and the plume, and ``run_seed`` 0 keeps the random streams of the published benchmark. ``max_time`` 0 keeps the flight budget of the platform.
++
++    - ``("step", t s, x m, y m, CH4 enhancement ppm, estimated x m, estimated y m, position spread m, median Q kg/h, "")``
++    - ``("result", end s, estimated x m, estimated y m, error m, median Q kg/h, Q 5 % kg/h, Q 95 % kg/h, true Q kg/h, JSON)``
++    - ``("picture", 0, 0, 0, 0, 0, 0, 0, 0, PNG data URI)``
++    """
++    import leak_finder as lf
++
++    lf.check_choice("platform", platform, lf.PLATFORMS)
++    lf.check_choice("strategy", strategy, lf.STRATEGIES)
++    lf.check_range("seed", seed, 0, 2**31 - 1)
++    lf.check_range("run_seed", run_seed, 0, 2**31 - 1)
++    lf.check_range("n_particles", n_particles, 200, 20_000)
++    lf.check_range("max_time", max_time, 0, 3600)
++
++    def work(emit: Callable[[Row], None], stopped: Callable[[], bool]) -> None:
++        outcome = lf.simulate(platform, strategy, seed, run_seed, n_particles, max_time,
++                              on_step=lambda s: emit(_step_row(s)))
++        emit(_result_row(outcome))
++        label = f"{platform}, {strategy}, seed {seed}: error {outcome.pos_error:.1f} m after {outcome.t_end:.0f} s"
++        emit(("picture", 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, lf.mission_picture(outcome, label)))
++
++    async for row in _stream(work):
++        yield row
++
++
++def _report_mission(run: Any, distance_label: str) -> None:
++    import perdlit as pl
++
++    results = [o for o in run.outputs if isinstance(o, (list, tuple)) and o and o[0] == "result"]
++    with pl.cell(1, 1, width=3, height=2):
++        pl.metric("Estimated rate (kg/h)", run, field=5, fmt=".2f", where=(0, "result"))
++    with pl.cell(4, 1, width=3, height=2):
++        pl.metric(distance_label, run, field=4, fmt=".1f", where=(0, "result"))
++    with pl.cell(7, 1, width=3, height=2):
++        pl.metric("Time (s)", run, field=1, fmt=".0f", where=(0, "result"))
++    with pl.cell(10, 1, width=3, height=2):
++        pl.metric("True rate (kg/h)", run, field=8, fmt=".2f", where=(0, "result"))
++    with pl.cell(1, 3, width=6, height=7):
++        pl.image(run, field=9, where=(0, "picture"), caption="Flight, readings, posterior samples and estimate")
++    with pl.cell(7, 3, width=6, height=4):
++        pl.line_chart(run, x=1, y=7, where=(0, "step"), labels=["time (s)", "position spread (m)"], y_scale="log")
++    with pl.cell(7, 7, width=6, height=3):
++        pl.line_chart(run, x=1, y=8, where=(0, "step"), labels=["time (s)", "median Q (kg/h)"], y_scale="log")
++    with pl.cell(1, 10, width=12, height=2):
++        if results:
++            s = json.loads(results[-1][9])
++            pl.markdown(
++                f"Converged **{s.get('converged')}**, 90 % interval of Q {s['q_ci90'][0]:.2f} to {s['q_ci90'][1]:.2f} kg/h, "
++                f"{s.get('n_readings')} readings. -1 marks a value that is unknown for a real flight log."
++            )
++        else:
++            pl.caption("The run left no result.")
++    with pl.cell(1, 12, width=12, height=2):
++        pl.caption(
++            "Benchmark of the original on 50 held-out multirotor scenarios: infotaxis localised 94 % of leaks in a median "
++            "169 s, against 0 % for a lawnmower survey and 30 % for cast and surge. The mass balance curtain sizes leaks "
++            "within a median factor of 1.31, against 1.15 for infotaxis."
++        )
++
++
++@workflow.result(simulate_mission, title="Simulated leak search", columns=12)
++def report_mission(run: Any) -> None:
++    _report_mission(run, "Distance to the leak (m)")
++
++
++@workflow.output_stream
++async def estimate_flight_log(
++    stability: str = "D",
++    platform: str = "multirotor",
++    site_margin: float = 50.0,
++    background_ppm: float = 0.0,
++    wind_speed: float = 0.0,
++    wind_from_deg: float = -1.0,
++    q_min_kgph: float = 0.3,
++    q_max_kgph: float = 500.0,
++    n_particles: int = 4000,
++    seed: int = 0,
++    example_strategy: str = "lawnmower",
++    example_seed: int = 1025,
++    data: WorkflowData = None,
++) -> WorkflowStreamOutput[str, float, float, float, float, float, float, float, float, str]:
++    """Locate a methane leak and estimate its rate from a flight log, with the source term estimator alone.
++
++    ``data`` is a JSON list of records with ``t_s`` (s), a position as ``x_m`` and ``y_m`` (m east and north) or as ``lat`` and ``lon`` (degrees), ``z_m`` (m above ground), ``ch4_ppm`` (ppm) and, if known, ``wind_speed_mps`` (m/s) and ``wind_from_deg`` (degrees from north the wind blows from). Readings are averaged to one second. ``wind_speed`` and ``wind_from_deg`` stand in for a record without wind, and ``background_ppm`` 0 takes the 10th percentile of the readings. ``stability`` is the Pasquill class A to F. The leak is looked for in the box around the flight grown by ``site_margin`` m. Without ``data`` the simulator flies ``example_strategy`` on scenario ``example_seed`` and the truth is known.
++
++    - ``("step", t s, x m, y m, enhancement ppm, estimated x m, estimated y m, position spread m, median Q kg/h, "")``
++    - ``("result", end s, estimated x m, estimated y m, error m or -1, median Q kg/h, Q 5 % kg/h, Q 95 % kg/h, true Q kg/h or -1, JSON)``
++    - ``("picture", 0, 0, 0, 0, 0, 0, 0, 0, PNG data URI)``
++    """
++    import leak_finder as lf
++
++    lf.check_choice("stability", stability, lf.STABILITY)
++    lf.check_choice("platform", platform, lf.PLATFORMS)
++    lf.check_range("background_ppm", background_ppm, 0, 1000)
++    lf.check_range("wind_speed", wind_speed, 0, 30)
++    lf.check_range("wind_from_deg", wind_from_deg, -1, 360)
++    lf.check_range("seed", seed, 0, 2**31 - 1)
++    lf.check_choice("example_strategy", example_strategy, lf.SEARCHERS)
++    lf.check_range("example_seed", example_seed, 0, 2**31 - 1)
++
++    def work(emit: Callable[[Row], None], stopped: Callable[[], bool]) -> None:
++        scenario = None
++        if data is None:
++            records, scenario = lf.log_of_mission(platform, example_strategy, example_seed)
++            log = lf.read_log(records)
++            stab = scenario.stability
++        else:
++            log = lf.read_log(data.records(), background_ppm, wind_speed, wind_from_deg)
++            stab = stability
++        outcome = lf.estimate_log(log, stab, platform, site_margin, q_min_kgph, q_max_kgph, n_particles, seed,
++                                  on_step=lambda s: emit(_step_row(s)), stop=stopped)
++        if scenario is not None:
++            outcome = lf.score(outcome, scenario)
++            outcome.extra["example"] = f"{platform} {example_strategy} seed {example_seed}"
++        emit(_result_row(outcome))
++        label = f"Flight log, {len(log)} one-second readings, class {stab}"
++        emit(("picture", 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, lf.mission_picture(outcome, label)))
++
++    async for row in _stream(work):
++        yield row
++
++
++@workflow.result(estimate_flight_log, title="Leak estimate from a flight log", columns=12)
++def report_log(run: Any) -> None:
++    _report_mission(run, "Distance to the leak (m)")
++
++
++def _mission_row(index: int, o: Any) -> Row:
++    return _row("mission", index, float(bool(o.success)), float(bool(o.converged)), _num(o.pos_error), o.t_end,
++            o.q_kgph, _num(o.true_q_kgph), _num(o.flight_km), f"{o.extra['strategy']} seed {o.extra['seed']}")
++
++
++def _summary_row(s: Any) -> Row:
++    return _row("summary", s.n, s.localised, s.ci_lo, s.ci_hi, s.confidently_wrong, _num(s.t_median),
++            _num(s.err_median), _num(s.q_factor_median), s.strategy)
++
++
++@workflow.output_stream
++async def run_benchmark(
++    platform: str = "multirotor",
++    strategies: str = "infotaxis,lawnmower",
++    first_seed: int = 1000,
++    n_scenarios: int = 10,
++    run_seed: int = 0,
++    n_particles: int = 4000,
++) -> WorkflowStreamOutput[str, float, float, float, float, float, float, float, float, str]:
++    """Fly search strategies over seeded scenarios and summarise them as the original does.
++
++    ``strategies`` is a comma-separated list of ``infotaxis``, ``entrotaxis``, ``cast_surge``, ``lawnmower`` and ``mass_balance``. Seeds 1000 to 1049 are the held-out scenarios of the original, whose parameters were tuned on seeds 1 to 16. A mission is localised when the search stops by its own test with the leak inside the success radius (10 m for the multirotor, 40 m for the fixed-wing).
++
++    - ``("mission", number, localised 0 or 1, converged 0 or 1, error m, end s, median Q kg/h, true Q kg/h, flight km, "strategy seed N")``
++    - ``("summary", missions, share localised, 95 % low, 95 % high, share confidently wrong, median time s, median error m, median Q error factor, strategy)``
++    """
++    import leak_finder as lf
++
++    lf.check_choice("platform", platform, lf.PLATFORMS)
++    names = [s.strip() for s in strategies.split(",") if s.strip()]
++    if not names:
++        raise ValueError("strategies is empty. Name one or more of " + ", ".join(lf.STRATEGIES) + ".")
++    for name in names:
++        lf.check_choice("strategies", name, lf.STRATEGIES)
++    lf.check_range("first_seed", first_seed, 0, 2**31 - 1000)
++    lf.check_range("n_scenarios", n_scenarios, 1, 200)
++    lf.check_range("run_seed", run_seed, 0, 2**31 - 1)
++    lf.check_range("n_particles", n_particles, 200, 20_000)
++    seeds = range(int(first_seed), int(first_seed) + int(n_scenarios))
++
++    def work(emit: Callable[[Row], None], stopped: Callable[[], bool]) -> None:
++        index = 0
++        for kind, item in lf.benchmark(platform, names, seeds, run_seed, n_particles):
++            if kind == "mission":
++                index += 1
++                emit(_mission_row(index, item))
++            else:
++                emit(_summary_row(item))
++
++    async for row in _stream(work):
++        yield row
++
++
++@workflow.result(run_benchmark, title="Search strategy benchmark", columns=12)
++def report_benchmark(run: Any) -> None:
++    import perdlit as pl
++
++    summaries = [o for o in run.outputs if isinstance(o, (list, tuple)) and o and o[0] == "summary"]
++    with pl.cell(1, 1, width=12, height=4):
++        pl.bar_chart(run, x=9, y=2, where=(0, "summary"), labels=["strategy", "share localised"])
++    with pl.cell(1, 5, width=12, height=5):
++        rows = [
++            {"strategy": s[9], "missions": int(s[1]), "localised": f"{100 * s[2]:.0f} %",
++             "95 % interval": f"{100 * s[3]:.0f} to {100 * s[4]:.0f} %", "confidently wrong": f"{100 * s[5]:.0f} %",
++             "median time (s)": "n/a" if s[6] < 0 else f"{s[6]:.0f}", "median error (m)": "n/a" if s[7] < 0 else f"{s[7]:.1f}",
++             "Q error factor": "n/a" if s[8] < 0 else f"{s[8]:.2f}"}
++            for s in summaries
++        ]
++        if rows:
++            pl.table(rows)
++        else:
++            pl.caption("The run left no summary.")
++    with pl.cell(1, 10, width=12, height=4):
++        pl.feed(run, fields=[9, 2, 4, 5, 6, 7], where=(0, "mission"),
++                labels=["mission", "localised", "error (m)", "end (s)", "Q (kg/h)", "true Q (kg/h)"])
++    with pl.cell(1, 14, width=12, height=2):
++        pl.caption(
++            "Published on seeds 1000 to 1049 (multirotor): infotaxis 94 %, Entrotaxis 40 %, cast and surge 30 % and "
++            "lawnmower 0 % localised. Fixed-wing: infotaxis 86 %, Entrotaxis 90 %, cast and surge 70 %, lawnmower 16 %."
++        )
++
++
++@workflow.unary
++async def scenario_info(platform: str = "multirotor", seed: int = 1025) -> str:
++    """The leak, the weather and the launch point of a simulated scenario, as JSON text, without flying it."""
++    import leak_finder as lf
++
++    lf.check_choice("platform", platform, lf.PLATFORMS)
++    lf.check_range("seed", seed, 0, 2**31 - 1)
++    s = lf.sample_scenario(platform, int(seed))
++    return json.dumps({
++        "platform": platform, "seed": int(seed), "leak_x_m": round(s.source.x, 2), "leak_y_m": round(s.source.y, 2),
++        "leak_height_m": round(s.source.z, 2), "q_kgph": round(s.source.q_kgph, 3), "stability": s.stability,
++        "wind_speed_mps": round(s.wind_speed, 2), "wind_from_deg": round(s.wind_from_deg, 1),
++        "start_x_m": round(s.start[0], 1), "start_y_m": round(s.start[1], 1),
++        "held_out": int(seed) in lf.HELD_OUT_SEEDS,
++    })
++
++
++READING_HELP = "(t s, x m east, y m north, z m above ground, CH4 ppm, wind speed m/s, wind from degrees)"
++
++
++def _reading(item: Any) -> tuple[float, ...]:
++    values = tuple(item) if isinstance(item, (list, tuple)) else ()
++    if len(values) != 7:
++        raise ValueError(f"A reading must have 7 numbers {READING_HELP}, and {item!r} does not.")
++    try:
++        return tuple(float(v) for v in values)
++    except (TypeError, ValueError):
++        raise ValueError(f"The reading {item!r} holds a value that is not a number. Readings are {READING_HELP}.") from None
++
++
++@workflow.input_stream
++async def estimate_readings(
++    readings: WorkflowStreamInput[float, float, float, float, float, float, float],
++    x_min: float = -150.0,
++    x_max: float = 150.0,
++    y_min: float = -150.0,
++    y_max: float = 150.0,
++    stability: str = "D",
++    platform: str = "multirotor",
++    background_ppm: float = 1.95,
++    n_particles: int = 4000,
++    seed: int = 0,
++) -> str:
++    """Locate a leak from a stream of readings ``(t s, x m, y m, z m, CH4 ppm, wind speed m/s, wind from degrees)``.
++
++    The leak is looked for in the box from ``x_min`` to ``x_max`` and ``y_min`` to ``y_max`` (m). Readings are averaged to one second and ``background_ppm`` is subtracted. The result is JSON text with the estimated position, the median rate and its 90 % interval in kg/h, the position spread in m and whether the posterior met the stopping rule of the aircraft.
++    """
++    import leak_finder as lf
++
++    online = lf.OnlineEstimator((x_min, x_max, y_min, y_max), stability, platform, background_ppm,
++                                n_particles=n_particles, seed=seed)
++    rows = [_reading(item) async for item in readings]
++    if len(rows) < 10:
++        raise ValueError(f"The stream has {len(rows)} readings, and the estimator needs at least 10.")
++
++    def work() -> str:
++        for row in rows:
++            online.add(*row)
++        online.flush()
++        return json.dumps(online.outcome().summary())
++
++    return await asyncio.to_thread(work)
++
++
++@workflow.bi_di
++async def live_estimate(
++    readings: WorkflowStreamInput[float, float, float, float, float, float, float],
++    x_min: float = -150.0,
++    x_max: float = 150.0,
++    y_min: float = -150.0,
++    y_max: float = 150.0,
++    stability: str = "D",
++    platform: str = "multirotor",
++    background_ppm: float = 1.95,
++    n_particles: int = 4000,
++    seed: int = 0,
++) -> WorkflowStreamOutput[float, float, float, float, float, float, float, bool]:
++    """Estimate a leak live from raw readings ``(t s, x m, y m, z m, CH4 ppm, wind speed m/s, wind from degrees)``.
++
++    The readings are averaged over one-second windows. After each window the answer is ``(t s, estimated x m, estimated y m, position spread m, median Q kg/h, Q 5 % kg/h, Q 95 % kg/h, converged)``, where converged says that the posterior has met the stopping rule of the aircraft for five seconds.
++    """
++    import leak_finder as lf
++
++    online = lf.OnlineEstimator((x_min, x_max, y_min, y_max), stability, platform, background_ppm,
++                                n_particles=n_particles, seed=seed)
++
++    def answer(step: Any) -> tuple:
++        numbers = (step.t, step.est_x, step.est_y, step.spread, step.q_kgph, step.q_lo, step.q_hi)
++        return (*(float(v) for v in numbers), online.t_converged is not None)
++
++    async for item in readings:
++        step = await asyncio.to_thread(online.add, *_reading(item))
++        if step is not None:
++            yield answer(step)
++    step = await asyncio.to_thread(online.flush)
++    if step is not None:
++        yield answer(step)
