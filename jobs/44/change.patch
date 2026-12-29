@@ -1,0 +1,3396 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..30b18a6b8995a5f562efc77410d7c8f7dd6af4eb
+--- /dev/null
++++ b/CHANGELOG.md
+@@ -0,0 +1,9 @@
++# Changelog
++
++## 0.1.0
++
++- First version as a PERD workflow, built on scikit-maad by the scikit-maad developers at commit e1727fb.
++- `soundscape_indices` computes 60 acoustic indices per segment of a bundled recording or of a recording from the file manager, read in batches.
++- `find_events` finds sound events in the spectrogram and scores them against the manual labels of the original beside an energy benchmark.
++- `reproduce` repeats the 240 values of the stored index tables of the original.
++- `clip_indices` and `live_levels` take streams of samples, and `tools/to_json.py` makes a file for the file manager from a WAV recording.
+diff --git a/README.md b/README.md
+index 93f38eb908e9db05f47b5a8cfb63763fa79bbd58..0077a646f3d87e316c7cbf1e86c6f9d07997ec32 100644
+--- a/README.md
++++ b/README.md
+@@ -1,139 +1,70 @@
++# Soundscape Monitor
+ 
+-<!-- ALL-CONTRIBUTORS-BADGE:START - Do not remove or modify this section -->
+-[![All Contributors](https://img.shields.io/badge/all_contributors-1-orange.svg?style=flat-square)](#contributors-)
+-<!-- ALL-CONTRIBUTORS-BADGE:END -->
+-# scikit-maad
++Soundscape Monitor computes acoustic biodiversity indices and finds sound events in field recordings, for example near a well site, a compressor station or a pipeline route. Repeated recordings show changes in biological sound and in man-made noise over time. The workflow is built on [scikit-maad](https://github.com/scikit-maad/scikit-maad) by Juan Sebastián Ulloa, Sylvain Haupert, Juan Felipe Latorre, Thierry Aubin, Jérôme Sueur and the scikit-maad developers, at commit e1727fb, under the BSD 3-Clause licence.
+ 
+-<div align="center">
+-    <img src="https://raw.githubusercontent.com/scikit-maad/scikit-maad/production/docs/logo/maad_key_visual_blue.png" alt="scikit-maad logo"/>
+-</div>
++## Method
+ 
+-**scikit-maad** is an open source Python package dedicated to the quantitative analysis of environmental audio recordings. This package was designed to 
+-1. load and process digital audio, 
+-2. segment and find regions of interest, 
+-3. compute acoustic features, and 
+-4. estimate sound pressure level. 
++The indices follow the published procedure of scikit-maad. A recording is split into segments of 10 s by default. The workflow computes 16 temporal indices from the waveform and 44 spectral indices from a spectrogram with a Hann window of 1024 points and half overlap. Examples are the acoustic complexity index ACI, the normalized difference soundscape index NDSI, the bioacoustic index BI, the acoustic diversity and evenness indices ADI and AEI, the equivalent sound level LEQt and the number of regions of interest nROI. The NDSI compares the energy in the band of man-made noise with the energy in the band of biological sound.
+ 
+-This workflow opens the possibility to scan large audio datasets and use powerful machine learning techniques, allowing to measure acoustic properties and identify key patterns in all kinds of soundscapes.
++$$\mathrm{NDSI} = \frac{B - A}{B + A}$$
+ 
+-[![PyPI version](https://badge.fury.io/py/scikit-maad.svg)](https://badge.fury.io/py/scikit-maad)
+-[![Project Status: Active – The project has reached a stable, usable state and is being actively developed.](https://www.repostatus.org/badges/latest/active.svg)](https://www.repostatus.org/#active)
+-[![License](https://img.shields.io/badge/License-BSD_3--Clause-blue.svg)](https://opensource.org/licenses/BSD-3-Clause)
+-[![DOI](https://zenodo.org/badge/148142520.svg)](https://zenodo.org/badge/latestdoi/148142520)
+-[![Maintenance](https://img.shields.io/badge/Maintained%3F-yes-green.svg)](https://GitHub.com/Naereen/StrapDown.js/graphs/commit-activity)
+-[![Downloads](https://static.pepy.tech/badge/scikit-maad)](https://pepy.tech/project/scikit-maad)
+-[![Citation Badge](https://api.juleskreuer.eu/citation-badge.php?doi=10.1111/2041-210X.13711)](https://juleskreuer.eu/projekte/citation-badge/)
+-<!--[![Python 3.6](https://img.shields.io/badge/python-3.6-blue.svg)](https://www.python.org/downloads/release/python-360/)-->
++where:
+ 
+-## Operating Systems
++- $A$ is the power in the low band, 0 to 1 kHz by default, where engines and pumps dominate
++- $B$ is the power in the middle band, 1 to 6 kHz by default, where birds and insects dominate
+ 
+-`scikit-maad` seamlessly supports Linux, macOS, and Windows operating systems.
++The event detector of the original removes the median noise in each frequency band of the spectrogram, smooths it, applies a double threshold and keeps connected regions of at least 25 pixels. Its result is a list of boxes in time and frequency.
+ 
+-## Interpreter
++## Operations
+ 
+-The latest version of `scikit-maad` requires one of these interpreters:
++| Operation | Kind | Content |
++| --- | --- | --- |
++| `soundscape_indices` | output stream | 60 indices per segment of a bundled recording or of the user's file, their means, and a check against the stored tables of the original |
++| `find_events` | output stream | Sound events as boxes, the manual labels, and scores against the labels beside the energy benchmark |
++| `reproduce` | output stream | The 240 values of the stored index tables of the original, published and reproduced |
++| `clip_indices` | input stream | The 60 indices of a short clip, from a stream of samples |
++| `live_levels` | two-way stream | The sound level, the temporal entropy and the peak level of live samples, window by window |
++| `describe_recording` | unary | The sampling rate, the duration and the number of labels of a bundled recording |
+ 
+-- Python 3.9, 3.10, 3.11 or 3.12
++The page runs the first three. A first run needs no file, because five recordings of the original come with the workflow. These are a cold forest by day and by night, a rock savanna, a tropical forest in the morning and the song of a spinetail.
+ 
+-## Packages dependency
++## Your own recordings
+ 
+-`scikit-maad` requires these Python packages to run:
++PERD's file manager takes JSON. A recording is a list of records with one sample each, with the fields `time_s` (seconds from the start) and `amplitude` (the sample, between -1 and 1).
+ 
+-- matplotlib >=3.6
+-- numpy >= 1.21
+-- pandas >= 1.5
+-- scikit-image >= 0.23.1
+-- scipy >= 1.8
+-
+-## Installing from PyPI
+-
+-`scikit-maad` is hosted on PyPI. The easiest way to install the package is using `pip` the standard package installer for Python:
+-
+-```bash
+-$ pip install scikit-maad
+-```
+-
+-## Quick start
+-
+-The package is imported as `maad`. To use scikit-maad tools, audio must be loaded as a numpy array. The function `maad.sound.load` is a simple and effective way to load audio from disk. For example, download the [spinetail audio example](https://raw.githubusercontent.com/scikit-maad/scikit-maad/production/data/spinetail.wav) to your working directory. You can load it and then apply any analysis to find regions of interest or characterize your audio signals:
+-
+-```python
+-from maad import sound, rois
+-s, fs = sound.load('spinetail.wav')
+-rois.find_rois_cwt(s, fs, flims=(4500,8000), tlen=2, th=0, display=True)
+-```
+-## For advance users
+-### Installing from source
+-
+-If you are interested in developing new features for `scikit-maad` or working with the latest version, clone and install it:
+-
+-```bash
+-$ git clone https://github.com/scikit-maad/scikit-maad.git
+-$ cd scikit-maad
+-$ pip install --editable .
++```json
++[{"time_s": 0.0, "amplitude": 0.0012}, {"time_s": 0.0000227, "amplitude": -0.0008}]
+ ```
+ 
+-### Running tests
+-
+-Install the test requirements:
+-
+-```bash
+-$ pip install pytest
+-```
+-
+-And run the tests:
+-
+-```bash
+-$ cd scikit-maad
+-$ pytest
+-```
+-
+-## Examples and documentation
+-- See https://scikit-maad.github.io for a complete reference manual and example gallery.
+-
+-Runnin all examples requires to install the following packages :
+-- `scikit-learn`, a popular Python package for machine learning: [link](https://scikit-learn.org/stable/install.html)
+-- `librosa`, a popular package for audio and music analysis: [link](https://librosa.org/doc/latest/install.html)
+-- `tqdm`, a package that provides a fast, extensible progress bar for loops and other iterable tasks: [link](https://pypi.org/project/tqdm/)
+-  
+-- In depth information related to the Multiresolution Analysis of Acoustic Diversity implemented in scikit-maad was published in: Ulloa, J. S., Aubin, T., Llusia, D., Bouveyron, C., & Sueur, J. (2018). [Estimating animal acoustic diversity in tropical environments using unsupervised multiresolution analysis](https://doi.org/10.1016/j.ecolind.2018.03.026). Ecological Indicators, 90, 346–355
+-
+-## Citing this work
++`tools/to_json.py` makes such a file from a WAV recording, for example `python tools/to_json.py site_a.wav --seconds 60`. A minute at 44.1 kHz gives about 2.6 million records and 100 MB, so short parts work best. The sampling rate must be at least 8 kHz, and the times must be evenly spaced. Set the gain of the recorder and the sensitivity of the microphone in the sidebar, since the levels in dB depend on them. The defaults describe the SM4 recorder of the original, with 42 dB of gain and -35 dBV.
+ 
+-If you find `scikit-maad` usefull for your research, please consider citing it as:
++## Evidence
+ 
+-- Ulloa, J. S., Haupert, S., Latorre, J. F., Aubin, T., & Sueur, J. (2021). scikit‐maad: An open‐source and modular toolbox for quantitative soundscape analysis in Python. Methods in Ecology and Evolution, 2041-210X.13711. https://doi.org/10.1111/2041-210X.13711
++- **Reproduction.** The original stores 16 temporal and 44 spectral indices of the first 10 s of four recordings in `tests/data`. The workflow computes all 240 values again with the settings of the original's tests, and the largest relative difference is $4.5 \times 10^{-14}$, in the mean of the waveform MEANt. scikit-maad 1.5.2 from PyPI gives the same values. The original's spectrogram detector with a wavelet filter also reproduces its stored table of four trill boxes exactly.
++- **Benchmark.** The event detector is compared with a simple energy detector, which marks the time spans where the energy of the band lies 6 dB above its median. Both are scored against the manual labels of the original by the area that they share with the labelled boxes, on a grid of 10 ms and 50 Hz.
+ 
+-or use our [citing file](https://raw.githubusercontent.com/scikit-maad/scikit-maad/production/CITATION.bib) for custom citation formats.
++| Recording | Detector F1 | Benchmark F1 | Detector F1, time alone | Benchmark F1, time alone |
++| --- | --- | --- | --- | --- |
++| cold_forest_daylight, 160 labels | 0.77 | 0.09 | 0.90 | 0.09 |
++| spinetail, 18 labels | 0.58 | 0.42 | 0.89 | 0.68 |
+ 
+-## Feedback and contributions
+-Improvements and new features are greatly appreciated. If you would like to contribute submitting issues, developing new features or making improvements to `scikit-maad`, please refer to our [contributors guide](https://raw.githubusercontent.com/scikit-maad/scikit-maad/production/CONTRIBUTING.md). 
+-To create a positive social atmosphere for our community, we ask contributors to adopt and enforce our [code of conduct](https://raw.githubusercontent.com/scikit-maad/scikit-maad/production/CODE_OF_CONDUCT.md).
++- **Held-out data.** The indices fit nothing to the data. The settings of the event detector come from a gallery example of the original on cold_forest_daylight, so spinetail is the held-out recording, where the margin over the benchmark is smaller. With the band limited to 1 to 12 kHz, the detector loses to the benchmark on spinetail (F1 0.24 against 0.59), so the band matters.
++- **Seeds.** Neither method has random initial weights, so the results do not depend on a seed.
+ 
+-## About the project
+-In 2018, we began to translate a set of audio processing functions from Matlab to an open-source programming language, namely, Python. These functions provided the necessary tools to replicate the Multiresolution Analysis of Acoustic Diversity (MAAD), a method to estimate animal acoustic diversity using unsupervised learning (Ulloa et al., 2018). We soon realized that Python provided a suitable environment to extend these core functions and to develop a flexible toolbox for our research. During the past few years, we added over 50 acoustic indices, plus a module to estimate the sound pressure level of audio events. Furthermore, we updated, organized, and fully documented the code to make this development accessible to a much wider audience. This work was initiated by [Juan Sebastian Ulloa](https://www.researchgate.net/profile/Juan_Ulloa), supervised by Jérôme Sueur and Thierry Aubin at the [Muséum National d'Histoire Naturelle](http://isyeb.mnhn.fr/fr) and the [Université Paris Saclay](http://neuro-psi.cnrs.fr/) respectively. Python functions have been added by [Sylvain Haupert](https://www.researchgate.net/profile/Sylvain_Haupert), [Juan Felipe Latorre](https://www.researchgate.net/profile/Juan_Latorre_Gil) ([Universidad Nacional de Colombia](https://unal.edu.co/)) and Juan Sebastián Ulloa ([Instituto de Investigación de Recursos Biológicos Alexander von Humboldt](http://www.humboldt.org.co/)). For an updated list of collaborators, check the [contributors list](https://github.com/scikit-maad/scikit-maad/graphs/contributors).
++## Limits
+ 
+-## License
+-To support reproducible research, the package is released under the [BSD open-source licence](https://raw.githubusercontent.com/scikit-maad/scikit-maad/production/LICENSE.md), which allows unrestricted redistribution for commercial and private use.
++The indices describe sound and not species. Their link with biodiversity differs between habitats and is debated in the literature, so a change in an index calls for a look at the recordings. Wind, rain and the recorder itself change the indices as well. The labels cover two short recordings, so the scores are a rough guide. No recording near an oil and gas facility has been run through the workflow.
+ 
+-## Contributors ✨
++## Data
+ 
+-Thanks goes to these wonderful people ([emoji key](https://allcontributors.org/docs/en/emoji-key)):
++The recordings, the label files and the index tables come from the repository of scikit-maad, which states no terms for them apart from the BSD 3-Clause licence of the code. The workflow does not download recordings from Xeno-Canto. The stored tables in `tests/data` are pickled NumPy arrays, which the workflow never loads. `reference_indices.json` holds their numbers, read from the pickle stream without running it.
+ 
+-<!-- ALL-CONTRIBUTORS-LIST:START - Do not remove or modify this section -->
+-<!-- prettier-ignore-start -->
+-<!-- markdownlint-disable -->
+-<table>
+-  <tbody>
+-    <tr>
+-      <td align="center" valign="top" width="14.28%"><a href="https://github.com/rpetrovska"><img src="https://avatars.githubusercontent.com/u/76253379?v=4?s=100" width="100px;" alt="rpetrovska"/><br /><sub><b>rpetrovska</b></sub></a><br /><a href="https://github.com/scikit-maad/scikit-maad/issues?q=author%3Arpetrovska" title="Bug reports">🐛</a></td>
+-    </tr>
+-  </tbody>
+-</table>
++## Files
+ 
+-<!-- markdownlint-restore -->
+-<!-- prettier-ignore-end -->
++- `soundscape.py` holds the method and imports without PERD. `workflow.py` holds the operations and `page.py` the page.
++- `maad/` is the package of the original, unchanged. It is found first at run time and equals scikit-maad 1.5.2 from PyPI, apart from a fix of the per-bin spectral SNR and the API key of Xeno-Canto.
++- `docs/UPSTREAM_README.md`, `docs/UPSTREAM_requirements.txt` and `docs/upstream_tests/` are the README, the requirements and the tests of the original.
+ 
+-<!-- ALL-CONTRIBUTORS-LIST:END -->
++## Citation
+ 
+-This project follows the [all-contributors](https://github.com/all-contributors/all-contributors) specification. Contributions of any kind welcome!
+\ No newline at end of file
++Ulloa, J. S., Haupert, S., Latorre, J. F., Aubin, T. and Sueur, J. (2021). scikit-maad, an open-source and modular toolbox for quantitative soundscape analysis in Python. Methods in Ecology and Evolution. https://doi.org/10.1111/2041-210X.13711
+diff --git a/docs/UPSTREAM_README.md b/docs/UPSTREAM_README.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..93f38eb908e9db05f47b5a8cfb63763fa79bbd58
+--- /dev/null
++++ b/docs/UPSTREAM_README.md
+@@ -0,0 +1,139 @@
++
++<!-- ALL-CONTRIBUTORS-BADGE:START - Do not remove or modify this section -->
++[![All Contributors](https://img.shields.io/badge/all_contributors-1-orange.svg?style=flat-square)](#contributors-)
++<!-- ALL-CONTRIBUTORS-BADGE:END -->
++# scikit-maad
++
++<div align="center">
++    <img src="https://raw.githubusercontent.com/scikit-maad/scikit-maad/production/docs/logo/maad_key_visual_blue.png" alt="scikit-maad logo"/>
++</div>
++
++**scikit-maad** is an open source Python package dedicated to the quantitative analysis of environmental audio recordings. This package was designed to 
++1. load and process digital audio, 
++2. segment and find regions of interest, 
++3. compute acoustic features, and 
++4. estimate sound pressure level. 
++
++This workflow opens the possibility to scan large audio datasets and use powerful machine learning techniques, allowing to measure acoustic properties and identify key patterns in all kinds of soundscapes.
++
++[![PyPI version](https://badge.fury.io/py/scikit-maad.svg)](https://badge.fury.io/py/scikit-maad)
++[![Project Status: Active – The project has reached a stable, usable state and is being actively developed.](https://www.repostatus.org/badges/latest/active.svg)](https://www.repostatus.org/#active)
++[![License](https://img.shields.io/badge/License-BSD_3--Clause-blue.svg)](https://opensource.org/licenses/BSD-3-Clause)
++[![DOI](https://zenodo.org/badge/148142520.svg)](https://zenodo.org/badge/latestdoi/148142520)
++[![Maintenance](https://img.shields.io/badge/Maintained%3F-yes-green.svg)](https://GitHub.com/Naereen/StrapDown.js/graphs/commit-activity)
++[![Downloads](https://static.pepy.tech/badge/scikit-maad)](https://pepy.tech/project/scikit-maad)
++[![Citation Badge](https://api.juleskreuer.eu/citation-badge.php?doi=10.1111/2041-210X.13711)](https://juleskreuer.eu/projekte/citation-badge/)
++<!--[![Python 3.6](https://img.shields.io/badge/python-3.6-blue.svg)](https://www.python.org/downloads/release/python-360/)-->
++
++## Operating Systems
++
++`scikit-maad` seamlessly supports Linux, macOS, and Windows operating systems.
++
++## Interpreter
++
++The latest version of `scikit-maad` requires one of these interpreters:
++
++- Python 3.9, 3.10, 3.11 or 3.12
++
++## Packages dependency
++
++`scikit-maad` requires these Python packages to run:
++
++- matplotlib >=3.6
++- numpy >= 1.21
++- pandas >= 1.5
++- scikit-image >= 0.23.1
++- scipy >= 1.8
++
++## Installing from PyPI
++
++`scikit-maad` is hosted on PyPI. The easiest way to install the package is using `pip` the standard package installer for Python:
++
++```bash
++$ pip install scikit-maad
++```
++
++## Quick start
++
++The package is imported as `maad`. To use scikit-maad tools, audio must be loaded as a numpy array. The function `maad.sound.load` is a simple and effective way to load audio from disk. For example, download the [spinetail audio example](https://raw.githubusercontent.com/scikit-maad/scikit-maad/production/data/spinetail.wav) to your working directory. You can load it and then apply any analysis to find regions of interest or characterize your audio signals:
++
++```python
++from maad import sound, rois
++s, fs = sound.load('spinetail.wav')
++rois.find_rois_cwt(s, fs, flims=(4500,8000), tlen=2, th=0, display=True)
++```
++## For advance users
++### Installing from source
++
++If you are interested in developing new features for `scikit-maad` or working with the latest version, clone and install it:
++
++```bash
++$ git clone https://github.com/scikit-maad/scikit-maad.git
++$ cd scikit-maad
++$ pip install --editable .
++```
++
++### Running tests
++
++Install the test requirements:
++
++```bash
++$ pip install pytest
++```
++
++And run the tests:
++
++```bash
++$ cd scikit-maad
++$ pytest
++```
++
++## Examples and documentation
++- See https://scikit-maad.github.io for a complete reference manual and example gallery.
++
++Runnin all examples requires to install the following packages :
++- `scikit-learn`, a popular Python package for machine learning: [link](https://scikit-learn.org/stable/install.html)
++- `librosa`, a popular package for audio and music analysis: [link](https://librosa.org/doc/latest/install.html)
++- `tqdm`, a package that provides a fast, extensible progress bar for loops and other iterable tasks: [link](https://pypi.org/project/tqdm/)
++  
++- In depth information related to the Multiresolution Analysis of Acoustic Diversity implemented in scikit-maad was published in: Ulloa, J. S., Aubin, T., Llusia, D., Bouveyron, C., & Sueur, J. (2018). [Estimating animal acoustic diversity in tropical environments using unsupervised multiresolution analysis](https://doi.org/10.1016/j.ecolind.2018.03.026). Ecological Indicators, 90, 346–355
++
++## Citing this work
++
++If you find `scikit-maad` usefull for your research, please consider citing it as:
++
++- Ulloa, J. S., Haupert, S., Latorre, J. F., Aubin, T., & Sueur, J. (2021). scikit‐maad: An open‐source and modular toolbox for quantitative soundscape analysis in Python. Methods in Ecology and Evolution, 2041-210X.13711. https://doi.org/10.1111/2041-210X.13711
++
++or use our [citing file](https://raw.githubusercontent.com/scikit-maad/scikit-maad/production/CITATION.bib) for custom citation formats.
++
++## Feedback and contributions
++Improvements and new features are greatly appreciated. If you would like to contribute submitting issues, developing new features or making improvements to `scikit-maad`, please refer to our [contributors guide](https://raw.githubusercontent.com/scikit-maad/scikit-maad/production/CONTRIBUTING.md). 
++To create a positive social atmosphere for our community, we ask contributors to adopt and enforce our [code of conduct](https://raw.githubusercontent.com/scikit-maad/scikit-maad/production/CODE_OF_CONDUCT.md).
++
++## About the project
++In 2018, we began to translate a set of audio processing functions from Matlab to an open-source programming language, namely, Python. These functions provided the necessary tools to replicate the Multiresolution Analysis of Acoustic Diversity (MAAD), a method to estimate animal acoustic diversity using unsupervised learning (Ulloa et al., 2018). We soon realized that Python provided a suitable environment to extend these core functions and to develop a flexible toolbox for our research. During the past few years, we added over 50 acoustic indices, plus a module to estimate the sound pressure level of audio events. Furthermore, we updated, organized, and fully documented the code to make this development accessible to a much wider audience. This work was initiated by [Juan Sebastian Ulloa](https://www.researchgate.net/profile/Juan_Ulloa), supervised by Jérôme Sueur and Thierry Aubin at the [Muséum National d'Histoire Naturelle](http://isyeb.mnhn.fr/fr) and the [Université Paris Saclay](http://neuro-psi.cnrs.fr/) respectively. Python functions have been added by [Sylvain Haupert](https://www.researchgate.net/profile/Sylvain_Haupert), [Juan Felipe Latorre](https://www.researchgate.net/profile/Juan_Latorre_Gil) ([Universidad Nacional de Colombia](https://unal.edu.co/)) and Juan Sebastián Ulloa ([Instituto de Investigación de Recursos Biológicos Alexander von Humboldt](http://www.humboldt.org.co/)). For an updated list of collaborators, check the [contributors list](https://github.com/scikit-maad/scikit-maad/graphs/contributors).
++
++## License
++To support reproducible research, the package is released under the [BSD open-source licence](https://raw.githubusercontent.com/scikit-maad/scikit-maad/production/LICENSE.md), which allows unrestricted redistribution for commercial and private use.
++
++## Contributors ✨
++
++Thanks goes to these wonderful people ([emoji key](https://allcontributors.org/docs/en/emoji-key)):
++
++<!-- ALL-CONTRIBUTORS-LIST:START - Do not remove or modify this section -->
++<!-- prettier-ignore-start -->
++<!-- markdownlint-disable -->
++<table>
++  <tbody>
++    <tr>
++      <td align="center" valign="top" width="14.28%"><a href="https://github.com/rpetrovska"><img src="https://avatars.githubusercontent.com/u/76253379?v=4?s=100" width="100px;" alt="rpetrovska"/><br /><sub><b>rpetrovska</b></sub></a><br /><a href="https://github.com/scikit-maad/scikit-maad/issues?q=author%3Arpetrovska" title="Bug reports">🐛</a></td>
++    </tr>
++  </tbody>
++</table>
++
++<!-- markdownlint-restore -->
++<!-- prettier-ignore-end -->
++
++<!-- ALL-CONTRIBUTORS-LIST:END -->
++
++This project follows the [all-contributors](https://github.com/all-contributors/all-contributors) specification. Contributions of any kind welcome!
+\ No newline at end of file
+diff --git a/docs/UPSTREAM_requirements.txt b/docs/UPSTREAM_requirements.txt
+new file mode 100644
+index 0000000000000000000000000000000000000000..79ba457e872697f9cde667b3ee73282d060d074a
+--- /dev/null
++++ b/docs/UPSTREAM_requirements.txt
+@@ -0,0 +1,8 @@
++# -- base -- #
++numpy>=1.21
++scipy>=1.8.0
++scikit-image>=0.23.1
++pandas>=1.5
++
++# -- plotting -- #
++matplotlib>=3.6
+diff --git a/docs/upstream_tests/test_acoustic_traits.py b/docs/upstream_tests/test_acoustic_traits.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..d857d0bdc250cbc182f3933c7b5849bf8ecfcb53
+--- /dev/null
++++ b/docs/upstream_tests/test_acoustic_traits.py
+@@ -0,0 +1,21 @@
++"""
++Test module for acoustic traits
++
++"""
++import os
++import numpy as np
++from maad import sound, features
++
++#%% Spectral features
++def test_spectral_features():
++    s, fs = sound.load('./data/spinetail.wav')
++    spectral_features = features.all_spectral_features(s, fs, nperseg=1024, roi=None)
++    EXPECTED_SPECTRAL = np.load(os.path.join('tests','data','spectral_features.npy'))
++    assert np.allclose(spectral_features.values, EXPECTED_SPECTRAL)
++
++#%% Temporal features
++def test_temporal_features():
++    s, fs = sound.load('./data/spinetail.wav')
++    temporal_features = features.all_temporal_features(s, fs)
++    EXPECTED_TEMPORAL = np.load(os.path.join('tests','data','temporal_features.npy'))
++    assert np.allclose(temporal_features.values, EXPECTED_TEMPORAL)
+diff --git a/docs/upstream_tests/test_alpha_indices.py b/docs/upstream_tests/test_alpha_indices.py
+new file mode 100755
+index 0000000000000000000000000000000000000000..c42f9f464e07b8f5733bd68e7eea8d51771219be
+--- /dev/null
++++ b/docs/upstream_tests/test_alpha_indices.py
+@@ -0,0 +1,169 @@
++#!/usr/bin/env python3
++# -*- coding: utf-8 -*-
++"""
++Test module for alpha acoustic indices
++
++"""
++
++import numpy as np
++import os
++import pandas as pd
++from maad import sound, features
++import pytest
++
++#%% Temporal indices
++
++def test_temporal_median():
++    # Compute temporal median
++    s, fs = sound.load('./data/spinetail.wav')
++    temporal_median_index = features.temporal_median(s)
++
++    # Load expected values
++    expected_values = 0.007934564717486147
++
++    assert np.allclose(temporal_median_index, expected_values)
++
++def test_temporal_entropy():
++    # Compute temporal median
++    s, fs = sound.load('./data/spinetail.wav')
++    temporal_entropy_index = features.temporal_entropy(s)
++
++    # Load expected values
++    expected_values = 0.7518917279549968
++
++    assert np.allclose(temporal_entropy_index, expected_values) # type: ignore
++
++def test_temporal_activity():
++    # Compute temporal median
++    s, fs = sound.load('./data/spinetail.wav')
++    temporal_activity_index = features.temporal_activity(s, dB_threshold=6)
++
++    # Load expected values
++    expected_values = (0.36838978015448604, 620, 24.41347313621499)
++
++    assert np.allclose(temporal_activity_index, expected_values) # type: ignore
++
++
++#%% Spectral indices
++
++def test_spectral_entropy():
++    # Compute spectral entropy
++    s, fs = sound.load('./data/cold_forest_daylight.wav')
++    Sxx_power, tn, fn, _ = sound.spectrogram (s, fs)
++    spectral_entropy_indices = features.spectral_entropy(
++        Sxx_power, fn, flim=(2000,10000))
++
++    expected_values = (
++        0.26807540760637083,
++        0.488351529652562,
++        0.24146196318401625,
++        0.2536420606912331,
++        17.580495975968567,
++        3.5452699010615505)
++
++    assert np.allclose(spectral_entropy_indices,expected_values) # type: ignore
++
++#%% Spectro-temporal indices
++
++EXPECTED_VALUES = np.load(os.path.join('tests','data','indices_temporal_values.npy'), allow_pickle=True)
++EXPECTED_NAMES = np.load(os.path.join('tests','data','indices_temporal_names.npy'), allow_pickle=True)
++EXPECTED_DATAFRAME = pd.DataFrame(data=EXPECTED_VALUES, columns=EXPECTED_NAMES)
++
++@pytest.mark.parametrize(
++    "test_filename, expected",
++    [
++        ('cold_forest_daylight.wav',    EXPECTED_DATAFRAME.iloc[[0]]),
++        ('cold_forest_night.wav',       EXPECTED_DATAFRAME.iloc[[1]]),
++        ('rock_savanna.wav',            EXPECTED_DATAFRAME.iloc[[2]]),
++        ('tropical_forest_morning.wav', EXPECTED_DATAFRAME.iloc[[3]]),
++    ]
++)
++
++def test_temporal_alpha_indices(test_filename, expected):
++
++    SENSITIVITY = -35         
++    GAIN = 26+16       
++    THRESHOLD = 3
++    REJECT_DURATION = 0.01
++
++    wave,fs = sound.load(filename = os.path.join('data',test_filename))
++
++    wave = sound.trim(wave, fs, 0, 10)
++
++    output = features.all_temporal_alpha_indices(wave, fs, 
++                                            gain            = GAIN, 
++                                            sensibility     = SENSITIVITY,
++                                            dB_threshold    = THRESHOLD, 
++                                            rejectDuration  = REJECT_DURATION)
++    
++    output.insert(0, "filename", test_filename)
++    
++    for param in list(output) :
++        # test if it's a string
++        if isinstance(expected[param].to_numpy()[0], str) :
++            assert output[param].to_numpy()[0] == expected[param].to_numpy()[0], \
++                '{} : output value {} is not equal to expected value {}'.format(param, output[param].values,expected[param].values)
++        else :
++            assert np.isclose(output[param].to_numpy()[0], expected[param].to_numpy()[0]), \
++                '{} : output value {} is not equal to expected value {}'.format(param, output[param].values,expected[param].values)
++
++
++# %%
++EXPECTED_VALUES = np.load(os.path.join('tests','data','indices_spectral_values.npy'), allow_pickle=True)
++EXPECTED_NAMES = np.load(os.path.join('tests','data','indices_spectral_names.npy'), allow_pickle=True)
++EXPECTED_DATAFRAME = pd.DataFrame(data=EXPECTED_VALUES, columns=EXPECTED_NAMES)
++
++@pytest.mark.parametrize(
++    "test_filename, expected",
++    [
++        ('cold_forest_daylight.wav',    EXPECTED_DATAFRAME.iloc[[0]]),
++        ('cold_forest_night.wav',       EXPECTED_DATAFRAME.iloc[[1]]),
++        ('rock_savanna.wav',            EXPECTED_DATAFRAME.iloc[[2]]),
++        ('tropical_forest_morning.wav', EXPECTED_DATAFRAME.iloc[[3]]),
++    ]
++)
++
++def test_spectral_alpha_indices(test_filename, expected):
++
++    SENSITIVITY = -35         # Sensbility microphone-35dBV (SM4) / -18dBV (Audiomoth)   
++    GAIN = 26+16       # Amplification gain (26dB (SM4 preamplifier))
++    WINDOW = 'hann'
++    N_FFT = 1024
++    FLIM_LOW = [0,1000]
++    FLIM_MED = [1000,6000]
++    FLIM_HIG = [6000,20000]
++    MASK_PARAM1 = 6
++    MASK_PARAM2 = 0.5
++
++    wave,fs = sound.load(filename = os.path.join('data',test_filename))
++
++    wave = sound.trim(wave, fs, 0, 10)
++
++    Sxx_power,tn,fn,ext = sound.spectrogram (wave, fs, 
++                                            window      =WINDOW, 
++                                            nperseg     = N_FFT, 
++                                            noverlap    =N_FFT//2)   
++    
++    output, _ = features.all_spectral_alpha_indices(Sxx_power,
++                                                    tn,fn,
++                                                    flim_low = FLIM_LOW, 
++                                                    flim_mid = FLIM_MED, 
++                                                    flim_hi  = FLIM_HIG, 
++                                                    gain = GAIN, 
++                                                    sensitivity = SENSITIVITY,
++                                                    R_compatible = 'soundecology',
++                                                    mask_param1 = MASK_PARAM1, 
++                                                    mask_param2=MASK_PARAM2)
++    
++    output.insert(0, "filename", test_filename)
++    
++    for param in list(output) :
++        # test if it's a string
++        if isinstance(expected[param].to_numpy()[0], str) :
++            assert output[param].to_numpy()[0] == expected[param].to_numpy()[0], \
++                '{} : output value {} is not equal to expected value {}'.format(param, output[param].values,expected[param].values)
++        else :
++            assert np.isclose(output[param].to_numpy()[0], expected[param].to_numpy()[0]), \
++                '{} : output value {} is not equal to expected value {}'.format(param, output[param].values,expected[param].values)
++
++
+diff --git a/docs/upstream_tests/test_examples.py b/docs/upstream_tests/test_examples.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..c6573fe68a53aeb9cbdb11c3a3917df6b39d5dd2
+--- /dev/null
++++ b/docs/upstream_tests/test_examples.py
+@@ -0,0 +1,54 @@
++#!/usr/bin/env python3
++# -*- coding: utf-8 -*-
++"""
++Test examples
++
++"""
++
++import pathlib
++import runpy
++import pytest
++import os
++
++# sets the backend to 'Agg' which doesn't display plots interactively
++import matplotlib
++matplotlib.use('Agg') 
++
++# don't take into account all the warnings due to not plotting the figures
++@pytest.mark.filterwarnings("ignore:Matplotlib is currently using agg")
++
++# List of scripts to run. 
++# wookpecker_drumming_characteristics.py is not run as it will download mp3 from XC
++@pytest.mark.parametrize(
++    "script",
++    [
++        (pathlib.Path(__file__, '..', '..', 'example_gallery','1_basic','plot_audio_representation.py').resolve()),
++        (pathlib.Path(__file__, '..', '..', 'example_gallery','1_basic','plot_circadian_spectrogram.py').resolve()),
++        (pathlib.Path(__file__, '..', '..', 'example_gallery','1_basic','plot_detection_distance.py').resolve()),
++        (pathlib.Path(__file__, '..', '..', 'example_gallery','1_basic','plot_find_rois_simple.py').resolve()),
++        (pathlib.Path(__file__, '..', '..', 'example_gallery','2_advanced','plot_compare_auto_and_manual_rois_selection.py').resolve()),
++        (pathlib.Path(__file__, '..', '..', 'example_gallery','2_advanced','plot_extract_alpha_indices_multicpu.py').resolve()),
++        (pathlib.Path(__file__, '..', '..', 'example_gallery','2_advanced','plot_extract_alpha_indices.py').resolve()),
++        (pathlib.Path(__file__, '..', '..', 'example_gallery','2_advanced','plot_nmf_and_false_color_spectrogram.py').resolve()),
++        (pathlib.Path(__file__, '..', '..', 'example_gallery','2_advanced','plot_remove_background.py').resolve()),
++        (pathlib.Path(__file__, '..', '..', 'example_gallery','2_advanced','plot_sound_degradation_due_to_attenuation.py').resolve()),
++        (pathlib.Path(__file__, '..', '..', 'example_gallery','2_advanced','plot_sound_pressure_level.py').resolve()),
++        (pathlib.Path(__file__, '..', '..', 'example_gallery','2_advanced','plot_unsupervised_sound_classification.py').resolve()),
++        (pathlib.Path(__file__, '..', '..', 'example_gallery','2_advanced','plot_xenocanto_woodpecker_activities.py').resolve()),
++        (pathlib.Path(__file__, '..', '..', 'example_gallery','2_advanced','plot_woodpecker_drumming_characteristics.py').resolve()),
++    ]
++)
++
++def test_script_execution(script):
++    # get the current dir
++    current_dir = os.getcwd()
++    # change dir to data directory
++    os.chdir(pathlib.Path(__file__, '..','data').resolve())
++    
++    try :
++        runpy.run_path(script)
++    except Exception as e:
++        print(f"An error occurred: {e}")
++        
++    # Go back to the initial path
++    os.chdir(current_dir)
+\ No newline at end of file
+diff --git a/docs/upstream_tests/test_shape_features.py b/docs/upstream_tests/test_shape_features.py
+new file mode 100755
+index 0000000000000000000000000000000000000000..999d7ab1f3b04bd8dac777252aca3c805a329221
+--- /dev/null
++++ b/docs/upstream_tests/test_shape_features.py
+@@ -0,0 +1,47 @@
++#!/usr/bin/env python3
++# -*- coding: utf-8 -*-
++"""
++Test module for shape features
++
++"""
++import os
++import numpy as np
++import pandas as pd
++from maad import sound, features, util
++
++
++def test_shape_features_low():
++    EXPECTED_SHAPE = np.load(os.path.join('tests','data','shape_spinetail_res_low.npy'))
++    EXPECTED_PARAMS = np.load(os.path.join('tests','data','params_res_low.npy'))
++    s, fs = sound.load(os.path.join('data','spinetail.wav'))
++    Sxx, tn, fn, ext = sound.spectrogram(s, fs, db_range=100)
++    Sxx_db = util.power2dB(Sxx, db_range=100)
++    shape, params = features.shape_features(Sxx_db, resolution='low')
++    assert np.allclose(shape.values, EXPECTED_SHAPE), \
++        'shape not equal'
++    assert np.allclose(params.values, EXPECTED_PARAMS), \
++        'params not equal'
++
++def test_shape_features_med():
++    EXPECTED_SHAPE = np.load(os.path.join('tests','data','shape_spinetail_res_med.npy'))
++    EXPECTED_PARAMS = np.load(os.path.join('tests','data','params_res_med.npy'))
++    s, fs = sound.load(os.path.join('./data/','spinetail.wav'))
++    Sxx, tn, fn, ext = sound.spectrogram(s, fs, db_range=100)
++    Sxx_db = util.power2dB(Sxx, db_range=100)
++    shape, params = features.shape_features(Sxx_db, resolution='med')
++    assert np.allclose(shape.values, EXPECTED_SHAPE), \
++        'shape not equal'
++    assert np.allclose(params.values, EXPECTED_PARAMS), \
++        'params not equal'
++    
++def test_shape_features_high():
++    EXPECTED_SHAPE = np.load(os.path.join('tests','data','shape_spinetail_res_high.npy'))
++    EXPECTED_PARAMS = np.load(os.path.join('tests','data','params_res_high.npy'))
++    s, fs = sound.load(os.path.join('./data/','spinetail.wav'))
++    Sxx, tn, fn, ext = sound.spectrogram(s, fs, db_range=100)
++    Sxx_db = util.power2dB(Sxx, db_range=100)
++    shape, params = features.shape_features(Sxx_db, resolution='high')
++    assert np.allclose(shape.values, EXPECTED_SHAPE), \
++        'shape not equal'
++    assert np.allclose(params.values, EXPECTED_PARAMS), \
++        'params not equal'
+\ No newline at end of file
+diff --git a/docs/upstream_tests/test_sound_segmentation_1d.py b/docs/upstream_tests/test_sound_segmentation_1d.py
+new file mode 100755
+index 0000000000000000000000000000000000000000..cf4428e96900b0dcedda636a9a32bbf0681ea5f1
+--- /dev/null
++++ b/docs/upstream_tests/test_sound_segmentation_1d.py
+@@ -0,0 +1,19 @@
++#!/usr/bin/env python3
++# -*- coding: utf-8 -*-
++"""
++Test module for preprocessing functions
++
++"""
++import os
++import pytest
++import pandas as pd
++import numpy as np
++from maad import sound
++from maad.rois import find_rois_cwt
++
++
++def test_find_rois_cwt():
++    DATA = pd.read_csv(os.path.join('./tests/','data','find_rois_cwt_trill.csv'))
++    s, fs = sound.load(os.path.join('./','data','spinetail.wav'))
++    df = find_rois_cwt(s, fs, flims=(4500,8000), tlen=2, th=0, display=False)
++    assert np.allclose(df,DATA)
+diff --git a/docs/upstream_tests/test_spectro_func.py b/docs/upstream_tests/test_spectro_func.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..604241ca3acfaf194ea4aabd33bf2f290cb92285
+--- /dev/null
++++ b/docs/upstream_tests/test_spectro_func.py
+@@ -0,0 +1,40 @@
++import os
++import pytest
++import numpy as np
++from maad.sound import spectrogram
++
++@pytest.fixture
++def test_signal():
++    # create a test signal
++    fs = 44100  # sample rate of 44.1 kHz
++    dur = 1.0  # duration of 1 second
++    t = np.linspace(0, dur, int(fs*dur), endpoint=False)  # time vector
++    f = 1000  # frequency of 1 kHz
++    x = np.sin(2*np.pi*f*t)  # sine wave at 1 kHz
++    return x, fs
++
++def test_spectrogram_dims(test_signal):
++    x, fs = test_signal
++    # compute the spectrogram of the test signal
++    nperseg = int(fs*0.01)  # window length of 10 ms
++    noverlap = int(nperseg/2)  # overlap of 50%
++    Sxx,tn,fn,ext = spectrogram(x, fs=fs, window='hann', nperseg=nperseg, noverlap=noverlap)
++
++    # check that the dimensions of the spectrogram are correct
++    assert fn.shape == (nperseg//2,)  # should be (nperseg/2 + 1, )
++    assert tn.shape == (Sxx.shape[1],)  # should match the number of columns in Sxx
++    assert Sxx.shape == (nperseg//2, len(tn))  # should be (nperseg/2 + 1, len(times))
++
++
++def test_spectrogram_consistency(test_signal):
++    x, fs = test_signal
++    EXPECTED_SXX = np.load(os.path.join('tests','data','Sxx.npy'), allow_pickle = True)
++
++    # compute the spectrogram
++    Sxx,tn,fn,ext = spectrogram(x, fs=fs, window='hann', nperseg=int(fs*0.01), noverlap=int(fs*0.005))
++
++    # compare the spectrograms
++    assert np.allclose(Sxx, EXPECTED_SXX), \
++        'Sxx not equal'
++    
++
+diff --git a/docs/upstream_tests/test_spectrogram_local_max.py b/docs/upstream_tests/test_spectrogram_local_max.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..5452e98b8d752021fb6063e0133172a9754a869f
+--- /dev/null
++++ b/docs/upstream_tests/test_spectrogram_local_max.py
+@@ -0,0 +1,29 @@
++import numpy as np
++import pytest
++import os
++from maad import sound, rois, util
++
++@pytest.fixture
++def example_spectrogram():
++    # Load example audio file and compute spectrogram
++    s, fs = sound.load(os.path.join('data','spinetail.wav'))
++    Sxx, tn, fn, ext = sound.spectrogram(s, fs, nperseg=512, noverlap=256)
++    Sxx_db = util.power2dB(Sxx, db_range=80)
++    return Sxx_db, tn, fn, ext
++
++def test_spectrogram_local_max(example_spectrogram):
++    # Unpack the example spectrogram
++    Sxx_db, tn, fn, ext = example_spectrogram
++    EXPECTED = np.load(os.path.join('tests','data','local_max.npy'), allow_pickle = True)
++    # Test with example parameters
++    peak_time, peak_freq = rois.spectrogram_local_max(
++        Sxx_db, tn, fn, ext, min_distance=1, threshold_abs=-40, display=False)
++
++    # Create a dictionary with the actual results
++    actual_result = np.array([peak_time, peak_freq])
++
++    # Compare the actual result with the saved snapshot
++    assert np.allclose(actual_result, EXPECTED), \
++        'spectrogram peaks not equal'
++
++    
+\ No newline at end of file
+diff --git a/docs/upstream_tests/test_spl_func.py b/docs/upstream_tests/test_spl_func.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..efcc5d4e112af1babf013d9cc6130448c3f3d609
+--- /dev/null
++++ b/docs/upstream_tests/test_spl_func.py
+@@ -0,0 +1,37 @@
++#!/usr/bin/env python3
++# -*- coding: utf-8 -*-
++"""
++Test SPL module
++
++"""
++
++import numpy as np
++import os
++import pandas as pd
++from maad import sound, spl, util
++import pytest
++
++#%% psd2leq
++
++def test_psd2leq():
++    w, fs = sound.load('./data/cold_forest_daylight.wav') 
++    Sxx_power,_,_,_ = sound.spectrogram (w, fs)
++    S_power_mean = sound.avg_power_spectro(Sxx_power) 
++    values = spl.psd2leq(S_power_mean, gain=42)
++
++    # Load expected values
++    expected_values = 47.537824826354665
++
++    assert np.allclose(values, expected_values)
++
++#%% wav2leq
++
++def test_wav2leq():
++    w, fs = sound.load('./data/cold_forest_daylight.wav') 
++    Leq = spl.wav2leq (w, fs, gain=42)  
++    values =  util.mean_dB(Leq)
++        
++    # Load expected values
++    expected_values = 48.55488267086038
++
++    assert np.allclose(values, expected_values)
+\ No newline at end of file
+diff --git a/docs/upstream_tests/test_template_matching.py b/docs/upstream_tests/test_template_matching.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..aaedb708574192f79b1ae1db53df6854e283c667
+--- /dev/null
++++ b/docs/upstream_tests/test_template_matching.py
+@@ -0,0 +1,43 @@
++import os
++import numpy as np
++import pandas as pd
++import pytest
++from maad.rois import template_matching
++from maad import sound, util
++
++@pytest.fixture
++def sample_data():
++    # Set spectrogram parameters
++    tlims = (9.8, 10.5)
++    flims = (6000, 12000)
++    nperseg = 1024
++    noverlap = 512
++    window = 'hann'
++    db_range = 80
++    peak_th = 0.3
++
++    # load data
++    s, fs = sound.load(os.path.join('data','spinetail.wav'))
++
++    # Compute spectrogram for template signal
++    Sxx_template, _, _, _ = sound.spectrogram(s, fs, window, nperseg, noverlap, flims, tlims)
++    Sxx_template = util.power2dB(Sxx_template, db_range)
++
++    # Compute spectrogram for target audio
++    Sxx_audio, tn, _, ext = sound.spectrogram(s, fs, window, nperseg, noverlap, flims)
++    Sxx_audio = util.power2dB(Sxx_audio, db_range)
++
++    return Sxx_audio, Sxx_template, tn, ext, peak_th
++
++def test_template_matching_output(sample_data):
++    Sxx_audio, Sxx_template, tn, ext, peak_th = sample_data
++    EXPECTED = np.load(os.path.join('tests','data','template_matching_data.npz'), allow_pickle = True)
++    xcorrcoef, rois = template_matching(Sxx_audio, Sxx_template, tn, ext, peak_th)
++    
++    # take snapshot -- np.savez('data/template_matching_data.npz', xcorrcoef=xcorrcoef, rois=rois.to_numpy())
++
++    # Compare the actual result with the saved snapshot
++    assert np.allclose(xcorrcoef, EXPECTED['xcorrcoef']), \
++        'Cross-correlation not equal'
++    assert np.allclose(rois.to_numpy(), EXPECTED['rois']), \
++        'ROIs detected not equal'
+\ No newline at end of file
+diff --git a/docs/upstream_tests/test_transform.py b/docs/upstream_tests/test_transform.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..13997b9279f453c14cf1d2dc619424cbb082b315
+--- /dev/null
++++ b/docs/upstream_tests/test_transform.py
+@@ -0,0 +1,27 @@
++import numpy as np
++from maad.sound.transform import resample
++
++def test_resample():
++    # Generate test signal of 1 second at 44100 Hz
++    sr_orig = 44100
++    duration = 1.0
++    freq = 440.0
++    t = np.linspace(0, duration, int(sr_orig * duration), endpoint=False)
++    x = np.sin(2 * np.pi * freq * t)
++    
++    # Test 1: Check if resampling reduces the size of the signal by half
++    sr_new = 22050
++    y = resample(x, sr_orig, sr_new, res_type='scipy')
++    assert len(y) == len(x) // 2
++
++    # Test 2: Resampling to higher sampling rate (88200 Hz) and back to original
++    sr_new = 88200
++    y = resample(x, sr_orig, sr_new, res_type='scipy')
++    assert len(y) == int(len(x) * sr_new / sr_orig)
++    z = resample(y, sr_new, sr_orig, res_type='scipy')
++    assert np.allclose(x, z, rtol=1e-02, atol=1e-02, equal_nan=False)
++
++
++    # Test 3: Check if resampling a signal with same sample rate returns idential signal
++    w = resample(x, sr_orig, sr_orig)
++    assert np.allclose(x, w, rtol=1e-04, atol=1e-08, equal_nan=False)
+diff --git a/docs/upstream_tests/test_xeno_canto.py b/docs/upstream_tests/test_xeno_canto.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..df721f56e1690b785c9cc20ec8719ee2f910ea4b
+--- /dev/null
++++ b/docs/upstream_tests/test_xeno_canto.py
+@@ -0,0 +1,98 @@
++#!/usr/bin/env python3
++# -*- coding: utf-8 -*-
++"""
++Test module for xeno-canto functions
++
++"""
++
++# %%
++import numpy as np
++import os
++import pandas as pd
++from maad import util
++import pytest
++
++EXPECTED_FIELDS = [
++            'id',
++            'gen',
++            'sp',
++            'ssp',
++            'group',
++            'en',
++            'rec',
++            'cnt',
++            'loc',
++            'lat',
++            'lng',
++            'alt',
++            'type',
++            'sex',
++            'stage',
++            'method',
++            'url',
++            'file',
++            'file-name',
++            'sono',
++            'osci',
++            'lic',
++            'q',
++            'length',
++            'time',
++            'date',
++            'uploaded',
++            'also',
++            'rmk',
++            'bird-seen',
++            'animal-seen',
++            'playback-used',
++            'temp',
++            'regnr',
++            'auto',
++            'dvc',
++            'mic',
++            'smp'
++ ]
++
++# %%
++
++# test if the fields in the metadata are still the same
++@pytest.mark.skipif(os.getenv("API_KEY") is None, reason="API key not set")
++def test_metadata_fields():
++
++    output = util.xc_query(['gen:Picoides', 'ssp:tridactylus'])
++
++    # list of fields
++    found_fields = list(output)
++    
++    # Check if lists are different
++    conflicted_fields = list(set(EXPECTED_FIELDS) - set(found_fields)) # type: ignore
++    if conflicted_fields:
++        assert 'The list of fields is not identical', \
++        'The CONFLICTED fields are : {}'.format(list(set(EXPECTED_FIELDS) - set(found_fields))) # type: ignore
++
++# %%
++
++# test if the usual query are
++
++@pytest.mark.parametrize(
++    "searchTerms, expected",
++    [
++        (['gen:Picoides', 'ssp:tridactylus'],        'birds'),
++        (['Agelaius','phoeniceus'],                  'birds'),
++        (['Eurasian','Three-toed'],                  'birds'),
++        (['Eurasian','Three-toed','type:drumming'],  'birds'),
++        (['Agelaius','phoeniceus','type:song'],      'birds'),
++        #(['Agelaius','phoeniceus','lat:">40.5"'],    'birds'), # don't work anymore 04/09/2024 => new version of xeno-canto API ?
++        #(['Agelaius','phoeniceus','len:">1"'],       'birds')  # don't work anymore 04/09/2024 => new version of xeno-canto API ?
++    ]
++)
++
++@pytest.mark.skipif(os.getenv("API_KEY") is None, reason="API key not set")
++def test_xc_query(searchTerms, expected):
++
++    output = util.xc_query(searchTerms)
++
++    if output['group'][0] != expected :
++        assert 'Query with search terms {} FAILED'.format(searchTerms)
++    
++# %%
+diff --git a/page.py b/page.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..4e158fa476843ba9d472b237040a8a0c9835de02
+--- /dev/null
++++ b/page.py
+@@ -0,0 +1,146 @@
++"""The page of the Soundscape Monitor workflow, with the recording and the settings on the left.
++
++The Indices tab runs ``soundscape_indices`` and shows the acoustic indices per segment. The Events tab runs ``find_events`` and scores the events against manual labels beside an energy benchmark. The Reproduction tab runs ``reproduce`` against the stored tables of the original.
++"""
++
++import perdlit as pl
++
++from workflow import RECORDING_NAMES, find_events, reproduce, soundscape_indices
++
++LABELLED = ("cold_forest_daylight", "spinetail")
++
++
++def run_line(run: pl.Run, idle: str) -> None:
++    """The state of a run in words."""
++    if run.state == "running":
++        pl.caption("Running. The results fill in as the answers arrive.")
++    elif run.state == "error":
++        pl.markdown(f"**The run failed.** `{run.error}`")
++    elif run.state == "done" and run.started_at and run.finished_at:
++        pl.caption(f"Finished in {run.finished_at - run.started_at:.1f} s.")
++    elif run.state == "detached":
++        pl.caption("The page restarted during this run. Run it again for its results.")
++    else:
++        pl.caption(idle)
++
++
++# --------------------------------------------------------------------- sidebar
++data = None
++with pl.sidebar:
++    pl.header("Recording")
++    source = pl.radio("Source", ["Bundled recording", "My file"], key="source")
++    recording = "cold_forest_daylight"
++    if source == "My file":
++        data = pl.get_data(
++            "Recording",
++            type="json",
++            key="recording_file",
++            help="A list of records with one sample each, with the fields time_s (seconds from the start) and amplitude (between -1 and 1). tools/to_json.py in the workflow's repository makes one from a WAV file. The sampling rate must be at least 8 kHz.",
++        )
++    else:
++        recording = pl.selectbox(
++            "Bundled recording", list(RECORDING_NAMES), key="recording",
++            help="Field recordings of the original: a cold forest by day and by night, a rock savanna, a tropical forest in the morning and a spinetail song. cold_forest_daylight and spinetail have manual labels.",
++        )
++    pl.header("Recorder")
++    gain_db = pl.number_input("Gain (dB)", -20.0, 100.0, 42.0, 1.0, key="gain", help="42 dB is the SM4 recorder of the original, 26 dB of preamplifier and 16 dB of gain.")
++    sensitivity = pl.number_input("Microphone sensitivity (dBV)", -80.0, 0.0, -35.0, 1.0, key="sensitivity")
++    pl.header("Indices")
++    segment_s = pl.number_input("Segment length (s)", 1.0, 600.0, 10.0, 1.0, key="segment")
++    db_threshold = pl.number_input("Activity threshold (dB)", 0.5, 30.0, 3.0, 0.5, key="threshold")
++    low_split = pl.number_input("Upper edge of the man-made band (Hz)", 100.0, 10000.0, 1000.0, 100.0, key="low_split")
++    high_split = pl.number_input("Upper edge of the biological band (Hz)", 200.0, 20000.0, 6000.0, 100.0, key="high_split")
++    pl.header("Events")
++    bin_std = pl.number_input("Mask threshold, standard deviations", 0.5, 50.0, 8.0, 0.5, key="bin_std")
++    bin_per = pl.number_input("Mask threshold, low fraction", 0.05, 1.0, 0.5, 0.05, key="bin_per")
++    min_roi = pl.number_input("Smallest event (pixels)", 1, 100000, 25, 1, key="min_roi")
++    fmin = pl.number_input("Lowest frequency (Hz)", 0.0, 24000.0, 0.0, 100.0, key="fmin")
++    fmax = pl.number_input("Highest frequency (Hz)", 100.0, 24000.0, 24000.0, 100.0, key="fmax")
++
++# ------------------------------------------------------------------------ page
++pl.title("Soundscape Monitor")
++pl.markdown(
++    "Acoustic indices summarize a soundscape in single numbers, so that a long series of recordings near a facility can show changes in biological sound and in man-made noise. "
++    "The workflow computes the 60 alpha indices of scikit-maad per segment and finds sound events as boxes in the spectrogram."
++)
++ready = source != "My file" or data is not None
++if not ready:
++    pl.caption("Choose a file with Recording in the sidebar to begin.")
++file_args = {} if data is None else {"data": data}
++
++index_tab, event_tab, check_tab = pl.tabs(["Indices", "Events", "Reproduction"], key="tabs")
++
++with index_tab:
++    run = pl.button(
++        "Compute the indices",
++        callable=soundscape_indices,
++        kwargs={
++            **file_args, "recording": recording, "segment_s": float(segment_s), "gain_db": float(gain_db),
++            "sensitivity_dbv": float(sensitivity), "db_threshold": float(db_threshold),
++            "band_split_low_hz": float(low_split), "band_split_high_hz": float(high_split),
++        },
++        key="indices",
++        disabled=not ready,
++    )
++    run_line(run, "A segment of 10 s takes about one second, so a bundled recording of one or two minutes takes 5 to 15 s.")
++    pl.progress(run, field=2, total=None, where=(0, "status"), label=11, key="index_progress")
++    a, b, c, d = pl.columns(4)
++    a.metric("Mean ACI", run, field=2, fmt=".1f", where=(0, "mean"))
++    b.metric("Mean NDSI", run, field=3, fmt=".3f", where=(0, "mean"))
++    c.metric("Mean BI", run, field=4, fmt=".2f", where=(0, "mean"))
++    d.metric("Mean LEQt (dB)", run, field=8, fmt=".1f", where=(0, "mean"))
++    pl.caption("ACI rises with the variation of intensity between frames, typical of bird song. NDSI lies between -1 for man-made noise below 1 kHz and +1 for biological sound in the middle band. BI measures the energy between 2 and 8 kHz above the quietest band.")
++    pl.line_chart(run, x=1, y=2, where=(0, "segment"), labels=["Segment start (s)", "ACI"], height=240, key="aci_chart")
++    pl.line_chart(
++        run, x=1, y=[3, 5, 6, 7], where=(0, "segment"), labels=["Segment start (s)", "Index"],
++        legend=["NDSI", "Spectral and temporal entropy H", "ADI", "AEI"], height=260, key="entropy_chart",
++    )
++    pl.feed(
++        run, fields=[1, 2, 3, 4, 5, 6, 7, 8, 9, 10], where=(0, "segment"),
++        labels=["Start (s)", "ACI", "NDSI", "BI", "H", "ADI", "AEI", "LEQt (dB)", "SNRt (dB)", "nROI"],
++        height=240, key="segments", empty="The segments appear as they are computed.",
++    )
++    pl.feed(run, fields=[11], where=(0, "check"), labels=["Check against the original"], height=80, key="check_line", empty="The check runs for the four recordings of the stored tables with the default settings.")
++    pl.caption("All 60 indices of a segment are in the last field of its answer as JSON text.")
++
++with event_tab:
++    events = pl.button(
++        "Find the events",
++        callable=find_events,
++        kwargs={
++            **file_args, "recording": recording, "bin_std": float(bin_std), "bin_per": float(bin_per),
++            "min_roi": int(min_roi), "fmin_hz": float(fmin), "fmax_hz": float(fmax),
++        },
++        key="events",
++        disabled=not ready,
++    )
++    run_line(events, "About one second for a bundled recording.")
++    a, b, c = pl.columns(3)
++    a.metric("Events found", events, field=1, fmt=".0f", where=(0, "summary"))
++    b.metric("F1 against the labels", events, field=3, fmt=".2f", where=[(0, "score"), (7, "time and frequency")])
++    c.metric("F1 of the energy benchmark", events, field=6, fmt=".2f", where=[(0, "score"), (7, "time and frequency")])
++    pl.feed(
++        events, fields=[7, 1, 2, 3, 4, 5, 6], where=(0, "score"),
++        labels=["Overlap in", "Precision", "Recall", "F1", "Benchmark precision", "Benchmark recall", "Benchmark F1"],
++        height=120, key="scores", empty="Scores appear for cold_forest_daylight and spinetail, the recordings with manual labels.",
++    )
++    pl.caption(
++        "The scores compare the areas of the boxes with the manual labels on a grid of 10 ms and 50 Hz. The benchmark marks the time spans where the energy of the band lies 6 dB over its median. "
++        "With the default settings, the detector reaches an F1 of 0.77 on cold_forest_daylight against 0.09 for the benchmark, and 0.58 on spinetail against 0.42. "
++        "The default settings come from the gallery example of the original on cold_forest_daylight, so spinetail is the held-out recording. "
++        "In time alone, the scores are 0.90 against 0.09 and 0.89 against 0.68."
++    )
++    pl.line_chart(events, x=1, y=[3, 4], where=(0, "event"), labels=["Start (s)", "Frequency (Hz)"], legend=["Low edge", "High edge"], height=260, key="event_chart")
++    pl.feed(events, fields=[1, 2, 3, 4], where=(0, "event"), labels=["Start (s)", "End (s)", "Low (Hz)", "High (Hz)"], height=240, key="event_rows", empty="The events appear after the search.")
++
++with check_tab:
++    pl.markdown("The original stores 16 temporal and 44 spectral indices of the first 10 s of four recordings. This check computes them again with the settings of the original's tests.")
++    check = pl.button("Repeat the stored tables", callable=reproduce, key="reproduce")
++    run_line(check, "About three seconds.")
++    pl.feed(check, fields=[0, 1, 2, 3, 4], labels=["Recording", "Index", "Published", "Reproduced", "Relative difference"], limit=240, height=320, key="check_rows", empty="The 240 values appear here.")
++    pl.caption("In the session that built this workflow, all 240 values agreed within a relative difference of 5e-14.")
++
++pl.caption(
++    "Method and recordings from scikit-maad by Juan Sebastian Ulloa, Sylvain Haupert and the scikit-maad developers, BSD 3-Clause licence, https://github.com/scikit-maad/scikit-maad. "
++    "The indices describe sound. They are not a survey of species, and their meaning for biodiversity varies between habitats."
++)
+diff --git a/perd.toml b/perd.toml
+new file mode 100644
+index 0000000000000000000000000000000000000000..55bdcccf1261566c10997325441291882badb0ed
+--- /dev/null
++++ b/perd.toml
+@@ -0,0 +1,19 @@
++# PERD's build and Store settings for this workflow.
++# Guide: https://perd.app/docs/workflows/publishing/#compute-class-perdtoml
++
++[compute]
++# small is 2 vCPU and 8 GiB. The method is signal processing with numpy, scipy
++# and scikit-image and needs no GPU. Measured on the session machine,
++# soundscape_indices takes 3 to 4 s for a bundled recording of 60 s in six
++# segments, with a peak of 432 MB for the whole Python process, and 8 s for a
++# file of 60 s at 44.1 kHz (2.6 million records) read in batches. The test
++# that built that file in memory peaked at 2.0 GB, while the operation keeps
++# one array of 32-bit floats per recording. find_events takes about 1 s.
++class = "small"
++
++[workflow]
++summary = "Acoustic biodiversity indices and sound events of field recordings near facilities, with scikit-maad, checked against the stored index tables of the original and scored against manual labels beside an energy benchmark."
++tags = ["oil-and-gas", "environment", "biodiversity", "ecoacoustics", "soundscape", "acoustic-indices", "noise-monitoring"]
++category = "Environment"
++license = "BSD-3-Clause"
++homepage = "https://github.com/Mechtanium/perd-soundscape-monitor"
+diff --git a/reference_indices.json b/reference_indices.json
+new file mode 100644
+index 0000000000000000000000000000000000000000..c7195e810b3621761beb703536225ed83be51366
+--- /dev/null
++++ b/reference_indices.json
+@@ -0,0 +1,263 @@
++{
++ "source": "tests/data/indices_temporal_values.npy and tests/data/indices_spectral_values.npy of scikit-maad at commit e1727fb, first 10 s of each recording",
++ "temporal": {
++  "cold_forest_daylight": {
++   "ZCR": 3920.9,
++   "MEANt": -3.1151867540866314e-06,
++   "VARt": 0.00011755918219845864,
++   "SKEWt": 0.05803702861112198,
++   "KURTt": 5.0079329454084,
++   "LEQt": 47.702565920880495,
++   "BGNt": -33.47198215570181,
++   "SNRt": 2.240255862331754,
++   "MED": 0.021203174727171818,
++   "Ht": 0.9352670070259419,
++   "ACTtFraction": 0.20789779326364694,
++   "ACTtCount": 179.0,
++   "ACTtMean": 6.607129051005531,
++   "EVNtFraction": 0.1765389082462253,
++   "EVNtMean": 0.07058866213151928,
++   "EVNtCount": 2.503860828488372
++  },
++  "cold_forest_night": {
++   "ZCR": 3902.0,
++   "MEANt": -5.0384278176570385e-05,
++   "VARt": 4.461842861936256e-06,
++   "SKEWt": -0.0009953173589909944,
++   "KURTt": 2.9271951117598114,
++   "LEQt": 33.49761293700855,
++   "BGNt": -47.58809579899051,
++   "SNRt": 0.5540335813226633,
++   "MED": 0.004174411037317726,
++   "Ht": 0.9791543781030067,
++   "ACTtFraction": 0.09291521486643438,
++   "ACTtCount": 80.0,
++   "ACTtMean": 4.142773817818272,
++   "EVNtFraction": 0.0348432055749129,
++   "EVNtMean": 0.026792255363683935,
++   "EVNtCount": 1.3020076308139534
++  },
++  "rock_savanna": {
++   "ZCR": 10562.1,
++   "MEANt": -7.646739726163423e-05,
++   "VARt": 0.0070352935243957904,
++   "SKEWt": 0.041088085384385624,
++   "KURTt": 4.133226801149521,
++   "LEQt": 65.47282582608445,
++   "BGNt": -12.708741940946142,
++   "SNRt": 0.9841595036968513,
++   "MED": 0.231506347414047,
++   "Ht": 0.9738844730407402,
++   "ACTtFraction": 0.14634146341463414,
++   "ACTtCount": 126.0,
++   "ACTtMean": 4.53665837249415,
++   "EVNtFraction": 0.0975609756097561,
++   "EVNtMean": 0.05132832080200502,
++   "EVNtCount": 1.9029342296511627
++  },
++  "tropical_forest_morning": {
++   "ZCR": 14147.300000000001,
++   "MEANt": -5.472681257458756e-06,
++   "VARt": 0.00011926546099897069,
++   "SKEWt": 0.0018734442818077103,
++   "KURTt": 4.249019867575275,
++   "LEQt": 47.76514800264178,
++   "BGNt": -31.75932930844825,
++   "SNRt": 1.3196881622458392,
++   "MED": 0.025824595906999377,
++   "Ht": 0.9689667281233265,
++   "ACTtFraction": 0.19423692636072573,
++   "ACTtCount": 182.0,
++   "ACTtMean": 4.833113670134135,
++   "EVNtFraction": 0.17182497331910354,
++   "EVNtMean": 0.03653900709219858,
++   "EVNtCount": 4.707532051282051
++  }
++ },
++ "spectral": {
++  "cold_forest_daylight": {
++   "MEANf": 0.00018187326791256657,
++   "VARf": 1.4415074441942666e-07,
++   "SKEWf": 4.838086830092966,
++   "KURTf": 32.00698764667895,
++   "NBPEAKS": 12.0,
++   "LEQf": 46.55743849991981,
++   "ENRf": -40.42196158680056,
++   "BGNf": -45.8209141141282,
++   "SNRf": 5.398952527327637,
++   "Hf": 0.5740990974147856,
++   "EAS": 0.1790059972361776,
++   "ECU": 0.599986535072126,
++   "ECV": 0.34244244523295897,
++   "EPS": 0.20656657238406695,
++   "EPS_KURT": 29.345870511209295,
++   "EPS_SKEW": 4.61625346693431,
++   "ACI": 303.70491561382596,
++   "NDSI": 0.07084995338154654,
++   "rBA": 1.1525048696696463,
++   "AnthroEnergy": 0.03367644448755875,
++   "BioEnergy": 0.03881226626507098,
++   "BI": 18.00348357897489,
++   "ROU": 0.09381203116210948,
++   "ADI": 1.770438992471302,
++   "AEI": 0.11472484151084113,
++   "LFC": 0.1387112403100775,
++   "MFC": 0.2106936990657921,
++   "HFC": 0.1303680981595092,
++   "ACTspFract": 0.1491301780523256,
++   "ACTspCount": 128.251953125,
++   "ACTspMean": 13.458035745206708,
++   "EVNspFract": 0.02638762718023256,
++   "EVNspMean": 0.031102656944599218,
++   "EVNspCount": 0.2861249432991214,
++   "TFSD": 0.4633897479666491,
++   "H_Havrda": 0.33142244609838206,
++   "H_Renyi": 2.58078766759752,
++   "H_pairedShannon": 4.552852314922166,
++   "H_gamma": 8751.754366172057,
++   "H_GiniSimpson": 0.9449227820003723,
++   "RAOQ": 0.2689134948028777,
++   "AGI": 1.3989925704463442,
++   "nROI": 336.5188953488372,
++   "aROI": 2.908112281976744
++  },
++  "cold_forest_night": {
++   "MEANf": 3.0064660480747733e-05,
++   "VARf": 2.659395903191816e-09,
++   "SKEWf": 11.659927549260146,
++   "KURTf": 162.71699497593025,
++   "NBPEAKS": 2.0,
++   "LEQf": 29.59059884912338,
++   "ENRf": -57.388801237596994,
++   "BGNf": -59.23746546929685,
++   "SNRf": 1.848664231699857,
++   "Hf": 0.45844020019090936,
++   "EAS": 0.00011745042113930904,
++   "ECU": 0.014461573780112258,
++   "ECV": 0.01201470457854803,
++   "EPS": 0.05441333833995832,
++   "EPS_KURT": 4.649359151980438,
++   "EPS_SKEW": 1.0534825504512844,
++   "ACI": 296.3662067895423,
++   "NDSI": -0.7855181426572575,
++   "rBA": 0.12012303443948466,
++   "AnthroEnergy": 0.0012327581678676402,
++   "BioEnergy": 0.00014808265185432056,
++   "BI": 2.4632350740484217,
++   "ROU": 0.0021716840263265183,
++   "ADI": 1.7916315835453005,
++   "AEI": 0.007652293524004279,
++   "LFC": 0.1445251937984496,
++   "MFC": 0.1298648380043729,
++   "HFC": 0.12577757169353687,
++   "ACTspFract": 0.12716660610465114,
++   "ACTspCount": 109.36328125,
++   "ACTspMean": 5.523358331873207,
++   "EVNspFract": 0.0024027979651162793,
++   "EVNspMean": 0.016827097505668936,
++   "EVNspCount": 0.04426025816947395,
++   "TFSD": 0.4366728184776736,
++   "H_Havrda": 0.3089224442479789,
++   "H_Renyi": 1.3070568417877775,
++   "H_pairedShannon": 3.740285376860801,
++   "H_gamma": 17491.756304064864,
++   "H_GiniSimpson": 0.7914552215296993,
++   "RAOQ": 0.28465397274457077,
++   "AGI": 1.200962393616518,
++   "nROI": 48.07412790697674,
++   "aROI": 0.07222020348837209
++  },
++  "rock_savanna": {
++   "MEANf": 0.002343567521750496,
++   "VARf": 6.897390335340229e-06,
++   "SKEWf": 2.765915968680368,
++   "KURTf": 13.244630751868577,
++   "NBPEAKS": 21.0,
++   "LEQf": 65.00270727494308,
++   "ENRf": -21.976692811777294,
++   "BGNf": -26.19006809935798,
++   "SNRf": 4.213375287580686,
++   "Hf": 0.7699220307384887,
++   "EAS": 0.1318725500251986,
++   "ECU": 0.5659173059482676,
++   "ECV": 0.4999359867632862,
++   "EPS": 0.2565321328591963,
++   "EPS_KURT": 23.69599802084698,
++   "EPS_SKEW": 4.327562174342895,
++   "ACI": 302.51300499381296,
++   "NDSI": -0.20488967110698075,
++   "rBA": 0.6599030168152402,
++   "AnthroEnergy": 2.135451612570894,
++   "BioEnergy": 1.4091909613985028,
++   "BI": 9.26705394552371,
++   "ROU": 7.74179132858253,
++   "ADI": 1.7917549998713571,
++   "AEI": 0.0016742714718109102,
++   "LFC": 0.18953488372093022,
++   "MFC": 0.13785529715762276,
++   "HFC": 0.15385932372663716,
++   "ACTspFract": 0.14948900799418605,
++   "ACTspCount": 128.560546875,
++   "ACTspMean": 11.625639112669084,
++   "EVNspFract": 0.024350472383720928,
++   "EVNspMean": 0.03492475301730686,
++   "EVNspCount": 0.29983387282063984,
++   "TFSD": 0.42717775485553766,
++   "H_Havrda": 0.3331247721067352,
++   "H_Renyi": 3.6883328092079655,
++   "H_pairedShannon": 5.794295861846706,
++   "H_gamma": 28426.836478413603,
++   "H_GiniSimpson": 0.9827583758048752,
++   "RAOQ": 0.6309156331007851,
++   "AGI": 1.3382317940187,
++   "nROI": 709.093386627907,
++   "aROI": 2.527252906976744
++  },
++  "tropical_forest_morning": {
++   "MEANf": 0.00014499517859830133,
++   "VARf": 2.1193925804909147e-07,
++   "SKEWf": 5.859459376246863,
++   "KURTf": 41.960896238085056,
++   "NBPEAKS": 29.0,
++   "LEQf": 47.74496658738279,
++   "ENRf": -39.23443349933758,
++   "BGNf": -41.87798738971324,
++   "SNRf": 2.6435538903756637,
++   "Hf": 0.47937797849785246,
++   "EAS": 0.046822856954064074,
++   "ECU": 0.4366379316558272,
++   "ECV": 0.3259507792069859,
++   "EPS": 0.2349678849493343,
++   "EPS_KURT": 45.34514230465464,
++   "EPS_SKEW": 5.864838592506017,
++   "ACI": 297.1574397729241,
++   "NDSI": 0.78211378306726,
++   "rBA": 8.179102873759962,
++   "AnthroEnergy": 0.002112876342417825,
++   "BioEnergy": 0.01728143296416907,
++   "BI": 17.750358074471137,
++   "ROU": 0.11821642881539887,
++   "ADI": 1.7305164513921805,
++   "AEI": 0.18983982978198158,
++   "LFC": 0.15947940947940947,
++   "MFC": 0.1911898543842989,
++   "HFC": 0.16659188034188033,
++   "ACTspFract": 0.1684486845619658,
++   "ACTspCount": 157.66796875,
++   "ACTspMean": 9.94121723444173,
++   "EVNspFract": 0.03638529981303418,
++   "EVNspMean": 0.050405809758426595,
++   "EVNspCount": 0.5148494944852942,
++   "TFSD": 0.43637785656638267,
++   "H_Havrda": 0.330221316238406,
++   "H_Renyi": 2.3369359453921947,
++   "H_pairedShannon": 3.9485553711747023,
++   "H_gamma": 2326.8778002965514,
++   "H_GiniSimpson": 0.9194145205913361,
++   "RAOQ": 0.06845685052973785,
++   "AGI": 1.3349407146354875,
++   "nROI": 949.5192307692308,
++   "aROI": 1.9545856704059827
++  }
++ }
++}
+\ No newline at end of file
+diff --git a/requirements.txt b/requirements.txt
+index 79ba457e872697f9cde667b3ee73282d060d074a..9fe425af6c16c79f84acda70bb6b0bf75a693344 100644
+--- a/requirements.txt
++++ b/requirements.txt
+@@ -1,8 +1,11 @@
+-# -- base -- #
+-numpy>=1.21
+-scipy>=1.8.0
+-scikit-image>=0.23.1
+-pandas>=1.5
+-
+-# -- plotting -- #
+-matplotlib>=3.6
++# The workflow's own Python dependencies. The build installs perd-worker
++# itself, so it is not listed here. The list of the original is in
++# docs/UPSTREAM_requirements.txt. The package maad of this repository is found
++# first at run time, and scikit-maad from PyPI brings the same version 1.5.2.
++scikit-maad==1.5.2
++numpy==2.4.1
++scipy==1.18.1
++pandas==3.1.2
++scikit-image==0.26.0
++matplotlib==3.11.2
++pywavelets==1.10.0
+diff --git a/soundscape.py b/soundscape.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..e7051e9e92eb57e8d29b0caddb7236e13dd1125a
+--- /dev/null
++++ b/soundscape.py
+@@ -0,0 +1,398 @@
++"""Acoustic biodiversity indices and sound events of field recordings, with scikit-maad.
++
++The module wraps the published procedure of scikit-maad for alpha acoustic indices and its spectrogram detector of regions of interest. It also holds a simple band-energy detector as the benchmark, a score of detections against manual labels, and readers for WAV files and for the JSON records of PERD's file manager. It imports without PERD.
++
++The settings follow the test suite of scikit-maad at commit e1727fb, which produced the stored index tables in ``tests/data``. These are a gain of 42 dB, a microphone sensitivity of -35 dBV, an FFT of 1024 points with half overlap and the frequency bands 0 to 1 kHz, 1 to 6 kHz and 6 to 20 kHz.
++"""
++
++from __future__ import annotations
++
++import io
++import json
++import math
++from dataclasses import asdict, dataclass, field
++from pathlib import Path
++from typing import Any, Iterable, Iterator
++
++import numpy as np
++
++ROOT = Path(__file__).resolve().parent
++DATA = ROOT / "data"
++
++#: The bundled recordings, with the manual labels where the original has them.
++RECORDINGS = {
++    "cold_forest_daylight": ("cold_forest_daylight.wav", "cold_forest_daylight_label.txt"),
++    "cold_forest_night": ("cold_forest_night.wav", None),
++    "rock_savanna": ("rock_savanna.wav", None),
++    "tropical_forest_morning": ("tropical_forest_morning.wav", None),
++    "spinetail": ("spinetail.wav", "spinetail.txt"),
++}
++
++#: The recordings of the stored index tables of the original.
++TABLE_RECORDINGS = ("cold_forest_daylight", "cold_forest_night", "rock_savanna", "tropical_forest_morning")
++
++#: The indices shown first on the page, a common choice in soundscape ecology.
++KEY_INDICES = ("ACI", "NDSI", "BI", "H", "ADI", "AEI", "LEQt", "SNRt", "nROI")
++
++MIN_RATE = 8000
++MAX_SECONDS = 3600.0
++
++
++@dataclass
++class Settings:
++    """Settings of the index computation, as in the published procedure.
++
++    ``gain_db`` is the gain of the recorder in dB, ``sensitivity_dbv`` the sensitivity of the microphone in dBV, ``db_threshold`` the level above the background noise in dB for activity and events, ``reject_duration_s`` the shortest temporal event, ``n_fft`` the length of the FFT window, and the three bands in Hz split the spectrum into low, middle and high frequencies.
++    """
++
++    gain_db: float = 42.0
++    sensitivity_dbv: float = -35.0
++    db_threshold: float = 3.0
++    reject_duration_s: float = 0.01
++    n_fft: int = 1024
++    flim_low: tuple[float, float] = (0.0, 1000.0)
++    flim_mid: tuple[float, float] = (1000.0, 6000.0)
++    flim_hi: tuple[float, float] = (6000.0, 20000.0)
++    mask_param1: float = 6.0
++    mask_param2: float = 0.5
++
++    def check(self, rate: int | None = None) -> None:
++        """Raise ``ValueError`` with the fix for a setting outside its range."""
++        if not -20.0 <= self.gain_db <= 100.0:
++            raise ValueError(f"gain_db must lie between -20 and 100 dB, not {self.gain_db}.")
++        if not -80.0 <= self.sensitivity_dbv <= 0.0:
++            raise ValueError(f"sensitivity_dbv must lie between -80 and 0 dBV, not {self.sensitivity_dbv}.")
++        if not 0.5 <= self.db_threshold <= 30.0:
++            raise ValueError(f"db_threshold must lie between 0.5 and 30 dB, not {self.db_threshold}.")
++        if not 0.0 <= self.reject_duration_s <= 1.0:
++            raise ValueError(f"reject_duration_s must lie between 0 and 1 s, not {self.reject_duration_s}.")
++        if self.n_fft not in (256, 512, 1024, 2048, 4096):
++            raise ValueError(f"n_fft must be 256, 512, 1024, 2048 or 4096, not {self.n_fft}.")
++        bands = (self.flim_low, self.flim_mid, self.flim_hi)
++        if any(len(b) != 2 or not 0 <= b[0] < b[1] for b in bands):
++            raise ValueError("The frequency bands need a lower and a higher edge in Hz, with the lower edge first.")
++        if rate is not None and self.flim_mid[1] > rate / 2:
++            raise ValueError(f"The middle band ends at {self.flim_mid[1]:g} Hz, above half the sampling rate of {rate} Hz. Lower it or use a recording with a higher rate.")
++
++
++# ------------------------------------------------------------------- audio input
++def read_wav(source: str | Path | bytes, channel: str = "left") -> tuple[np.ndarray, int]:
++    """A WAV recording as samples between -1 and 1 without their mean, and the sampling rate in Hz.
++
++    ``source`` is a path or the bytes of a WAV file. The scaling and the removal of the mean follow ``maad.sound.load``.
++    """
++    from maad import sound
++
++    handle = io.BytesIO(source) if isinstance(source, (bytes, bytearray)) else str(source)
++    try:
++        wave, rate = sound.load(handle, channel=channel, detrend=True)
++    except ValueError as error:
++        raise ValueError(f"The file is no readable WAV recording ({error}).") from None
++    wave = np.asarray(wave, dtype=float)
++    check_wave(wave, int(rate))
++    return wave, int(rate)
++
++
++def bundled(name: str) -> tuple[np.ndarray, int]:
++    """One of the bundled recordings, by its name in :data:`RECORDINGS`."""
++    if name not in RECORDINGS:
++        raise ValueError(f"recording must be one of {', '.join(RECORDINGS)}, not {name!r}.")
++    return read_wav(DATA / RECORDINGS[name][0])
++
++
++def check_wave(wave: np.ndarray, rate: int) -> None:
++    """Raise ``ValueError`` for a recording that the indices cannot use."""
++    if rate < MIN_RATE:
++        raise ValueError(f"The sampling rate is {rate} Hz, and the indices need at least {MIN_RATE} Hz.")
++    if wave.ndim != 1 or wave.size < rate:
++        raise ValueError(f"The recording holds {wave.size / max(rate, 1):.2f} s, and the indices need at least one second.")
++    if not np.all(np.isfinite(wave)):
++        raise ValueError("The recording holds values that are not finite numbers.")
++
++
++def rate_of(times: np.ndarray) -> int:
++    """The sampling rate in Hz from sample times in seconds."""
++    steps = np.diff(times)
++    if steps.size == 0 or not np.all(steps > 0):
++        raise ValueError("The values of time_s must rise from one record to the next.")
++    step = float(np.median(steps))
++    if np.max(np.abs(steps - step)) > 0.5 * step:
++        raise ValueError("The values of time_s must be evenly spaced, one record per sample.")
++    return int(round((times.size - 1) / float(times[-1] - times[0])))
++
++
++def wave_of_records(records: Iterable[Any]) -> tuple[np.ndarray, int]:
++    """Samples and the sampling rate from records ``(time_s, amplitude)`` or dicts with these keys.
++
++    The amplitude lies between -1 and 1, as ``tools/to_json.py`` writes it. The mean is removed, as in ``maad.sound.load``.
++    """
++    times, values = [], []
++    for number, record in enumerate(records, 1):
++        if isinstance(record, dict):
++            record = (record.get("time_s"), record.get("amplitude"))
++        try:
++            t, a = float(record[0]), float(record[1])
++        except (TypeError, ValueError, IndexError):
++            raise ValueError(f"Record {number} needs the numbers time_s and amplitude, and it holds {record!r}.") from None
++        if not (math.isfinite(t) and math.isfinite(a)):
++            raise ValueError(f"Record {number} holds a value that is not a finite number.")
++        if abs(a) > 1.0:
++            raise ValueError(f"Record {number} has the amplitude {a}, and amplitudes lie between -1 and 1. tools/to_json.py writes them so.")
++        times.append(t)
++        values.append(a)
++        if len(times) > MAX_SECONDS * 200_000:
++            raise ValueError("The recording is too long for one call. Split it into parts of at most an hour.")
++    if len(times) < 2:
++        raise ValueError("The file holds fewer than two samples.")
++    rate = rate_of(np.asarray(times[: 200_000]))
++    wave = np.asarray(values, dtype=float)
++    wave -= wave.mean()
++    check_wave(wave, rate)
++    return wave, rate
++
++
++# --------------------------------------------------------------------- indices
++def _clean(value: Any) -> float:
++    try:
++        value = float(value)
++    except (TypeError, ValueError):
++        return math.nan
++    return value if math.isfinite(value) else math.nan
++
++
++def temporal_indices(wave: np.ndarray, rate: int, settings: Settings | None = None) -> dict[str, float]:
++    """The 16 temporal alpha indices of ``maad.features.all_temporal_alpha_indices``."""
++    from maad import features
++
++    s = settings or Settings()
++    table = features.all_temporal_alpha_indices(
++        wave, rate, gain=s.gain_db, sensibility=s.sensitivity_dbv, dB_threshold=s.db_threshold, rejectDuration=s.reject_duration_s
++    )
++    return {str(k): _clean(v) for k, v in table.iloc[0].items()}
++
++
++def spectral_indices(wave: np.ndarray, rate: int, settings: Settings | None = None) -> dict[str, float]:
++    """The 44 spectral alpha indices of ``maad.features.all_spectral_alpha_indices``."""
++    from maad import features, sound
++
++    s = settings or Settings()
++    s.check(rate)
++    hi = (s.flim_hi[0], min(s.flim_hi[1], rate / 2))
++    sxx, tn, fn, _ = sound.spectrogram(wave, rate, window="hann", nperseg=s.n_fft, noverlap=s.n_fft // 2)
++    table, _ = features.all_spectral_alpha_indices(
++        sxx, tn, fn, flim_low=list(s.flim_low), flim_mid=list(s.flim_mid), flim_hi=list(hi), gain=s.gain_db,
++        sensitivity=s.sensitivity_dbv, R_compatible="soundecology", mask_param1=s.mask_param1, mask_param2=s.mask_param2,
++    )
++    return {str(k): _clean(v) for k, v in table.iloc[0].items()}
++
++
++def all_indices(wave: np.ndarray, rate: int, settings: Settings | None = None) -> dict[str, float]:
++    """The 60 alpha indices of one recording or segment, temporal ones first."""
++    import warnings
++
++    with warnings.catch_warnings():
++        warnings.simplefilter("ignore")
++        return {**temporal_indices(wave, rate, settings), **spectral_indices(wave, rate, settings)}
++
++
++def segments(wave: np.ndarray, rate: int, seconds: float) -> Iterator[tuple[float, np.ndarray]]:
++    """Consecutive segments of ``seconds`` with their start in seconds. A last part shorter than half a segment is left out."""
++    size = int(round(seconds * rate))
++    if size < rate:
++        raise ValueError(f"segment_s must be at least 1 s, not {seconds}.")
++    for start in range(0, wave.size, size):
++        part = wave[start : start + size]
++        if part.size >= max(rate, size // 2):
++            yield start / rate, part
++
++
++def reference_tables() -> dict[str, dict[str, dict[str, float]]]:
++    """The stored index tables of the original, as JSON made from ``tests/data/indices_*.npy``."""
++    return json.loads((ROOT / "reference_indices.json").read_text())
++
++
++def compare(published: dict[str, float], computed: dict[str, float]) -> list[tuple[str, float, float, float]]:
++    """Rows ``(index, published, computed, relative difference)`` for the indices in both."""
++    rows = []
++    for name, value in published.items():
++        if name in computed:
++            new = computed[name]
++            scale = max(abs(value), 1e-12)
++            rows.append((name, float(value), float(new), abs(new - value) / scale))
++    return rows
++
++
++# ---------------------------------------------------------------------- events
++@dataclass
++class EventSettings:
++    """Settings of the spectrogram detector of regions of interest.
++
++    The defaults follow the gallery example ``plot_compare_auto_and_manual_rois_selection.py`` of the original. ``bin_std`` and ``bin_per`` set the double threshold of the mask, ``min_roi`` the smallest region in pixels of the spectrogram, ``smooth_std`` the width of the Gaussian smoothing and ``fmin_hz`` and ``fmax_hz`` the band that is searched.
++    """
++
++    n_fft: int = 1024
++    bin_std: float = 8.0
++    bin_per: float = 0.5
++    min_roi: int = 25
++    smooth_std: float = 0.5
++    fmin_hz: float = 0.0
++    fmax_hz: float = 24000.0
++
++    def check(self) -> None:
++        if self.n_fft not in (256, 512, 1024, 2048, 4096):
++            raise ValueError(f"n_fft must be 256, 512, 1024, 2048 or 4096, not {self.n_fft}.")
++        if not 0.5 <= self.bin_std <= 50:
++            raise ValueError(f"bin_std must lie between 0.5 and 50, not {self.bin_std}.")
++        if not 0.05 <= self.bin_per <= 1.0:
++            raise ValueError(f"bin_per must lie between 0.05 and 1, not {self.bin_per}.")
++        if not 1 <= self.min_roi <= 100000:
++            raise ValueError(f"min_roi must lie between 1 and 100000 pixels, not {self.min_roi}.")
++        if not 0 <= self.smooth_std <= 10:
++            raise ValueError(f"smooth_std must lie between 0 and 10, not {self.smooth_std}.")
++        if not 0 <= self.fmin_hz < self.fmax_hz:
++            raise ValueError("fmin_hz must lie below fmax_hz, and both must be zero or more.")
++
++
++@dataclass
++class Event:
++    """A sound event as a box in time in seconds and frequency in Hz."""
++
++    min_t: float
++    max_t: float
++    min_f: float
++    max_f: float
++    label: str = ""
++
++    def overlaps(self, other: "Event") -> bool:
++        return self.min_t < other.max_t and other.min_t < self.max_t and self.min_f < other.max_f and other.min_f < self.max_f
++
++
++def find_events(wave: np.ndarray, rate: int, settings: EventSettings | None = None) -> list[Event]:
++    """Regions of interest of a spectrogram, found as in the gallery example of the original.
++
++    The steps are the spectrogram, the removal of the median noise per frequency, a Gaussian smoothing in dB, a double-threshold mask and the selection of connected regions of at least ``min_roi`` pixels.
++    """
++    import warnings
++
++    from maad import rois, sound, util
++
++    s = settings or EventSettings()
++    s.check()
++    with warnings.catch_warnings():
++        warnings.simplefilter("ignore")
++        sxx, tn, fn, _ = sound.spectrogram(wave, rate, nperseg=s.n_fft, noverlap=s.n_fft // 2)
++        keep = (fn >= s.fmin_hz) & (fn <= s.fmax_hz)
++        if keep.sum() < 3:
++            raise ValueError("The frequency band holds fewer than three bins of the spectrogram. Widen it.")
++        sxx, fn = sxx[keep], fn[keep]
++        clean = sound.median_equalizer(sxx)
++        db = util.power2dB(clean)
++        if s.smooth_std > 0:
++            db = sound.smooth(db, std=s.smooth_std)
++        mask = rois.create_mask(im=db, mode_bin="relative", bin_std=s.bin_std, bin_per=s.bin_per, verbose=False, display=False)
++        _, table = rois.select_rois(mask, min_roi=s.min_roi, max_roi=None, display=False)
++        if len(table) == 0:
++            return []
++        table = util.format_features(table, tn, fn)
++    return [Event(float(r.min_t), float(r.max_t), float(r.min_f), float(r.max_f)) for r in table.itertuples()]
++
++
++def energy_events(wave: np.ndarray, rate: int, settings: EventSettings | None = None, db_above: float = 6.0, min_s: float = 0.05) -> list[Event]:
++    """The benchmark detector: time spans where the band energy rises ``db_above`` dB over its median.
++
++    It spans the whole searched band in frequency, so it can only say when a sound occurs and not where in the spectrum.
++    """
++    from maad import sound
++
++    s = settings or EventSettings()
++    sxx, tn, fn, _ = sound.spectrogram(wave, rate, nperseg=s.n_fft, noverlap=s.n_fft // 2)
++    keep = (fn >= s.fmin_hz) & (fn <= s.fmax_hz)
++    energy = 10 * np.log10(sxx[keep].sum(axis=0) + 1e-30)
++    loud = energy > np.median(energy) + db_above
++    events, start = [], None
++    dt = float(tn[1] - tn[0]) if tn.size > 1 else 0.0
++    for i, flag in enumerate(np.append(loud, False)):
++        if flag and start is None:
++            start = i
++        elif not flag and start is not None:
++            t0, t1 = float(tn[start]) - dt / 2, float(tn[i - 1]) + dt / 2
++            if t1 - t0 >= min_s:
++                events.append(Event(max(t0, 0.0), t1, float(fn[keep][0]), float(fn[keep][-1])))
++            start = None
++    return events
++
++
++def read_labels(path: str | Path) -> list[Event]:
++    """Manual labels from an Audacity label file with spectral selections."""
++    from maad import util
++
++    table = util.read_audacity_annot(str(path))
++    return [Event(float(r.min_t), float(r.max_t), float(r.min_f), float(r.max_f), str(r.label)) for r in table.itertuples()]
++
++
++def labels_of(name: str, fmin_hz: float = 0.0, fmax_hz: float = math.inf) -> list[Event]:
++    """The manual labels of a bundled recording that touch the searched band, or an empty list."""
++    label_file = RECORDINGS.get(name, (None, None))[1]
++    if not label_file:
++        return []
++    return [e for e in read_labels(DATA / label_file) if e.max_f > fmin_hz and e.min_f < fmax_hz]
++
++
++@dataclass
++class Score:
++    """Precision, recall and F1 of detections against labels."""
++
++    precision: float
++    recall: float
++    f1: float
++    detections: int
++    labels: int
++    extra: dict = field(default_factory=dict)
++
++
++def score(detected: list[Event], labels: list[Event], use_frequency: bool = True) -> Score:
++    """Score detections against labels by overlap of their boxes.
++
++    A label counts as found when a detection overlaps it, and a detection counts as right when it overlaps a label. Without ``use_frequency`` the boxes overlap in time alone.
++    """
++
++    def hit(a: Event, b: Event) -> bool:
++        if use_frequency:
++            return a.overlaps(b)
++        return a.min_t < b.max_t and b.min_t < a.max_t
++
++    right = sum(any(hit(d, l) for l in labels) for d in detected)
++    found = sum(any(hit(l, d) for d in detected) for l in labels)
++    p = right / len(detected) if detected else math.nan
++    r = found / len(labels) if labels else math.nan
++    f1 = 2 * p * r / (p + r) if detected and labels and (p + r) > 0 else math.nan
++    return Score(p, r, f1, len(detected), len(labels))
++
++
++def area_score(detected: list[Event], labels: list[Event], duration_s: float, fmax_hz: float, use_frequency: bool = True, dt: float = 0.01, df: float = 50.0) -> Score:
++    """Score detections against labels by the area that they share on a grid of ``dt`` seconds and ``df`` Hz.
++
++    Precision is the shared area over the detected area, and recall the shared area over the labelled area. A detector that marks the whole recording thus gets a low precision. Without ``use_frequency`` the grid has the time axis alone, which suits a detector that cannot place a sound in frequency.
++    """
++    nt = max(1, int(math.ceil(duration_s / dt)))
++    nf = max(1, int(math.ceil(fmax_hz / df))) if use_frequency else 1
++
++    def paint(events: list[Event]) -> np.ndarray:
++        grid = np.zeros((nf, nt), dtype=bool)
++        for e in events:
++            t0, t1 = int(max(e.min_t, 0) / dt), int(math.ceil(min(e.max_t, duration_s) / dt))
++            f0, f1 = (int(max(e.min_f, 0) / df), int(math.ceil(min(e.max_f, fmax_hz) / df))) if use_frequency else (0, 1)
++            grid[f0:f1, t0:t1] = True
++        return grid
++
++    d, l = paint(detected), paint(labels)
++    both = float((d & l).sum())
++    p = both / d.sum() if d.any() else math.nan
++    r = both / l.sum() if l.any() else math.nan
++    f1 = 2 * p * r / (p + r) if d.any() and l.any() and (p + r) > 0 else math.nan
++    return Score(p, r, f1, len(detected), len(labels))
++
++
++def as_dict(settings: Any) -> dict:
++    """Settings as a plain dict, for a JSON record."""
++    return asdict(settings)
+diff --git a/tests/conftest.py b/tests/conftest.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..8982b6e723c8f9c8eb6cfa4a95bdec6838e8abcf
+--- /dev/null
++++ b/tests/conftest.py
+@@ -0,0 +1,5 @@
++import sys
++from pathlib import Path
++
++# The workflow and the page import as top-level modules, as on PERD.
++sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+diff --git a/tests/test_acoustic_traits.py b/tests/test_acoustic_traits.py
+deleted file mode 100644
+index d857d0bdc250cbc182f3933c7b5849bf8ecfcb53..0000000000000000000000000000000000000000
+--- a/tests/test_acoustic_traits.py
++++ /dev/null
+@@ -1,21 +0,0 @@
+-"""
+-Test module for acoustic traits
+-
+-"""
+-import os
+-import numpy as np
+-from maad import sound, features
+-
+-#%% Spectral features
+-def test_spectral_features():
+-    s, fs = sound.load('./data/spinetail.wav')
+-    spectral_features = features.all_spectral_features(s, fs, nperseg=1024, roi=None)
+-    EXPECTED_SPECTRAL = np.load(os.path.join('tests','data','spectral_features.npy'))
+-    assert np.allclose(spectral_features.values, EXPECTED_SPECTRAL)
+-
+-#%% Temporal features
+-def test_temporal_features():
+-    s, fs = sound.load('./data/spinetail.wav')
+-    temporal_features = features.all_temporal_features(s, fs)
+-    EXPECTED_TEMPORAL = np.load(os.path.join('tests','data','temporal_features.npy'))
+-    assert np.allclose(temporal_features.values, EXPECTED_TEMPORAL)
+diff --git a/tests/test_alpha_indices.py b/tests/test_alpha_indices.py
+deleted file mode 100755
+index c42f9f464e07b8f5733bd68e7eea8d51771219be..0000000000000000000000000000000000000000
+--- a/tests/test_alpha_indices.py
++++ /dev/null
+@@ -1,169 +0,0 @@
+-#!/usr/bin/env python3
+-# -*- coding: utf-8 -*-
+-"""
+-Test module for alpha acoustic indices
+-
+-"""
+-
+-import numpy as np
+-import os
+-import pandas as pd
+-from maad import sound, features
+-import pytest
+-
+-#%% Temporal indices
+-
+-def test_temporal_median():
+-    # Compute temporal median
+-    s, fs = sound.load('./data/spinetail.wav')
+-    temporal_median_index = features.temporal_median(s)
+-
+-    # Load expected values
+-    expected_values = 0.007934564717486147
+-
+-    assert np.allclose(temporal_median_index, expected_values)
+-
+-def test_temporal_entropy():
+-    # Compute temporal median
+-    s, fs = sound.load('./data/spinetail.wav')
+-    temporal_entropy_index = features.temporal_entropy(s)
+-
+-    # Load expected values
+-    expected_values = 0.7518917279549968
+-
+-    assert np.allclose(temporal_entropy_index, expected_values) # type: ignore
+-
+-def test_temporal_activity():
+-    # Compute temporal median
+-    s, fs = sound.load('./data/spinetail.wav')
+-    temporal_activity_index = features.temporal_activity(s, dB_threshold=6)
+-
+-    # Load expected values
+-    expected_values = (0.36838978015448604, 620, 24.41347313621499)
+-
+-    assert np.allclose(temporal_activity_index, expected_values) # type: ignore
+-
+-
+-#%% Spectral indices
+-
+-def test_spectral_entropy():
+-    # Compute spectral entropy
+-    s, fs = sound.load('./data/cold_forest_daylight.wav')
+-    Sxx_power, tn, fn, _ = sound.spectrogram (s, fs)
+-    spectral_entropy_indices = features.spectral_entropy(
+-        Sxx_power, fn, flim=(2000,10000))
+-
+-    expected_values = (
+-        0.26807540760637083,
+-        0.488351529652562,
+-        0.24146196318401625,
+-        0.2536420606912331,
+-        17.580495975968567,
+-        3.5452699010615505)
+-
+-    assert np.allclose(spectral_entropy_indices,expected_values) # type: ignore
+-
+-#%% Spectro-temporal indices
+-
+-EXPECTED_VALUES = np.load(os.path.join('tests','data','indices_temporal_values.npy'), allow_pickle=True)
+-EXPECTED_NAMES = np.load(os.path.join('tests','data','indices_temporal_names.npy'), allow_pickle=True)
+-EXPECTED_DATAFRAME = pd.DataFrame(data=EXPECTED_VALUES, columns=EXPECTED_NAMES)
+-
+-@pytest.mark.parametrize(
+-    "test_filename, expected",
+-    [
+-        ('cold_forest_daylight.wav',    EXPECTED_DATAFRAME.iloc[[0]]),
+-        ('cold_forest_night.wav',       EXPECTED_DATAFRAME.iloc[[1]]),
+-        ('rock_savanna.wav',            EXPECTED_DATAFRAME.iloc[[2]]),
+-        ('tropical_forest_morning.wav', EXPECTED_DATAFRAME.iloc[[3]]),
+-    ]
+-)
+-
+-def test_temporal_alpha_indices(test_filename, expected):
+-
+-    SENSITIVITY = -35         
+-    GAIN = 26+16       
+-    THRESHOLD = 3
+-    REJECT_DURATION = 0.01
+-
+-    wave,fs = sound.load(filename = os.path.join('data',test_filename))
+-
+-    wave = sound.trim(wave, fs, 0, 10)
+-
+-    output = features.all_temporal_alpha_indices(wave, fs, 
+-                                            gain            = GAIN, 
+-                                            sensibility     = SENSITIVITY,
+-                                            dB_threshold    = THRESHOLD, 
+-                                            rejectDuration  = REJECT_DURATION)
+-    
+-    output.insert(0, "filename", test_filename)
+-    
+-    for param in list(output) :
+-        # test if it's a string
+-        if isinstance(expected[param].to_numpy()[0], str) :
+-            assert output[param].to_numpy()[0] == expected[param].to_numpy()[0], \
+-                '{} : output value {} is not equal to expected value {}'.format(param, output[param].values,expected[param].values)
+-        else :
+-            assert np.isclose(output[param].to_numpy()[0], expected[param].to_numpy()[0]), \
+-                '{} : output value {} is not equal to expected value {}'.format(param, output[param].values,expected[param].values)
+-
+-
+-# %%
+-EXPECTED_VALUES = np.load(os.path.join('tests','data','indices_spectral_values.npy'), allow_pickle=True)
+-EXPECTED_NAMES = np.load(os.path.join('tests','data','indices_spectral_names.npy'), allow_pickle=True)
+-EXPECTED_DATAFRAME = pd.DataFrame(data=EXPECTED_VALUES, columns=EXPECTED_NAMES)
+-
+-@pytest.mark.parametrize(
+-    "test_filename, expected",
+-    [
+-        ('cold_forest_daylight.wav',    EXPECTED_DATAFRAME.iloc[[0]]),
+-        ('cold_forest_night.wav',       EXPECTED_DATAFRAME.iloc[[1]]),
+-        ('rock_savanna.wav',            EXPECTED_DATAFRAME.iloc[[2]]),
+-        ('tropical_forest_morning.wav', EXPECTED_DATAFRAME.iloc[[3]]),
+-    ]
+-)
+-
+-def test_spectral_alpha_indices(test_filename, expected):
+-
+-    SENSITIVITY = -35         # Sensbility microphone-35dBV (SM4) / -18dBV (Audiomoth)   
+-    GAIN = 26+16       # Amplification gain (26dB (SM4 preamplifier))
+-    WINDOW = 'hann'
+-    N_FFT = 1024
+-    FLIM_LOW = [0,1000]
+-    FLIM_MED = [1000,6000]
+-    FLIM_HIG = [6000,20000]
+-    MASK_PARAM1 = 6
+-    MASK_PARAM2 = 0.5
+-
+-    wave,fs = sound.load(filename = os.path.join('data',test_filename))
+-
+-    wave = sound.trim(wave, fs, 0, 10)
+-
+-    Sxx_power,tn,fn,ext = sound.spectrogram (wave, fs, 
+-                                            window      =WINDOW, 
+-                                            nperseg     = N_FFT, 
+-                                            noverlap    =N_FFT//2)   
+-    
+-    output, _ = features.all_spectral_alpha_indices(Sxx_power,
+-                                                    tn,fn,
+-                                                    flim_low = FLIM_LOW, 
+-                                                    flim_mid = FLIM_MED, 
+-                                                    flim_hi  = FLIM_HIG, 
+-                                                    gain = GAIN, 
+-                                                    sensitivity = SENSITIVITY,
+-                                                    R_compatible = 'soundecology',
+-                                                    mask_param1 = MASK_PARAM1, 
+-                                                    mask_param2=MASK_PARAM2)
+-    
+-    output.insert(0, "filename", test_filename)
+-    
+-    for param in list(output) :
+-        # test if it's a string
+-        if isinstance(expected[param].to_numpy()[0], str) :
+-            assert output[param].to_numpy()[0] == expected[param].to_numpy()[0], \
+-                '{} : output value {} is not equal to expected value {}'.format(param, output[param].values,expected[param].values)
+-        else :
+-            assert np.isclose(output[param].to_numpy()[0], expected[param].to_numpy()[0]), \
+-                '{} : output value {} is not equal to expected value {}'.format(param, output[param].values,expected[param].values)
+-
+-
+diff --git a/tests/test_examples.py b/tests/test_examples.py
+deleted file mode 100644
+index c6573fe68a53aeb9cbdb11c3a3917df6b39d5dd2..0000000000000000000000000000000000000000
+--- a/tests/test_examples.py
++++ /dev/null
+@@ -1,54 +0,0 @@
+-#!/usr/bin/env python3
+-# -*- coding: utf-8 -*-
+-"""
+-Test examples
+-
+-"""
+-
+-import pathlib
+-import runpy
+-import pytest
+-import os
+-
+-# sets the backend to 'Agg' which doesn't display plots interactively
+-import matplotlib
+-matplotlib.use('Agg') 
+-
+-# don't take into account all the warnings due to not plotting the figures
+-@pytest.mark.filterwarnings("ignore:Matplotlib is currently using agg")
+-
+-# List of scripts to run. 
+-# wookpecker_drumming_characteristics.py is not run as it will download mp3 from XC
+-@pytest.mark.parametrize(
+-    "script",
+-    [
+-        (pathlib.Path(__file__, '..', '..', 'example_gallery','1_basic','plot_audio_representation.py').resolve()),
+-        (pathlib.Path(__file__, '..', '..', 'example_gallery','1_basic','plot_circadian_spectrogram.py').resolve()),
+-        (pathlib.Path(__file__, '..', '..', 'example_gallery','1_basic','plot_detection_distance.py').resolve()),
+-        (pathlib.Path(__file__, '..', '..', 'example_gallery','1_basic','plot_find_rois_simple.py').resolve()),
+-        (pathlib.Path(__file__, '..', '..', 'example_gallery','2_advanced','plot_compare_auto_and_manual_rois_selection.py').resolve()),
+-        (pathlib.Path(__file__, '..', '..', 'example_gallery','2_advanced','plot_extract_alpha_indices_multicpu.py').resolve()),
+-        (pathlib.Path(__file__, '..', '..', 'example_gallery','2_advanced','plot_extract_alpha_indices.py').resolve()),
+-        (pathlib.Path(__file__, '..', '..', 'example_gallery','2_advanced','plot_nmf_and_false_color_spectrogram.py').resolve()),
+-        (pathlib.Path(__file__, '..', '..', 'example_gallery','2_advanced','plot_remove_background.py').resolve()),
+-        (pathlib.Path(__file__, '..', '..', 'example_gallery','2_advanced','plot_sound_degradation_due_to_attenuation.py').resolve()),
+-        (pathlib.Path(__file__, '..', '..', 'example_gallery','2_advanced','plot_sound_pressure_level.py').resolve()),
+-        (pathlib.Path(__file__, '..', '..', 'example_gallery','2_advanced','plot_unsupervised_sound_classification.py').resolve()),
+-        (pathlib.Path(__file__, '..', '..', 'example_gallery','2_advanced','plot_xenocanto_woodpecker_activities.py').resolve()),
+-        (pathlib.Path(__file__, '..', '..', 'example_gallery','2_advanced','plot_woodpecker_drumming_characteristics.py').resolve()),
+-    ]
+-)
+-
+-def test_script_execution(script):
+-    # get the current dir
+-    current_dir = os.getcwd()
+-    # change dir to data directory
+-    os.chdir(pathlib.Path(__file__, '..','data').resolve())
+-    
+-    try :
+-        runpy.run_path(script)
+-    except Exception as e:
+-        print(f"An error occurred: {e}")
+-        
+-    # Go back to the initial path
+-    os.chdir(current_dir)
+\ No newline at end of file
+diff --git a/tests/test_perd_checks.py b/tests/test_perd_checks.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..7d76b5e4b00b1a2a0d9e74994c8056f10ee14892
+--- /dev/null
++++ b/tests/test_perd_checks.py
+@@ -0,0 +1,44 @@
++"""PERD's pre-publish checks, run locally. Copy this file unchanged."""
++
++import tomllib
++from pathlib import Path
++
++from perd_worker.compiler import compile_contract
++
++import workflow
++
++ROOT = Path(__file__).resolve().parents[1]
++
++
++def test_the_operations_compile_as_on_perd():
++    assert workflow.workflow.ops
++    assert compile_contract("rework", workflow.workflow) is not None
++
++
++def test_perd_toml_passes_the_build_schema():
++    data = tomllib.loads((ROOT / "perd.toml").read_text())
++    assert set(data) <= {"compute", "workflow"}
++    assert set(data["compute"]) <= {"class", "disk"}
++    assert data["compute"]["class"] in {"small", "medium", "large", "gpu_t4"}
++    meta = data["workflow"]
++    assert set(meta) <= {"summary", "tags", "category", "license", "homepage"}
++    assert 0 < len(meta["summary"]) <= 500
++    assert len(meta["tags"]) <= 12 and all(len(tag) <= 32 for tag in meta["tags"])
++    assert all(len(meta.get(key, "")) <= 200 for key in ("category", "license", "homepage"))
++
++
++def test_the_requirements_leave_perd_worker_to_the_build():
++    lines = (ROOT / "requirements.txt").read_text().splitlines()
++    assert not any(line.strip().lower().startswith(("perd-worker", "perd_worker")) for line in lines)
++
++
++def test_the_icon_is_within_the_limit():
++    icon = ROOT / "favicon.ico"
++    assert not icon.exists() or icon.stat().st_size <= 256 * 1024
++
++
++def test_the_page_renders_and_runs_an_operation():
++    from perdlit._script import check_page
++
++    summary = check_page("page", "workflow")
++    assert summary["buttons"]
+diff --git a/tests/test_shape_features.py b/tests/test_shape_features.py
+deleted file mode 100755
+index 999d7ab1f3b04bd8dac777252aca3c805a329221..0000000000000000000000000000000000000000
+--- a/tests/test_shape_features.py
++++ /dev/null
+@@ -1,47 +0,0 @@
+-#!/usr/bin/env python3
+-# -*- coding: utf-8 -*-
+-"""
+-Test module for shape features
+-
+-"""
+-import os
+-import numpy as np
+-import pandas as pd
+-from maad import sound, features, util
+-
+-
+-def test_shape_features_low():
+-    EXPECTED_SHAPE = np.load(os.path.join('tests','data','shape_spinetail_res_low.npy'))
+-    EXPECTED_PARAMS = np.load(os.path.join('tests','data','params_res_low.npy'))
+-    s, fs = sound.load(os.path.join('data','spinetail.wav'))
+-    Sxx, tn, fn, ext = sound.spectrogram(s, fs, db_range=100)
+-    Sxx_db = util.power2dB(Sxx, db_range=100)
+-    shape, params = features.shape_features(Sxx_db, resolution='low')
+-    assert np.allclose(shape.values, EXPECTED_SHAPE), \
+-        'shape not equal'
+-    assert np.allclose(params.values, EXPECTED_PARAMS), \
+-        'params not equal'
+-
+-def test_shape_features_med():
+-    EXPECTED_SHAPE = np.load(os.path.join('tests','data','shape_spinetail_res_med.npy'))
+-    EXPECTED_PARAMS = np.load(os.path.join('tests','data','params_res_med.npy'))
+-    s, fs = sound.load(os.path.join('./data/','spinetail.wav'))
+-    Sxx, tn, fn, ext = sound.spectrogram(s, fs, db_range=100)
+-    Sxx_db = util.power2dB(Sxx, db_range=100)
+-    shape, params = features.shape_features(Sxx_db, resolution='med')
+-    assert np.allclose(shape.values, EXPECTED_SHAPE), \
+-        'shape not equal'
+-    assert np.allclose(params.values, EXPECTED_PARAMS), \
+-        'params not equal'
+-    
+-def test_shape_features_high():
+-    EXPECTED_SHAPE = np.load(os.path.join('tests','data','shape_spinetail_res_high.npy'))
+-    EXPECTED_PARAMS = np.load(os.path.join('tests','data','params_res_high.npy'))
+-    s, fs = sound.load(os.path.join('./data/','spinetail.wav'))
+-    Sxx, tn, fn, ext = sound.spectrogram(s, fs, db_range=100)
+-    Sxx_db = util.power2dB(Sxx, db_range=100)
+-    shape, params = features.shape_features(Sxx_db, resolution='high')
+-    assert np.allclose(shape.values, EXPECTED_SHAPE), \
+-        'shape not equal'
+-    assert np.allclose(params.values, EXPECTED_PARAMS), \
+-        'params not equal'
+\ No newline at end of file
+diff --git a/tests/test_sound_segmentation_1d.py b/tests/test_sound_segmentation_1d.py
+deleted file mode 100755
+index cf4428e96900b0dcedda636a9a32bbf0681ea5f1..0000000000000000000000000000000000000000
+--- a/tests/test_sound_segmentation_1d.py
++++ /dev/null
+@@ -1,19 +0,0 @@
+-#!/usr/bin/env python3
+-# -*- coding: utf-8 -*-
+-"""
+-Test module for preprocessing functions
+-
+-"""
+-import os
+-import pytest
+-import pandas as pd
+-import numpy as np
+-from maad import sound
+-from maad.rois import find_rois_cwt
+-
+-
+-def test_find_rois_cwt():
+-    DATA = pd.read_csv(os.path.join('./tests/','data','find_rois_cwt_trill.csv'))
+-    s, fs = sound.load(os.path.join('./','data','spinetail.wav'))
+-    df = find_rois_cwt(s, fs, flims=(4500,8000), tlen=2, th=0, display=False)
+-    assert np.allclose(df,DATA)
+diff --git a/tests/test_soundscape.py b/tests/test_soundscape.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..fe273b2b09836735a04f4f486428737a2619919b
+--- /dev/null
++++ b/tests/test_soundscape.py
+@@ -0,0 +1,114 @@
++"""Tests of the method in soundscape.py, with the stored tables of the original as the reference."""
++
++import json
++import math
++
++import numpy as np
++import pytest
++
++import soundscape as sc
++
++
++def test_the_four_recordings_reproduce_the_stored_tables():
++    from maad import sound
++
++    ref = sc.reference_tables()
++    for name in sc.TABLE_RECORDINGS:
++        wave, rate = sc.bundled(name)
++        values = sc.all_indices(sound.trim(wave, rate, 0, 10), rate)
++        assert len(values) == 60
++        for kind, size in (("temporal", 16), ("spectral", 44)):
++            rows = sc.compare(ref[kind][name], values)
++            assert len(rows) == size
++            for index, published, reproduced, rel in rows:
++                assert np.isclose(reproduced, published, rtol=1e-9, atol=1e-12), (name, index, published, reproduced)
++
++
++def test_the_reference_holds_four_recordings_and_sixty_indices():
++    ref = json.loads((sc.ROOT / "reference_indices.json").read_text())
++    assert set(ref["temporal"]) == set(sc.TABLE_RECORDINGS) == set(ref["spectral"])
++    assert len(ref["temporal"]["rock_savanna"]) == 16 and len(ref["spectral"]["rock_savanna"]) == 44
++
++
++def test_a_wav_from_bytes_equals_the_file():
++    path = sc.DATA / "spinetail.wav"
++    a, ra = sc.read_wav(path)
++    b, rb = sc.read_wav(path.read_bytes())
++    assert ra == rb == 44100 and np.array_equal(a, b)
++    assert abs(a.mean()) < 1e-12
++
++
++def test_records_give_the_same_indices_as_the_wave():
++    wave, rate = sc.bundled("spinetail")
++    clip = wave[: 3 * rate]
++    records = [{"time_s": i / rate, "amplitude": float(f"{v:.7g}")} for i, v in enumerate(clip)]
++    again, r2 = sc.wave_of_records(records)
++    assert r2 == rate
++    a = sc.all_indices(clip - clip.mean(), rate)
++    b = sc.all_indices(again, rate)
++    for key in ("ACI", "NDSI", "BI", "LEQt", "Ht"):
++        assert b[key] == pytest.approx(a[key], rel=1e-3, abs=1e-6)
++
++
++def test_bad_records_name_the_problem():
++    with pytest.raises(ValueError, match="between -1 and 1"):
++        sc.wave_of_records([(0.0, 0.1), (0.001, 3.0)])
++    with pytest.raises(ValueError, match="rise"):
++        sc.wave_of_records([(0.0, 0.1), (0.0, 0.2), (0.0, 0.0)])
++    with pytest.raises(ValueError, match="at least one second"):
++        sc.wave_of_records([(i / 8000, 0.0) for i in range(4000)])
++    with pytest.raises(ValueError, match="time_s and amplitude"):
++        sc.wave_of_records([{"time": 0.0}])
++
++
++def test_settings_are_checked():
++    with pytest.raises(ValueError, match="n_fft"):
++        sc.Settings(n_fft=1000).check()
++    with pytest.raises(ValueError, match="half the sampling rate"):
++        sc.Settings(flim_mid=(1000.0, 9000.0)).check(16000)
++
++
++def test_segments_leave_out_a_short_tail():
++    wave = np.zeros(25 * 1000)
++    starts = [s for s, _ in sc.segments(wave, 1000, 10.0)]
++    assert starts == [0.0, 10.0, 20.0]
++    starts = [s for s, _ in sc.segments(np.zeros(24 * 1000), 1000, 10.0)]
++    assert starts == [0.0, 10.0]
++
++
++def test_the_detector_beats_the_energy_benchmark_on_the_labelled_recordings():
++    for name, low in (("cold_forest_daylight", 0.7), ("spinetail", 0.5)):
++        wave, rate = sc.bundled(name)
++        labels = sc.labels_of(name)
++        events = sc.find_events(wave, rate)
++        bench = sc.energy_events(wave, rate)
++        a = sc.area_score(events, labels, wave.size / rate, rate / 2)
++        b = sc.area_score(bench, labels, wave.size / rate, rate / 2)
++        assert a.f1 > low and a.f1 > b.f1, (name, a, b)
++
++
++def test_the_cwt_detector_of_the_original_reproduces_its_table():
++    import csv
++
++    from maad import rois
++
++    wave, rate = sc.bundled("spinetail")
++    found = rois.find_rois_cwt(wave, rate, flims=(4500, 8000), tlen=2, th=0)
++    with open(sc.ROOT / "tests" / "data" / "find_rois_cwt_trill.csv") as handle:
++        stored = [[float(r[k]) for k in ("min_f", "min_t", "max_f", "max_t")] for r in csv.DictReader(handle)]
++    assert np.allclose(found[["min_f", "min_t", "max_f", "max_t"]].to_numpy(), stored)
++
++
++def test_area_score_counts_shared_area():
++    label = [sc.Event(0.0, 1.0, 1000.0, 2000.0)]
++    assert sc.area_score(label, label, 2.0, 4000.0).f1 == pytest.approx(1.0)
++    whole = [sc.Event(0.0, 2.0, 0.0, 4000.0)]
++    s = sc.area_score(whole, label, 2.0, 4000.0)
++    assert s.recall == pytest.approx(1.0) and s.precision < 0.2
++    assert math.isnan(sc.area_score([], label, 2.0, 4000.0).precision)
++
++
++def test_labels_are_read_with_frequencies():
++    labels = sc.labels_of("cold_forest_daylight")
++    assert len(labels) == 160
++    assert all(l.max_f > l.min_f > 0 and l.max_t > l.min_t for l in labels)
+diff --git a/tests/test_spectro_func.py b/tests/test_spectro_func.py
+deleted file mode 100644
+index 604241ca3acfaf194ea4aabd33bf2f290cb92285..0000000000000000000000000000000000000000
+--- a/tests/test_spectro_func.py
++++ /dev/null
+@@ -1,40 +0,0 @@
+-import os
+-import pytest
+-import numpy as np
+-from maad.sound import spectrogram
+-
+-@pytest.fixture
+-def test_signal():
+-    # create a test signal
+-    fs = 44100  # sample rate of 44.1 kHz
+-    dur = 1.0  # duration of 1 second
+-    t = np.linspace(0, dur, int(fs*dur), endpoint=False)  # time vector
+-    f = 1000  # frequency of 1 kHz
+-    x = np.sin(2*np.pi*f*t)  # sine wave at 1 kHz
+-    return x, fs
+-
+-def test_spectrogram_dims(test_signal):
+-    x, fs = test_signal
+-    # compute the spectrogram of the test signal
+-    nperseg = int(fs*0.01)  # window length of 10 ms
+-    noverlap = int(nperseg/2)  # overlap of 50%
+-    Sxx,tn,fn,ext = spectrogram(x, fs=fs, window='hann', nperseg=nperseg, noverlap=noverlap)
+-
+-    # check that the dimensions of the spectrogram are correct
+-    assert fn.shape == (nperseg//2,)  # should be (nperseg/2 + 1, )
+-    assert tn.shape == (Sxx.shape[1],)  # should match the number of columns in Sxx
+-    assert Sxx.shape == (nperseg//2, len(tn))  # should be (nperseg/2 + 1, len(times))
+-
+-
+-def test_spectrogram_consistency(test_signal):
+-    x, fs = test_signal
+-    EXPECTED_SXX = np.load(os.path.join('tests','data','Sxx.npy'), allow_pickle = True)
+-
+-    # compute the spectrogram
+-    Sxx,tn,fn,ext = spectrogram(x, fs=fs, window='hann', nperseg=int(fs*0.01), noverlap=int(fs*0.005))
+-
+-    # compare the spectrograms
+-    assert np.allclose(Sxx, EXPECTED_SXX), \
+-        'Sxx not equal'
+-    
+-
+diff --git a/tests/test_spectrogram_local_max.py b/tests/test_spectrogram_local_max.py
+deleted file mode 100644
+index 5452e98b8d752021fb6063e0133172a9754a869f..0000000000000000000000000000000000000000
+--- a/tests/test_spectrogram_local_max.py
++++ /dev/null
+@@ -1,29 +0,0 @@
+-import numpy as np
+-import pytest
+-import os
+-from maad import sound, rois, util
+-
+-@pytest.fixture
+-def example_spectrogram():
+-    # Load example audio file and compute spectrogram
+-    s, fs = sound.load(os.path.join('data','spinetail.wav'))
+-    Sxx, tn, fn, ext = sound.spectrogram(s, fs, nperseg=512, noverlap=256)
+-    Sxx_db = util.power2dB(Sxx, db_range=80)
+-    return Sxx_db, tn, fn, ext
+-
+-def test_spectrogram_local_max(example_spectrogram):
+-    # Unpack the example spectrogram
+-    Sxx_db, tn, fn, ext = example_spectrogram
+-    EXPECTED = np.load(os.path.join('tests','data','local_max.npy'), allow_pickle = True)
+-    # Test with example parameters
+-    peak_time, peak_freq = rois.spectrogram_local_max(
+-        Sxx_db, tn, fn, ext, min_distance=1, threshold_abs=-40, display=False)
+-
+-    # Create a dictionary with the actual results
+-    actual_result = np.array([peak_time, peak_freq])
+-
+-    # Compare the actual result with the saved snapshot
+-    assert np.allclose(actual_result, EXPECTED), \
+-        'spectrogram peaks not equal'
+-
+-    
+\ No newline at end of file
+diff --git a/tests/test_spl_func.py b/tests/test_spl_func.py
+deleted file mode 100644
+index efcc5d4e112af1babf013d9cc6130448c3f3d609..0000000000000000000000000000000000000000
+--- a/tests/test_spl_func.py
++++ /dev/null
+@@ -1,37 +0,0 @@
+-#!/usr/bin/env python3
+-# -*- coding: utf-8 -*-
+-"""
+-Test SPL module
+-
+-"""
+-
+-import numpy as np
+-import os
+-import pandas as pd
+-from maad import sound, spl, util
+-import pytest
+-
+-#%% psd2leq
+-
+-def test_psd2leq():
+-    w, fs = sound.load('./data/cold_forest_daylight.wav') 
+-    Sxx_power,_,_,_ = sound.spectrogram (w, fs)
+-    S_power_mean = sound.avg_power_spectro(Sxx_power) 
+-    values = spl.psd2leq(S_power_mean, gain=42)
+-
+-    # Load expected values
+-    expected_values = 47.537824826354665
+-
+-    assert np.allclose(values, expected_values)
+-
+-#%% wav2leq
+-
+-def test_wav2leq():
+-    w, fs = sound.load('./data/cold_forest_daylight.wav') 
+-    Leq = spl.wav2leq (w, fs, gain=42)  
+-    values =  util.mean_dB(Leq)
+-        
+-    # Load expected values
+-    expected_values = 48.55488267086038
+-
+-    assert np.allclose(values, expected_values)
+\ No newline at end of file
+diff --git a/tests/test_template_matching.py b/tests/test_template_matching.py
+deleted file mode 100644
+index aaedb708574192f79b1ae1db53df6854e283c667..0000000000000000000000000000000000000000
+--- a/tests/test_template_matching.py
++++ /dev/null
+@@ -1,43 +0,0 @@
+-import os
+-import numpy as np
+-import pandas as pd
+-import pytest
+-from maad.rois import template_matching
+-from maad import sound, util
+-
+-@pytest.fixture
+-def sample_data():
+-    # Set spectrogram parameters
+-    tlims = (9.8, 10.5)
+-    flims = (6000, 12000)
+-    nperseg = 1024
+-    noverlap = 512
+-    window = 'hann'
+-    db_range = 80
+-    peak_th = 0.3
+-
+-    # load data
+-    s, fs = sound.load(os.path.join('data','spinetail.wav'))
+-
+-    # Compute spectrogram for template signal
+-    Sxx_template, _, _, _ = sound.spectrogram(s, fs, window, nperseg, noverlap, flims, tlims)
+-    Sxx_template = util.power2dB(Sxx_template, db_range)
+-
+-    # Compute spectrogram for target audio
+-    Sxx_audio, tn, _, ext = sound.spectrogram(s, fs, window, nperseg, noverlap, flims)
+-    Sxx_audio = util.power2dB(Sxx_audio, db_range)
+-
+-    return Sxx_audio, Sxx_template, tn, ext, peak_th
+-
+-def test_template_matching_output(sample_data):
+-    Sxx_audio, Sxx_template, tn, ext, peak_th = sample_data
+-    EXPECTED = np.load(os.path.join('tests','data','template_matching_data.npz'), allow_pickle = True)
+-    xcorrcoef, rois = template_matching(Sxx_audio, Sxx_template, tn, ext, peak_th)
+-    
+-    # take snapshot -- np.savez('data/template_matching_data.npz', xcorrcoef=xcorrcoef, rois=rois.to_numpy())
+-
+-    # Compare the actual result with the saved snapshot
+-    assert np.allclose(xcorrcoef, EXPECTED['xcorrcoef']), \
+-        'Cross-correlation not equal'
+-    assert np.allclose(rois.to_numpy(), EXPECTED['rois']), \
+-        'ROIs detected not equal'
+\ No newline at end of file
+diff --git a/tests/test_to_json.py b/tests/test_to_json.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..9e6957d9a492e74ee9037f4d2b77d7131abf8dd6
+--- /dev/null
++++ b/tests/test_to_json.py
+@@ -0,0 +1,23 @@
++"""Tests of tools/to_json.py, which makes a file for PERD's file manager from a WAV recording."""
++
++import json
++import subprocess
++import sys
++
++import numpy as np
++
++import soundscape as sc
++
++
++def test_a_wav_becomes_records_that_the_workflow_reads(tmp_path):
++    target = tmp_path / "clip.json"
++    tool = sc.ROOT / "tools" / "to_json.py"
++    subprocess.run([sys.executable, str(tool), str(sc.DATA / "spinetail.wav"), str(target), "--seconds", "1.5"], check=True, capture_output=True)
++    records = json.loads(target.read_text())
++    assert len(records) == int(1.5 * 44100)
++    assert set(records[0]) == {"time_s", "amplitude"}
++    wave, rate = sc.wave_of_records(records)
++    original, _ = sc.bundled("spinetail")
++    part = original[: len(records)]
++    assert rate == 44100
++    assert np.allclose(wave, part - part.mean(), atol=1e-6)
+diff --git a/tests/test_transform.py b/tests/test_transform.py
+deleted file mode 100644
+index 13997b9279f453c14cf1d2dc619424cbb082b315..0000000000000000000000000000000000000000
+--- a/tests/test_transform.py
++++ /dev/null
+@@ -1,27 +0,0 @@
+-import numpy as np
+-from maad.sound.transform import resample
+-
+-def test_resample():
+-    # Generate test signal of 1 second at 44100 Hz
+-    sr_orig = 44100
+-    duration = 1.0
+-    freq = 440.0
+-    t = np.linspace(0, duration, int(sr_orig * duration), endpoint=False)
+-    x = np.sin(2 * np.pi * freq * t)
+-    
+-    # Test 1: Check if resampling reduces the size of the signal by half
+-    sr_new = 22050
+-    y = resample(x, sr_orig, sr_new, res_type='scipy')
+-    assert len(y) == len(x) // 2
+-
+-    # Test 2: Resampling to higher sampling rate (88200 Hz) and back to original
+-    sr_new = 88200
+-    y = resample(x, sr_orig, sr_new, res_type='scipy')
+-    assert len(y) == int(len(x) * sr_new / sr_orig)
+-    z = resample(y, sr_new, sr_orig, res_type='scipy')
+-    assert np.allclose(x, z, rtol=1e-02, atol=1e-02, equal_nan=False)
+-
+-
+-    # Test 3: Check if resampling a signal with same sample rate returns idential signal
+-    w = resample(x, sr_orig, sr_orig)
+-    assert np.allclose(x, w, rtol=1e-04, atol=1e-08, equal_nan=False)
+diff --git a/tests/test_workflow.py b/tests/test_workflow.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..45ab9f3c102a123c49da4bdac83ed68465626626
+--- /dev/null
++++ b/tests/test_workflow.py
+@@ -0,0 +1,140 @@
++"""Tests of the operations, as PERD calls them, with files made by WorkflowData.from_records."""
++
++import asyncio
++import json
++import math
++
++import pytest
++from perd_worker import WorkflowData
++
++import soundscape as sc
++import workflow as wf
++
++
++def collect(stream):
++    async def run():
++        return [row async for row in stream]
++
++    return asyncio.run(run())
++
++
++def records(name="spinetail", seconds=3.0):
++    wave, rate = sc.bundled(name)
++    clip = wave[: int(seconds * rate)]
++    return [{"time_s": i / rate, "amplitude": float(f"{v:.7g}")} for i, v in enumerate(clip)], rate
++
++
++def test_importing_the_workflow_reads_no_data():
++    import subprocess
++    import sys
++
++    code = "import sys, workflow; print('maad' in sys.modules, 'soundscape' in sys.modules)"
++    out = subprocess.run([sys.executable, "-c", code], cwd=sc.ROOT, capture_output=True, text=True, check=True)
++    assert out.stdout.split() == ["False", "False"]
++    assert set(wf.workflow.ops) >= {"soundscape_indices", "find_events", "reproduce", "clip_indices", "live_levels", "describe_recording"}
++
++
++def test_indices_of_a_bundled_recording_match_the_table():
++    rows = collect(wf.soundscape_indices("rock_savanna"))
++    segments = [r for r in rows if r[0] == "segment"]
++    assert len(segments) == 6 and all(len(r) == 12 for r in rows)
++    first = json.loads(segments[0][11])
++    ref = sc.reference_tables()["spectral"]["rock_savanna"]
++    assert first["ACI"] == pytest.approx(ref["ACI"], rel=1e-9)
++    check = [r for r in rows if r[0] == "check"]
++    assert check and check[0][1] == 60 and check[0][2] < 1e-9
++    assert rows[-1][0] == "check" and any(r[0] == "mean" for r in rows)
++
++
++def test_indices_of_a_users_file():
++    recs, rate = records(seconds=4.0)
++    data = WorkflowData.from_records(recs, name="clip.json")
++    rows = collect(wf.soundscape_indices(segment_s=2.0, data=data))
++    segments = [r for r in rows if r[0] == "segment"]
++    assert len(segments) == 2
++    assert all(math.isfinite(r[2]) for r in segments)
++    assert not any(r[0] == "check" for r in rows)
++
++
++def test_a_file_without_the_fields_is_refused():
++    data = WorkflowData.from_records([{"t": 0.0, "a": 0.1}, {"t": 1.0, "a": 0.2}], name="bad.json")
++    with pytest.raises(ValueError, match="time_s and amplitude"):
++        collect(wf.soundscape_indices(data=data))
++
++
++def test_wrong_arguments_name_the_fix():
++    with pytest.raises(ValueError, match="recording must be one of"):
++        collect(wf.soundscape_indices("nowhere"))
++    with pytest.raises(ValueError, match="segment_s"):
++        collect(wf.soundscape_indices(segment_s=0.1))
++    with pytest.raises(ValueError, match="band_split_high_hz"):
++        collect(wf.soundscape_indices(band_split_low_hz=5000.0, band_split_high_hz=4000.0))
++    with pytest.raises(ValueError, match="bin_per"):
++        collect(wf.find_events(bin_per=2.0))
++
++
++def test_events_are_scored_against_the_labels_and_the_benchmark():
++    rows = collect(wf.find_events("cold_forest_daylight"))
++    scores = {r[7]: r for r in rows if r[0] == "score"}
++    tf = scores["time and frequency"]
++    assert tf[3] > 0.7 and tf[3] > tf[6]
++    assert sum(r[0] == "label" for r in rows) == 160
++    assert rows[-1][0] == "summary" and rows[-1][1] > 50
++
++
++def test_events_of_a_users_file_have_no_score():
++    recs, _ = records(seconds=3.0)
++    rows = collect(wf.find_events(data=WorkflowData.from_records(recs, name="clip.json")))
++    assert any(r[0] == "event" for r in rows) and not any(r[0] == "score" for r in rows)
++
++
++def test_reproduce_gives_240_values():
++    rows = collect(wf.reproduce())
++    assert len(rows) == 240
++    assert max(r[4] for r in rows) < 1e-9
++
++
++def test_clip_indices_from_a_stream():
++    recs, rate = records(seconds=2.0)
++
++    async def items():
++        for r in recs:
++            yield (r["time_s"], r["amplitude"])
++
++    result = json.loads(asyncio.run(wf.clip_indices(items())))
++    assert result["rate_hz"] == rate and len(result["indices"]) == 60
++
++
++def test_live_levels_give_one_row_per_window():
++    recs, rate = records(seconds=3.0)
++
++    async def items():
++        for r in recs:
++            yield (r["time_s"], r["amplitude"])
++
++    rows = collect(wf.live_levels(items(), window_s=1.0))
++    assert len(rows) == 3
++    assert [round(r[0]) for r in rows] == [0, 1, 2]
++    assert all(math.isfinite(r[1]) and r[3] <= 0 for r in rows)
++
++
++def test_describe_recording():
++    info = json.loads(wf.describe_recording("spinetail"))
++    assert info["rate_hz"] == 44100 and info["labels"] == 18
++
++
++def test_the_result_layouts_take_an_empty_run():
++    from perdlit.results import check_results
++
++    assert len(check_results(wf.workflow)) == 3
++
++
++def test_the_result_layouts_take_a_finished_run():
++    from perdlit._runs import Run
++    from perdlit.results import render
++
++    rows = collect(wf.reproduce())
++    layout = next(l for l in wf.workflow.results if l.operation == "reproduce")
++    run = Run(id="r", button_id="r", label="reproduce", state="done")
++    run.outputs = rows
++    assert render(layout, run)
+diff --git a/tests/test_xeno_canto.py b/tests/test_xeno_canto.py
+deleted file mode 100644
+index df721f56e1690b785c9cc20ec8719ee2f910ea4b..0000000000000000000000000000000000000000
+--- a/tests/test_xeno_canto.py
++++ /dev/null
+@@ -1,98 +0,0 @@
+-#!/usr/bin/env python3
+-# -*- coding: utf-8 -*-
+-"""
+-Test module for xeno-canto functions
+-
+-"""
+-
+-# %%
+-import numpy as np
+-import os
+-import pandas as pd
+-from maad import util
+-import pytest
+-
+-EXPECTED_FIELDS = [
+-            'id',
+-            'gen',
+-            'sp',
+-            'ssp',
+-            'group',
+-            'en',
+-            'rec',
+-            'cnt',
+-            'loc',
+-            'lat',
+-            'lng',
+-            'alt',
+-            'type',
+-            'sex',
+-            'stage',
+-            'method',
+-            'url',
+-            'file',
+-            'file-name',
+-            'sono',
+-            'osci',
+-            'lic',
+-            'q',
+-            'length',
+-            'time',
+-            'date',
+-            'uploaded',
+-            'also',
+-            'rmk',
+-            'bird-seen',
+-            'animal-seen',
+-            'playback-used',
+-            'temp',
+-            'regnr',
+-            'auto',
+-            'dvc',
+-            'mic',
+-            'smp'
+- ]
+-
+-# %%
+-
+-# test if the fields in the metadata are still the same
+-@pytest.mark.skipif(os.getenv("API_KEY") is None, reason="API key not set")
+-def test_metadata_fields():
+-
+-    output = util.xc_query(['gen:Picoides', 'ssp:tridactylus'])
+-
+-    # list of fields
+-    found_fields = list(output)
+-    
+-    # Check if lists are different
+-    conflicted_fields = list(set(EXPECTED_FIELDS) - set(found_fields)) # type: ignore
+-    if conflicted_fields:
+-        assert 'The list of fields is not identical', \
+-        'The CONFLICTED fields are : {}'.format(list(set(EXPECTED_FIELDS) - set(found_fields))) # type: ignore
+-
+-# %%
+-
+-# test if the usual query are
+-
+-@pytest.mark.parametrize(
+-    "searchTerms, expected",
+-    [
+-        (['gen:Picoides', 'ssp:tridactylus'],        'birds'),
+-        (['Agelaius','phoeniceus'],                  'birds'),
+-        (['Eurasian','Three-toed'],                  'birds'),
+-        (['Eurasian','Three-toed','type:drumming'],  'birds'),
+-        (['Agelaius','phoeniceus','type:song'],      'birds'),
+-        #(['Agelaius','phoeniceus','lat:">40.5"'],    'birds'), # don't work anymore 04/09/2024 => new version of xeno-canto API ?
+-        #(['Agelaius','phoeniceus','len:">1"'],       'birds')  # don't work anymore 04/09/2024 => new version of xeno-canto API ?
+-    ]
+-)
+-
+-@pytest.mark.skipif(os.getenv("API_KEY") is None, reason="API key not set")
+-def test_xc_query(searchTerms, expected):
+-
+-    output = util.xc_query(searchTerms)
+-
+-    if output['group'][0] != expected :
+-        assert 'Query with search terms {} FAILED'.format(searchTerms)
+-    
+-# %%
+diff --git a/tools/to_json.py b/tools/to_json.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..1bb499213ec8a606f38c225383f74b1c90cc5268
+--- /dev/null
++++ b/tools/to_json.py
+@@ -0,0 +1,51 @@
++"""Turn a WAV recording into the JSON that PERD's file manager takes.
++
++    python tools/to_json.py recording.wav                 # writes recording.json
++    python tools/to_json.py recording.wav clip.json --seconds 60 --channel right
++
++The result is a list of records with one sample each, ``{"time_s": 0.0000227, "amplitude": -0.0012207}``, where ``time_s`` is the time in seconds from the start and ``amplitude`` the sample between -1 and 1. A minute at 44.1 kHz gives about 2.6 million records and 100 MB, so ``--seconds`` keeps the start of a long recording. The script needs numpy, scipy and the package ``maad`` of this repository.
++"""
++
++from __future__ import annotations
++
++import argparse
++import sys
++from pathlib import Path
++
++sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
++
++import soundscape  # noqa: E402
++
++
++def write_records(wave, rate: int, target: Path) -> int:
++    """Write the samples as JSON records and return their number."""
++    with target.open("w", encoding="utf-8") as out:
++        out.write("[")
++        for i, value in enumerate(wave):
++            out.write(("," if i else "") + f'\n{{"time_s": {i / rate:.9g}, "amplitude": {float(value):.7g}}}')
++        out.write("\n]\n")
++    return len(wave)
++
++
++def main(arguments: list[str]) -> None:
++    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
++    parser.add_argument("source", type=Path)
++    parser.add_argument("target", type=Path, nargs="?")
++    parser.add_argument("--seconds", type=float, default=None, help="Keep this many seconds from the start.")
++    parser.add_argument("--channel", choices=["left", "right"], default="left")
++    args = parser.parse_args(arguments)
++    target = args.target or args.source.with_suffix(".json")
++    if target.resolve() == args.source.resolve():
++        raise SystemExit("The result needs another name than the source.")
++    try:
++        wave, rate = soundscape.read_wav(args.source, channel=args.channel)
++    except (ValueError, OSError) as error:
++        raise SystemExit(f"{args.source}: {error}") from None
++    if args.seconds is not None:
++        wave = wave[: int(args.seconds * rate)]
++    count = write_records(wave, rate, target)
++    print(f"{target}: {count:,} records, {count / rate:.1f} s at {rate} Hz")
++
++
++if __name__ == "__main__":
++    main(sys.argv[1:])
+diff --git a/workflow.py b/workflow.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..70c9c86459e56b4ba05fb22aa40850d85f013bc6
+--- /dev/null
++++ b/workflow.py
+@@ -0,0 +1,429 @@
++"""Soundscape Monitor as a PERD workflow, built on scikit-maad.
++
++The operations compute acoustic biodiversity indices and find sound events in field recordings, for example to follow the soundscape near a facility over time. ``soundscape_indices`` computes 60 alpha indices per segment of a recording. ``find_events`` finds sound events as boxes in the spectrogram and scores them against manual labels beside a simple energy detector. ``reproduce`` repeats the stored index tables of the original. ``clip_indices`` and ``live_levels`` take a stream of samples, and ``describe_recording`` names the bundled recordings. The method itself lives in ``soundscape.py`` and in the package ``maad`` of the original.
++"""
++
++from __future__ import annotations
++
++import asyncio
++import json
++import math
++import threading
++from typing import Any, AsyncIterator, Iterator
++
++from perd_worker import WorkflowData, WorkflowStreamInput, WorkflowStreamOutput, workflow
++
++#: Rows of soundscape_indices: kind, start s, ACI, NDSI, BI, H, ADI, AEI, LEQt, SNRt, nROI, text.
++IndexRow = WorkflowStreamOutput[str, float, float, float, float, float, float, float, float, float, float, str]
++#: Rows of find_events: kind, then six numbers, then text.
++EventRow = WorkflowStreamOutput[str, float, float, float, float, float, float, str]
++#: Rows of reproduce: recording, index, published, reproduced, relative difference.
++CheckRow = WorkflowStreamOutput[str, str, float, float, float]
++
++RECORDING_NAMES = ("cold_forest_daylight", "cold_forest_night", "rock_savanna", "tropical_forest_morning", "spinetail")
++KEYS = ("ACI", "NDSI", "BI", "H", "ADI", "AEI", "LEQt", "SNRt", "nROI")
++BATCH = 65536
++
++
++def _check(name: str, value: float, low: float, high: float) -> None:
++    if not (isinstance(value, (int, float)) and math.isfinite(value) and low <= value <= high):
++        raise ValueError(f"{name} must lie between {low} and {high}, not {value}.")
++
++
++def _num(value: Any) -> float:
++    try:
++        value = float(value)
++    except (TypeError, ValueError):
++        return math.nan
++    return value if math.isfinite(value) else math.nan
++
++
++def _json(values: dict) -> str:
++    return json.dumps({k: (None if isinstance(v, float) and not math.isfinite(v) else v) for k, v in values.items()})
++
++
++async def _from_thread(items: Iterator[Any]) -> AsyncIterator[Any]:
++    """Run a blocking iterator in a thread, so the worker stays responsive. The thread stops at its next item after a cancel."""
++    loop = asyncio.get_running_loop()
++    queue: asyncio.Queue[Any] = asyncio.Queue()
++    cancelled = threading.Event()
++    finished = object()
++
++    def work() -> None:
++        try:
++            for item in items:
++                if cancelled.is_set():
++                    return
++                loop.call_soon_threadsafe(queue.put_nowait, item)
++        finally:
++            if not cancelled.is_set():
++                loop.call_soon_threadsafe(queue.put_nowait, finished)
++
++    task = asyncio.ensure_future(asyncio.to_thread(work))
++    try:
++        while (item := await queue.get()) is not finished:
++            yield item
++        await task
++    finally:
++        cancelled.set()
++
++
++def _settings(gain_db: float, sensitivity_dbv: float, db_threshold: float, n_fft: int, band_split_low_hz: float, band_split_high_hz: float):
++    import soundscape as sc
++
++    _check("band_split_low_hz", band_split_low_hz, 100.0, 10000.0)
++    _check("band_split_high_hz", band_split_high_hz, 200.0, 20000.0)
++    if band_split_high_hz <= band_split_low_hz:
++        raise ValueError("band_split_high_hz must lie above band_split_low_hz.")
++    s = sc.Settings(
++        gain_db=float(gain_db), sensitivity_dbv=float(sensitivity_dbv), db_threshold=float(db_threshold), n_fft=int(n_fft),
++        flim_low=(0.0, float(band_split_low_hz)), flim_mid=(float(band_split_low_hz), float(band_split_high_hz)),
++        flim_hi=(float(band_split_high_hz), 20000.0),
++    )
++    s.check()
++    return s
++
++
++def _file_wave(data: WorkflowData) -> Iterator[tuple[str, Any]]:
++    """Read a recording from the file manager in batches, in two passes, and yield progress and then the samples.
++
++    The first pass finds the number of samples, the sampling rate and the mean, and the second fills one array of 32-bit floats.
++    """
++    import numpy as np
++
++    import soundscape as sc
++
++    if not data.is_records:
++        raise ValueError(f"{data.name} is one JSON document, and the workflow needs a list of records with time_s and amplitude. tools/to_json.py makes one from a WAV file.")
++    columns = set(data.columns)
++    if not {"time_s", "amplitude"} <= columns:
++        raise ValueError(f"{data.name} needs the fields time_s and amplitude, and it has {', '.join(sorted(columns)) or 'none'}. tools/to_json.py writes them.")
++    count = len(data)
++    if count < 2:
++        raise ValueError(f"{data.name} holds fewer than two samples.")
++    if count > sc.MAX_SECONDS * 200_000:
++        raise ValueError(f"{data.name} holds {count:,} samples, too many for one call. Split it into parts of at most an hour.")
++    wave = np.empty(count, dtype=np.float32)
++    first: list[float] = []
++    filled = 0
++    for batch in data.batches(BATCH, fields=["time_s", "amplitude"]):
++        times = [r[0] for r in batch]
++        values = []
++        for number, (t, a) in enumerate(batch, filled + 1):
++            if t is None or a is None:
++                raise ValueError(f"Record {number} of {data.name} lacks time_s or amplitude.")
++            a = float(a)
++            if not math.isfinite(a) or abs(a) > 1.0:
++                raise ValueError(f"Record {number} of {data.name} has the amplitude {a}, and amplitudes lie between -1 and 1.")
++            values.append(a)
++        if len(first) < 50_000:
++            first.extend(float(t) for t in times[: 50_000 - len(first)])
++        wave[filled : filled + len(values)] = values
++        filled += len(values)
++        yield "progress", filled / count
++    rate = sc.rate_of(np.asarray(first))
++    wave = wave[:filled].astype(float)
++    wave -= wave.mean()
++    sc.check_wave(wave, rate)
++    yield "wave", (wave, rate)
++
++
++def _source(recording: str, data: WorkflowData | None) -> Iterator[tuple[str, Any]]:
++    import soundscape as sc
++
++    if data is not None:
++        yield "name", data.name
++        yield from _file_wave(data)
++    else:
++        if recording not in RECORDING_NAMES:
++            raise ValueError(f"recording must be one of {', '.join(RECORDING_NAMES)}, not {recording!r}.")
++        yield "name", recording
++        yield "wave", sc.bundled(recording)
++
++
++def _index_rows(recording: str, data: WorkflowData | None, segment_s: float, settings: Any) -> Iterator[tuple]:
++    import numpy as np
++
++    import soundscape as sc
++
++    name, wave, rate = recording, None, 0
++    for kind, value in _source(recording, data):
++        if kind == "name":
++            name = value
++        elif kind == "progress":
++            yield "status", 0.0, value, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, f"Reading {name}, {value:.0%}."
++        else:
++            wave, rate = value
++    settings.check(rate)
++    parts = list(sc.segments(wave, rate, segment_s))
++    yield "status", 0.0, 0.0, float(len(parts)), 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, f"Read {name}, {wave.size / rate:.1f} s at {rate} Hz, {len(parts)} segments."
++    table = []
++    for number, (start, part) in enumerate(parts, 1):
++        values = sc.all_indices(part, rate, settings)
++        table.append(values)
++        yield ("segment", float(start), *(_num(values.get(k)) for k in KEYS), _json(values))
++        yield "status", float(start), number / len(parts), float(len(parts)), 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, f"Segment {number} of {len(parts)} done."
++    names = list(table[0])
++    means = {k: float(np.nanmean([row[k] for row in table])) if any(math.isfinite(row[k]) for row in table) else math.nan for k in names}
++    yield ("mean", float(len(parts)), *(_num(means.get(k)) for k in KEYS), _json(means))
++    default = sc.Settings()
++    if data is None and recording in sc.TABLE_RECORDINGS and abs(segment_s - 10.0) < 1e-9 and settings == default:
++        ref = sc.reference_tables()
++        rows = sc.compare({**ref["temporal"][recording], **ref["spectral"][recording]}, table[0])
++        worst = max(rows, key=lambda r: r[3])
++        yield ("check", float(len(rows)), worst[3], 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
++               f"The first segment matches the stored table of the original for {len(rows)} indices, with the largest relative difference {worst[3]:.1e} in {worst[0]}.")
++
++
++@workflow.output_stream
++async def soundscape_indices(
++    recording: str = "cold_forest_daylight",
++    segment_s: float = 10.0,
++    gain_db: float = 42.0,
++    sensitivity_dbv: float = -35.0,
++    db_threshold: float = 3.0,
++    n_fft: int = 1024,
++    band_split_low_hz: float = 1000.0,
++    band_split_high_hz: float = 6000.0,
++    data: WorkflowData = None,
++) -> IndexRow:
++    """Compute 60 acoustic alpha indices per segment of a recording.
++
++    ``recording`` names a bundled recording, and ``data`` is a recording of the user's from the file manager in its place, as records with ``time_s`` in seconds and ``amplitude`` between -1 and 1. ``gain_db`` and ``sensitivity_dbv`` describe the recorder, and the two band splits divide the spectrum into the low band of man-made noise, the middle band of biological sound and the high band.
++
++    The answers are rows of twelve fields with the kind first.
++
++    - ``("status", start s, done, total, 0, ..., message)``
++    - ``("segment", start s, ACI, NDSI, BI, H, ADI, AEI, LEQt, SNRt, nROI, JSON of all 60 indices)``
++    - ``("mean", segments, the same nine means, JSON of all means)``
++    - ``("check", indices compared, largest relative difference, 0, ..., message)`` for a bundled recording of the stored tables with the default settings
++    """
++    _check("segment_s", segment_s, 1.0, 600.0)
++    _check("gain_db", gain_db, -20.0, 100.0)
++    _check("sensitivity_dbv", sensitivity_dbv, -80.0, 0.0)
++    _check("db_threshold", db_threshold, 0.5, 30.0)
++    settings = _settings(gain_db, sensitivity_dbv, db_threshold, n_fft, band_split_low_hz, band_split_high_hz)
++    if data is None and recording not in RECORDING_NAMES:
++        raise ValueError(f"recording must be one of {', '.join(RECORDING_NAMES)}, not {recording!r}.")
++    async for row in _from_thread(_index_rows(recording, data, float(segment_s), settings)):
++        yield row
++
++
++@workflow.result(soundscape_indices, title="Soundscape indices", columns=12)
++def report(run):
++    import perdlit as pl
++
++    with pl.cell(1, 1, width=12, height=1):
++        pl.text("Acoustic indices per segment, computed with scikit-maad. ACI rises with the variation of sound intensity, NDSI compares biological sound with low-frequency man-made noise, and BI measures the sound energy between 2 and 8 kHz.")
++    with pl.cell(1, 2, width=3, height=2):
++        pl.metric("Mean ACI", run, field=2, fmt=".1f", where=(0, "mean"))
++    with pl.cell(4, 2, width=3, height=2):
++        pl.metric("Mean NDSI", run, field=3, fmt=".3f", where=(0, "mean"))
++    with pl.cell(7, 2, width=3, height=2):
++        pl.metric("Mean BI", run, field=4, fmt=".2f", where=(0, "mean"))
++    with pl.cell(10, 2, width=3, height=2):
++        pl.metric("Mean LEQt (dB)", run, field=8, fmt=".1f", where=(0, "mean"))
++    with pl.cell(1, 4, width=6, height=5):
++        pl.line_chart(run, x=1, y=2, where=(0, "segment"), labels=["Start (s)", "ACI"], key="r_aci")
++    with pl.cell(7, 4, width=6, height=5):
++        pl.line_chart(run, x=1, y=[3, 5, 6, 7], where=(0, "segment"), labels=["Start (s)", "Index"], legend=["NDSI", "H", "ADI", "AEI"], key="r_ent")
++    with pl.cell(1, 9, width=12, height=4):
++        pl.feed(run, fields=[1, 2, 3, 4, 5, 6, 7, 8, 9, 10], where=(0, "segment"), labels=["Start (s)", "ACI", "NDSI", "BI", "H", "ADI", "AEI", "LEQt", "SNRt", "nROI"], key="r_table")
++    checks = [row for row in (run.outputs or []) if isinstance(row, (list, tuple)) and row and row[0] == "check"]
++    with pl.cell(1, 13, width=12, height=1):
++        pl.text(checks[-1][-1] if checks else "The check against the stored tables of the original runs for its four recordings with the default settings.")
++
++
++def _event_rows(recording: str, data: WorkflowData | None, settings: Any) -> Iterator[tuple]:
++    import soundscape as sc
++
++    name, wave, rate = recording, None, 0
++    for kind, value in _source(recording, data):
++        if kind == "name":
++            name = value
++        elif kind == "progress":
++            yield "status", value, 0.0, 0.0, 0.0, 0.0, 0.0, f"Reading {name}, {value:.0%}."
++        else:
++            wave, rate = value
++    duration = wave.size / rate
++    yield "status", 1.0, duration, float(rate), 0.0, 0.0, 0.0, f"Read {name}, {duration:.1f} s at {rate} Hz. Searching the spectrogram."
++    events = sc.find_events(wave, rate, settings)
++    for e in events:
++        yield "event", e.min_t, e.max_t, e.min_f, e.max_f, (e.max_t - e.min_t) * (e.max_f - e.min_f), 0.0, ""
++    bench = sc.energy_events(wave, rate, settings)
++    for e in bench:
++        yield "benchmark", e.min_t, e.max_t, e.min_f, e.max_f, 0.0, 0.0, ""
++    labels = sc.labels_of(name, settings.fmin_hz, settings.fmax_hz) if data is None else []
++    for e in labels:
++        yield "label", e.min_t, e.max_t, e.min_f, e.max_f, 0.0, 0.0, e.label
++    if labels:
++        for use_frequency, what in ((True, "time and frequency"), (False, "time alone")):
++            a = sc.area_score(events, labels, duration, rate / 2, use_frequency)
++            b = sc.area_score(bench, labels, duration, rate / 2, use_frequency)
++            yield "score", _num(a.precision), _num(a.recall), _num(a.f1), _num(b.precision), _num(b.recall), _num(b.f1), what
++    yield "summary", float(len(events)), float(len(bench)), float(len(labels)), duration, float(rate), 0.0, f"{len(events)} events in {name}, {len(bench)} spans of the energy benchmark, {len(labels)} manual labels."
++
++
++@workflow.output_stream
++async def find_events(
++    recording: str = "cold_forest_daylight",
++    bin_std: float = 8.0,
++    bin_per: float = 0.5,
++    min_roi: int = 25,
++    smooth_std: float = 0.5,
++    fmin_hz: float = 0.0,
++    fmax_hz: float = 24000.0,
++    data: WorkflowData = None,
++) -> EventRow:
++    """Find sound events as boxes in the spectrogram, and score them against manual labels beside an energy detector.
++
++    The detector of the original removes the median noise per frequency, smooths the spectrogram, applies a double threshold of ``bin_std`` and ``bin_per`` and keeps regions of at least ``min_roi`` pixels between ``fmin_hz`` and ``fmax_hz``. The benchmark marks the time spans where the band energy lies 6 dB over its median. The bundled recordings cold_forest_daylight and spinetail have manual labels.
++
++    - ``("status", fraction read, duration s, rate Hz, 0, 0, 0, message)``
++    - ``("event", start s, end s, low Hz, high Hz, area Hz s, 0, "")``
++    - ``("benchmark", start s, end s, low Hz, high Hz, 0, 0, "")``
++    - ``("label", start s, end s, low Hz, high Hz, 0, 0, label)``
++    - ``("score", precision, recall, F1, benchmark precision, benchmark recall, benchmark F1, "time and frequency" or "time alone")``
++    - ``("summary", events, benchmark spans, labels, duration s, rate Hz, 0, message)``
++    """
++    import soundscape as sc
++
++    if data is None and recording not in RECORDING_NAMES:
++        raise ValueError(f"recording must be one of {', '.join(RECORDING_NAMES)}, not {recording!r}.")
++    settings = sc.EventSettings(bin_std=float(bin_std), bin_per=float(bin_per), min_roi=int(min_roi), smooth_std=float(smooth_std), fmin_hz=float(fmin_hz), fmax_hz=float(fmax_hz))
++    settings.check()
++    async for row in _from_thread(_event_rows(recording, data, settings)):
++        yield row
++
++
++@workflow.result(find_events, title="Sound events", columns=12)
++def events_report(run):
++    import perdlit as pl
++
++    with pl.cell(1, 1, width=4, height=2):
++        pl.metric("Events found", run, field=1, fmt=".0f", where=(0, "summary"))
++    with pl.cell(5, 1, width=4, height=2):
++        pl.metric("F1, time and frequency", run, field=3, fmt=".2f", where=[(0, "score"), (7, "time and frequency")])
++    with pl.cell(9, 1, width=4, height=2):
++        pl.metric("F1 of the energy benchmark", run, field=6, fmt=".2f", where=[(0, "score"), (7, "time and frequency")])
++    with pl.cell(1, 3, width=12, height=3):
++        pl.feed(run, fields=[7, 1, 2, 3, 4, 5, 6], where=(0, "score"), labels=["Overlap in", "Precision", "Recall", "F1", "Benchmark precision", "Benchmark recall", "Benchmark F1"], key="r_scores", empty="Scores need a recording with manual labels.")
++    with pl.cell(1, 6, width=12, height=6):
++        pl.feed(run, fields=[1, 2, 3, 4], where=(0, "event"), labels=["Start (s)", "End (s)", "Low (Hz)", "High (Hz)"], key="r_events")
++
++
++def _check_rows() -> Iterator[tuple]:
++    import soundscape as sc
++    from maad import sound
++
++    ref = sc.reference_tables()
++    for name in sc.TABLE_RECORDINGS:
++        wave, rate = sc.bundled(name)
++        values = sc.all_indices(sound.trim(wave, rate, 0, 10), rate)
++        for kind in ("temporal", "spectral"):
++            for index, published, reproduced, rel in sc.compare(ref[kind][name], values):
++                yield name, index, published, _num(reproduced), _num(rel)
++
++
++@workflow.output_stream
++async def reproduce() -> CheckRow:
++    """Repeat the stored index tables of the original for its four recordings.
++
++    The tables hold 16 temporal and 44 spectral indices of the first 10 s of each recording, made with the settings of the original's test suite. The answers are ``(recording, index, published, reproduced, relative difference)``.
++    """
++    async for row in _from_thread(_check_rows()):
++        yield row
++
++
++@workflow.result(reproduce, title="Reproduction of the stored tables", columns=12)
++def reproduce_report(run):
++    import perdlit as pl
++
++    rows = [r for r in (run.outputs or []) if isinstance(r, (list, tuple)) and len(r) == 5]
++    worst = max((r[4] for r in rows if isinstance(r[4], float) and math.isfinite(r[4])), default=math.nan)
++    with pl.cell(1, 1, width=6, height=2):
++        pl.metric("Values compared", len(rows))
++    with pl.cell(7, 1, width=6, height=2):
++        pl.metric("Largest relative difference", f"{worst:.1e}" if rows else "None yet")
++    with pl.cell(1, 3, width=12, height=8):
++        pl.feed(run, fields=[0, 1, 2, 3, 4], labels=["Recording", "Index", "Published", "Reproduced", "Relative difference"], limit=240, key="r_rows")
++
++
++@workflow.input_stream
++async def clip_indices(
++    samples: WorkflowStreamInput[float, float],
++    gain_db: float = 42.0,
++    sensitivity_dbv: float = -35.0,
++) -> str:
++    """The 60 alpha indices of one short clip, from a stream of samples ``(time_s, amplitude)``.
++
++    The amplitude lies between -1 and 1, and the clip may last from 1 s to 10 minutes. The result is JSON text with the sampling rate, the duration and the indices.
++    """
++    _check("gain_db", gain_db, -20.0, 100.0)
++    _check("sensitivity_dbv", sensitivity_dbv, -80.0, 0.0)
++    rows: list[tuple[float, float]] = []
++    async for item in samples:
++        rows.append(tuple(item) if isinstance(item, (list, tuple)) else (math.nan, math.nan))
++        if len(rows) > 600 * 200_000:
++            raise ValueError("The clip is longer than 10 minutes. Use soundscape_indices with the file instead.")
++
++    def work() -> str:
++        import soundscape as sc
++
++        wave, rate = sc.wave_of_records(rows)
++        s = sc.Settings(gain_db=float(gain_db), sensitivity_dbv=float(sensitivity_dbv))
++        s.check(rate)
++        return json.dumps({"rate_hz": rate, "duration_s": wave.size / rate, "indices": json.loads(_json(sc.all_indices(wave, rate, s)))})
++
++    return await asyncio.to_thread(work)
++
++
++@workflow.bi_di
++async def live_levels(
++    samples: WorkflowStreamInput[float, float],
++    window_s: float = 1.0,
++    gain_db: float = 42.0,
++    sensitivity_dbv: float = -35.0,
++) -> WorkflowStreamOutput[float, float, float, float]:
++    """Sound level and temporal indices of live samples ``(time_s, amplitude)``, window by window.
++
++    The answers are ``(window start s, LEQt dB, temporal entropy Ht, peak level dBFS)`` for windows of ``window_s`` seconds, for surveillance of the noise of a running plant.
++    """
++    _check("window_s", window_s, 0.1, 60.0)
++    _check("gain_db", gain_db, -20.0, 100.0)
++    _check("sensitivity_dbv", sensitivity_dbv, -80.0, 0.0)
++    import numpy as np
++
++    from maad import features
++
++    buffer: list[float] = []
++    times: list[float] = []
++    rate = 0
++    async for item in samples:
++        t, a = (float(v) for v in item)
++        if not (math.isfinite(t) and math.isfinite(a)) or abs(a) > 1.0:
++            raise ValueError(f"The sample at {t} s has the amplitude {a}, and amplitudes lie between -1 and 1.")
++        times.append(t)
++        buffer.append(a)
++        if not rate and len(times) >= 64:
++            import soundscape as sc
++
++            rate = sc.rate_of(np.asarray(times))
++        if rate and len(buffer) >= int(window_s * rate):
++            wave = np.asarray(buffer) - np.mean(buffer)
++            leq = await asyncio.to_thread(features.temporal_leq, wave, rate, gain=float(gain_db), sensitivity=float(sensitivity_dbv))
++            ht = features.temporal_entropy(wave)
++            peak = 20 * math.log10(max(float(np.max(np.abs(buffer))), 1e-12))
++            yield times[0], _num(leq), _num(ht), peak
++            buffer, times = [], []
++
++
++@workflow.unary
++def describe_recording(recording: str = "cold_forest_daylight") -> str:
++    """The sampling rate, the duration and the number of manual labels of a bundled recording, as JSON text."""
++    if recording not in RECORDING_NAMES:
++        raise ValueError(f"recording must be one of {', '.join(RECORDING_NAMES)}, not {recording!r}.")
++    import soundscape as sc
++
++    wave, rate = sc.bundled(recording)
++    return json.dumps({"recording": recording, "rate_hz": rate, "duration_s": round(wave.size / rate, 3), "labels": len(sc.labels_of(recording))})
