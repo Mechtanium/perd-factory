@@ -1,0 +1,1896 @@
+diff --git a/.gitignore b/.gitignore
+new file mode 100644
+index 0000000000000000000000000000000000000000..75c61823b87164dde85ad0f2c78c300e011cc8a2
+--- /dev/null
++++ b/.gitignore
+@@ -0,0 +1,3 @@
++__pycache__/
++*.pyc
++.pytest_cache/
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..3bae60597bca7f8fe46a434dc26bc09417eaa0b6
+--- /dev/null
++++ b/CHANGELOG.md
+@@ -0,0 +1,9 @@
++# Changelog
++
++## 0.1.0
++
++- First version as a PERD workflow, built on Pyintegrity by Erlend Magnus Viggen and Anja Diez at commit 4a59ea5.
++- The W2/W1, T3, ABCD and L1 algorithms of the original estimate casing thickness and the impedance behind the casing from waveforms in a JSON file of the user's or from a bundled synthetic log.
++- A recovery study simulates waveforms with known values, fits the percentile equalization of the article on a calibration seed and scores it on held-out seeds beside the nominal thickness and the mean impedance as a benchmark.
++- Single waveforms can be processed one at a time, as a stream of samples, or as a stream of records for logging in real time.
++- One change to the original code, in `src/pyintegrity/pulseecho/processing/l1.py`, lets L1 store its impedance under NumPy 2.
+diff --git a/README.md b/README.md
+index 2c5aa88ae7cfdd88bb934b61a47e5a5eccf551ca..71df65b1ed5c40f592ba9f60f5ce83545f2f6522 100644
+--- a/README.md
++++ b/README.md
+@@ -1,30 +1,114 @@
+-# Pyintegrity
++# Ultrasonic Well Integrity
+ 
+-Pyintegrity is an open-source Python library for processing acoustic well integrity log data, in particular ultrasonic pulse-echo data. With Pyintegrity, you can load well logs that contain the original recorded waveforms and process them using any of the implemented processing algorithms. You can also experiment with these algorithms on real or simulated data, or use Pyintegrity as a framework for developing and testing new algorithms.
++This workflow estimates the wall thickness of a steel casing and the acoustic impedance of the material behind it from ultrasonic pulse-echo waveforms. It runs the four processing algorithms of [Pyintegrity](https://github.com/erlendviggen/pyintegrity), W2/W1, T3, ABCD and L1, on a log of waveforms from a JSON file or on a bundled synthetic log. A recovery study simulates waveforms with known values and scores the algorithms on held-out data beside a simple benchmark.
+ 
+-You can find a more detailed introduction to Pyintegrity in our article [*Pyintegrity: An Open-Source Toolbox for Processing Ultrasonic Pulse-Echo Well Integrity Log Data*](https://doi.org/10.2118/218476-MS), presented at the SPE Norway Subsurface Conference 2024. If you find Pyintegrity useful in your research, we would appreciate it if you could cite this article in your own publications.
++An ultrasonic imaging tool turns inside the casing and sends short pulses at the wall. The first echo comes from the inner surface of the casing. After it, the steel plate rings at its thickness resonance, at the frequency $f_0 = c / 2d$ for a wall of thickness $d$ and a P-wave speed $c$. The ringing dies away faster when the material behind the casing has a higher impedance, because more energy leaks into it. Cement has an impedance of about 3 to 8 MRayl, while water has about 1.5 MRayl and gas far less. A low impedance behind the casing can mean a channel in the cement, and a thin wall can mean corrosion or wear.
+ 
+-Pyintegrity was originally developed by NTNU Researcher [Erlend Magnus Viggen](https://erlend-viggen.no/) (most of the framework, W2/W1 algorithm) and SINTEF Research Scientist [Anja Diez](https://www.sintef.no/en/all-employees/employee/anja.diez/) (simulation framework, all other algorithms) in a project funded by [The Research Council of Norway](https://www.forskningsradet.no/en/) through the [Centre for Innovative Ultrasound Solutions](https://www.ntnu.edu/cius) (grant no. 237887).
++## Credit and licence
+ 
+-Pyintegrity is made available under an [Apache 2.0 license](https://www.apache.org/licenses/LICENSE-2.0).
++Pyintegrity was written by Erlend Magnus Viggen (NTNU, the framework and W2/W1) and Anja Diez (SINTEF, the simulation framework and the other algorithms), with funding from the Research Council of Norway through the Centre for Innovative Ultrasound Solutions (grant no. 237887). The method is described in the article by E. M. Viggen, A. Diez and T. F. Johansen, [Pyintegrity: An Open-Source Toolbox for Processing Ultrasonic Pulse-Echo Well Integrity Log Data](https://doi.org/10.2118/218476-MS), SPE Norway Subsurface Conference 2024. Please cite that article if you use the algorithms in your work.
+ 
++The code of the original is under the Apache License 2.0, in `LICENSE`. This workflow keeps the original package in `src/pyintegrity`, with one change in `l1.py` described below, and adds its own files under the same licence. The README of the original is in `docs/UPSTREAM_README.md`.
+ 
++## Data
+ 
+-## Getting started
++All waveforms in this workflow are simulated by its own code. No field data is included. The article and its notebook process a USIT log of well 15/9-F-11 B from the Volve Data Village of Equinor, which is available only after a login and under the Volve data licence. That log is not part of this workflow, and its results are not reproduced here.
+ 
+-To download and install Pyintegrity in a conda environment named `pyintegrity`, do the following:
++## The algorithms
+ 
+-```
+-git clone https://github.com/erlendviggen/pyintegrity.git
+-cd pyintegrity
+-conda env create -f environment.yml
+-conda activate pyintegrity
+-pip install -e .
+-```
++- **W2/W1** (Havira, 1981, and Catala et al., 1987) compares the energy in a window of the ringing, W2, with the peak of the first echo, W1. The ratio is normalized by its value in free pipe, a section with fluid behind the casing, and turned into an impedance with the factors A and B of Catala et al. It gives no thickness.
++- **T3** (Hayman et al., 1991, and Wright, 1993) finds the minimum of the group delay of the ringing near the expected resonance. The frequency of the minimum gives the thickness, and its width gives the impedance through a fit of a plane-wave model.
++- **ABCD** (Mandal and Standley, 2000) takes the thickness from the spectral peak of the ringing and the impedance from the sum of the absolute amplitudes in the ringing, through a regression on modelled waveforms.
++- **L1** (Tello, 2010) takes the thickness from the spectrum and the impedance from the slope of the decay of the envelope in decibels, through a fit of a plane-wave model.
+ 
+-The included Jupyter Notebook `Pyintegrity demo.ipynb` provides a demonstration of Pyintegrity by reproducing the results of the article.
++## The simulator
+ 
++The simulated waveforms follow the one-dimensional plane-wave model of the ABCD module of Pyintegrity. A plane wave in the inner fluid meets a steel plate of thickness $d$ with the outer material behind it. The reflection coefficient at the frequency $f$ is
+ 
+-## Documentation
++$$R(f) = r_{12} - \frac{T \, r_{23} \, E}{1 - r_{12} \, r_{23} \, E}, \qquad E = e^{-i 4 \pi f d / c}$$
+ 
+-Pyintegrity's documentation can be found at https://erlendviggen.github.io/pyintegrity/.
++where:
++
++- $r_{12} = (Z_c - Z_i)/(Z_c + Z_i)$ is the reflection at the interface of the fluid and the steel,
++- $r_{23} = (Z_c - Z_o)/(Z_c + Z_o)$ is the reflection at the interface of the steel and the outer material,
++- $T = 4 Z_i Z_c / (Z_i + Z_c)^2$ is the product of the two transmission coefficients,
++- $Z_i$, $Z_c$ and $Z_o$ are the impedances of the inner fluid, the casing and the outer material,
++- $c$ is the P-wave speed of the casing.
++
++The waveform is the inverse Fourier transform of $R(f)$ times the spectrum of a Gaussian pulse centred at 250 kHz with a relative bandwidth of 0.9. It is sampled at 2 MHz for 240 samples, scaled to a peak of one, shifted in time at random by up to 5 µs and given white noise. The default casing is steel with 5920 m/s and 7850 kg/m³ and a nominal wall of 13.7 mm, the nominal wall of the Volve log in the article. The inner fluid is water with 1.5 MRayl.
++
++## Operations
++
++| Operation | Mode | Use |
++| --- | --- | --- |
++| `recovery_study` | output stream | Simulates waveforms with known values, fits the calibration on one seed and scores all algorithms and the benchmark on held-out seeds |
++| `estimate_log` | output stream | Thickness and impedance of each waveform of a log, from the user's file or the bundled synthetic log, by algorithm |
++| `waveform` | output stream | One simulated waveform with its envelope |
++| `estimate_waveform` | unary | The estimates of one waveform given as a JSON list |
++| `estimate_from_samples` | input stream | The estimates of one waveform whose samples arrive as a stream |
++| `estimate_stream` | bidirectional stream | Estimates of waveforms as they arrive, with one algorithm, for logging in real time |
++
++The first call in a worker compiles the Numba code of the original and takes about 30 seconds. After that, all four algorithms take about 25 ms per waveform on the session machine.
++
++## Your own waveforms
++
++The page asks for a JSON file of the type `json` with the button **Waveforms**. The file is a list of flat records, one per waveform.
++
++| Field | Unit | Content |
++| --- | --- | --- |
++| `depth_m` | m | Depth of the waveform, required |
++| `angle_deg` | degrees | Angle around the casing, optional |
++| `waveform` | arbitrary | The amplitudes as a list of numbers at the sampling rate of the page, required, at least 64 samples, the same length for all records |
++| `fluid_impedance_mrayl` | MRayl | Impedance of the fluid inside the casing, optional, else the value of the page |
++
++An example record is `{"depth_m": 2500.0, "angle_deg": 0.0, "waveform": [0.0012, -0.0031, ...]}`. The waveform should start shortly before the first echo and last at least 40 µs after it, because W2/W1 looks at a window from 19 µs to 38 µs after the echo. The tool, the casing and the sampling rate are set in the sidebar. `tools/to_json.py` makes such a file from a CSV table with a column `depth_m` and either one column per sample or a column `waveform` with the samples separated by spaces. The workflow reads a large file in batches of 256 records, and the page names the first record that is wrong and the reason.
++
++W2/W1 needs a free-pipe interval, a depth range with fluid behind the casing, to normalize its ratio. Leave both ends at 0 to skip the W2/W1 impedance. The recovery study gives a calibration for each algorithm, and the Log tab can apply the calibration of the last study. A calibration from simulated waveforms fits a real tool only roughly.
++
++## Evidence
++
++**Reproduction.** The article reports its results as images and pair plots of the Volve log. That log needs a login and is not included, so its numbers cannot be reproduced here, and the workflow makes no claim to do so. In its place, the workflow checks that the algorithms recover known values from simulated waveforms. The behaviour agrees with the description in the article. All algorithms find the thickness well, while raw T3 and especially raw ABCD estimates of the impedance come out too low, so they need a calibration.
++
++**Held-out data.** The article equalizes the estimates against the reference channel of the same log, by matching two percentiles, so it fits and scores on the same data. Here, a calibration seed fits the percentile maps and the test seeds score them. The option `calibrate_on_test` repeats the procedure of the article.
++
++**Benchmark.** The benchmark is the nominal wall for the thickness and the mean impedance of the calibration set for the impedance.
++
++**Seeds.** The algorithms have no random weights. The study draws new values and new noise for each of three test seeds, and the table gives the mean and the range.
++
++Mean absolute errors on 120 simulated waveforms per seed, with walls of 12.2 to 15.2 mm, impedances of 0.3 to 8 MRayl and noise of 0.003 of the peak, about 50 dB below it. Calibration seed 0, test seeds 1 to 3.
++
++| Algorithm | Thickness, raw (mm) | Thickness, calibrated (mm) | Impedance, raw (MRayl) | Impedance, calibrated (MRayl) |
++| --- | --- | --- | --- | --- |
++| Benchmark | 0.759 (0.729 to 0.781) | 0.759 | 1.905 (1.817 to 1.969) | 1.905 |
++| W2/W1 | none | none | 2.266 (2.128 to 2.467) | 0.204 (0.195 to 0.212) |
++| T3 | 0.009 (0.008 to 0.009) | 0.011 (0.010 to 0.011) | 0.906 (0.855 to 0.980) | 0.175 (0.156 to 0.187) |
++| ABCD | 0.045 (0.040 to 0.049) | 0.037 (0.032 to 0.039) | 5.089 (5.058 to 5.115) | 0.256 (0.230 to 0.269) |
++| L1 | 0.029 (0.026 to 0.033) | 0.029 (0.027 to 0.032) | 0.716 (0.695 to 0.736) | 0.813 (0.802 to 0.831) |
++
++The raw W2/W1 impedance uses the factor B of the article, 3.25 kg/(mm² s), which was chosen for the Volve log and does not suit the simulator. With the in-sample procedure of the article, the calibrated impedance errors drop to 0.174 for W2/W1, 0.142 for T3 and 0.245 for ABCD, which shows the optimism of scoring on the fitted data. L1 is the most sensitive to noise. At a noise of 0.01 its raw impedance error grows to 2.24 MRayl and the calibration makes it worse, while at 0.001 it falls to 0.32 MRayl. At 0.01, the calibrated errors of W2/W1, T3 and ABCD are 0.38, 0.44 and 0.55 MRayl. L1 gives no estimate for about 1 % of the waveforms at the default noise.
++
++**Limits.** The simulator uses the same plane-wave model that T3, ABCD and L1 invert. Real tools have a focused transducer, a curved casing, an eccentred tool, attenuation and a pulse of another shape. The errors above are therefore a lower bound, and a real log will show larger ones. The thickness errors of a few hundredths of a millimetre say that the algorithms work as coded, not that a field log reaches that accuracy.
++
++## Files
++
++- `well_integrity.py` holds the simulator, the wrapper around the algorithms, the calibration and the scoring, and works without PERD.
++- `workflow.py` holds the PERD operations, and `page.py` the page.
++- `src/pyintegrity` is the original package, and `notebooks/` the notebook of the article.
++- `tools/to_json.py` makes the JSON file from a CSV table.
++- `tests/` holds the checks of PERD and the tests of the method and the operations.
++
++## Changes from the original
++
++- In `src/pyintegrity/pulseecho/processing/l1.py`, the impedance of the optimizer is stored as `final_L2.x[0]` in place of `final_L2.x`. NumPy 2 refuses to store an array of one element as a scalar, and the bare `except` of the original turned that error into NaN for all waveforms.
++- `pint-xarray` stays at version 0.3, as in the environment of the original, because later versions keep the units of the axes elsewhere and break `LogChannel`. `rocket-fft` lets Numba compile the FFT calls of the original.
++- The simulator, the held-out recovery study, the benchmark and the JSON records are new.
++
++## References
++
++- Catala, G., Stowe, I., Henry, D. (1987). Method for evaluating the quality of cement surrounding the casing of a borehole. US Patent 4,703,427.
++- Havira, R. M. (1981). Method and apparatus for acoustically investigating a casing and cement bond in a borehole. US Patent 4,255,798.
++- Hayman, A., Hutin, R., Wright, P. (1991). High-resolution cementation and corrosion imaging by ultrasound. SPWLA 32nd Annual Logging Symposium.
++- Mandal, B., Standley, T. E. (2000). Method to determine self-calibrated circumferential cased bond impedance. US Patent 6,041,861.
++- Tello, L. N. (2010). Ultrasonic logging methods and apparatus for automatically calibrating measures of acoustic impedance of cement and other materials behind casing. US Patent 7,755,973.
++- Viggen, E. M., Diez, A., Johansen, T. F. (2024). Pyintegrity: An Open-Source Toolbox for Processing Ultrasonic Pulse-Echo Well Integrity Log Data. SPE Norway Subsurface Conference, SPE-218476-MS.
++- Wright, P. (1993). Method and apparatus for the acoustic investigation of a casing cemented in a borehole. US Patent 5,216,638.
+diff --git a/docs/UPSTREAM_README.md b/docs/UPSTREAM_README.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..2c5aa88ae7cfdd88bb934b61a47e5a5eccf551ca
+--- /dev/null
++++ b/docs/UPSTREAM_README.md
+@@ -0,0 +1,30 @@
++# Pyintegrity
++
++Pyintegrity is an open-source Python library for processing acoustic well integrity log data, in particular ultrasonic pulse-echo data. With Pyintegrity, you can load well logs that contain the original recorded waveforms and process them using any of the implemented processing algorithms. You can also experiment with these algorithms on real or simulated data, or use Pyintegrity as a framework for developing and testing new algorithms.
++
++You can find a more detailed introduction to Pyintegrity in our article [*Pyintegrity: An Open-Source Toolbox for Processing Ultrasonic Pulse-Echo Well Integrity Log Data*](https://doi.org/10.2118/218476-MS), presented at the SPE Norway Subsurface Conference 2024. If you find Pyintegrity useful in your research, we would appreciate it if you could cite this article in your own publications.
++
++Pyintegrity was originally developed by NTNU Researcher [Erlend Magnus Viggen](https://erlend-viggen.no/) (most of the framework, W2/W1 algorithm) and SINTEF Research Scientist [Anja Diez](https://www.sintef.no/en/all-employees/employee/anja.diez/) (simulation framework, all other algorithms) in a project funded by [The Research Council of Norway](https://www.forskningsradet.no/en/) through the [Centre for Innovative Ultrasound Solutions](https://www.ntnu.edu/cius) (grant no. 237887).
++
++Pyintegrity is made available under an [Apache 2.0 license](https://www.apache.org/licenses/LICENSE-2.0).
++
++
++
++## Getting started
++
++To download and install Pyintegrity in a conda environment named `pyintegrity`, do the following:
++
++```
++git clone https://github.com/erlendviggen/pyintegrity.git
++cd pyintegrity
++conda env create -f environment.yml
++conda activate pyintegrity
++pip install -e .
++```
++
++The included Jupyter Notebook `Pyintegrity demo.ipynb` provides a demonstration of Pyintegrity by reproducing the results of the article.
++
++
++## Documentation
++
++Pyintegrity's documentation can be found at https://erlendviggen.github.io/pyintegrity/.
+diff --git a/page.py b/page.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..ef69d43f2337957a9c0cf8b680c26710ea9e42e5
+--- /dev/null
++++ b/page.py
+@@ -0,0 +1,174 @@
++"""The page of the Ultrasonic Well Integrity workflow, with the tool and casing settings on the left.
++
++The Recovery study tab runs ``recovery_study`` on simulated waveforms with known values. The Log tab runs ``estimate_log`` on the user's file or on a bundled synthetic log. The Waveform tab draws one simulated waveform.
++"""
++
++import perdlit as pl
++
++from workflow import estimate_log, recovery_study, waveform
++
++ALGORITHMS = {"W2/W1": "w2w1", "T3": "t3", "ABCD": "abcd", "L1": "l1"}
++
++
++def run_line(run, idle: str) -> None:
++    """The state of a run in words."""
++    if run.state == "running":
++        pl.caption("Running. The results fill in as the answers arrive.")
++    elif run.state == "error":
++        pl.markdown(f"**The run failed.** {run.error}")
++    elif run.state == "done" and run.started_at and run.finished_at:
++        pl.caption(f"Finished in {run.finished_at - run.started_at:.1f} s.")
++    elif run.state == "detached":
++        pl.caption("The page restarted during this run. Run it again for its results.")
++    else:
++        pl.caption(idle)
++
++
++# --------------------------------------------------------------------- sidebar
++with pl.sidebar:
++    pl.header("Tool and casing")
++    nominal = pl.number_input("Nominal casing wall (mm)", 3.0, 40.0, 13.7, 0.1, key="nominal", help="The article's Volve log has a nominal wall of 0.539 in, or 13.7 mm.")
++    rate = pl.number_input("Sampling rate (MHz)", 0.2, 100.0, 2.0, 0.1, key="rate")
++    speed = pl.number_input("Casing P-wave speed (m/s)", 1000.0, 10000.0, 5920.0, 10.0, key="speed")
++    density = pl.number_input("Casing density (kg/m³)", 500.0, 20000.0, 7850.0, 10.0, key="density")
++    fluid = pl.number_input("Inner fluid impedance (MRayl)", 0.1, 10.0, 1.5, 0.05, key="fluid", help="Water is about 1.5 MRayl. A record of your file may carry its own value in fluid_impedance_mrayl.")
++    chosen = [ALGORITHMS[name] for name in ALGORITHMS if pl.checkbox(name, True, key=f"alg_{ALGORITHMS[name]}")]
++
++setup = {
++    "nominal_thickness_mm": float(nominal),
++    "sampling_rate_hz": float(rate) * 1e6,
++    "casing_speed_m_s": float(speed),
++    "casing_density_kg_m3": float(density),
++    "fluid_impedance_mrayl": float(fluid),
++}
++algorithms = ",".join(chosen)
++
++# ------------------------------------------------------------------------ page
++pl.title("Ultrasonic well integrity")
++pl.markdown(
++    "An ultrasonic tool sends a pulse at the casing and records the echo. The casing rings at a resonance set by its wall thickness, and the ringing dies away faster when cement with a high acoustic impedance lies behind the casing. "
++    "The four algorithms of Pyintegrity, **W2/W1**, **T3**, **ABCD** and **L1**, turn the echo into a wall thickness and an impedance behind the casing. W2/W1 gives the impedance alone."
++)
++if not chosen:
++    pl.caption("Tick at least one algorithm in the sidebar.")
++
++study_tab, log_tab, wave_tab = pl.tabs(["Recovery study", "Log", "Waveform"], key="tabs")
++
++with study_tab:
++    pl.markdown(
++        "The study simulates waveforms with known thickness and impedance, estimates them and compares the errors with a simple benchmark, the nominal thickness and the mean impedance. "
++        "A calibration seed fits a percentile map for each algorithm, as the article equalizes its estimates, and fresh test seeds score it."
++    )
++    a, b, c = pl.columns(3)
++    traces = a.number_input("Waveforms per seed", 10, 2000, 120, 10, key="traces")
++    noise = b.number_input("Noise relative to the peak", 0.0, 0.2, 0.003, 0.001, key="noise", help="0.003 is about 50 dB below the peak. L1 suffers most from noise.")
++    seeds = c.number_input("Test seeds", 1, 20, 3, 1, key="seeds")
++    in_sample = pl.checkbox("Fit the maps on the test sets, as the article does", False, key="in_sample", help="This scores the calibration on the data that fitted it, so the errors come out too low.")
++    study = pl.button(
++        "Run the study",
++        callable=recovery_study,
++        kwargs={"traces": int(traces), "noise": float(noise), "seeds": int(seeds), "algorithms": algorithms, "calibrate_on_test": bool(in_sample), **setup},
++        key="study",
++        disabled=not chosen,
++    )
++    run_line(study, "The first run compiles the algorithms and takes about 30 s. After that, the default study of 4 sets of 120 waveforms takes about 15 s.")
++    pl.progress(study, field=2, total=int(seeds) + 1, where=(0, "status"), label=8, key="study_progress")
++
++    pl.subheader("Errors on the test seeds")
++    a, b, c, d = pl.columns(4)
++    a.metric("T3 thickness MAE (mm)", study, field=2, fmt=".3f", where=[(0, "summary"), (1, "t3")])
++    b.metric("Benchmark thickness MAE (mm)", study, field=2, fmt=".3f", where=[(0, "summary"), (1, "benchmark")])
++    c.metric("T3 calibrated impedance MAE (MRayl)", study, field=5, fmt=".2f", where=[(0, "summary"), (1, "t3")])
++    d.metric("Benchmark impedance MAE (MRayl)", study, field=5, fmt=".2f", where=[(0, "summary"), (1, "benchmark")])
++    pl.feed(
++        study, fields=[1, 2, 3, 4, 5, 6, 8], where=(0, "summary"),
++        labels=["Algorithm", "Thickness MAE raw (mm)", "Thickness MAE calibrated (mm)", "Impedance MAE raw (MRayl)", "Impedance MAE calibrated (MRayl)", "Valid share", "Range over seeds"],
++        height=230, key="study_summary", empty="The summary appears after the last seed.",
++    )
++    pl.caption(
++        "In the session's run with the defaults, all algorithms beat the benchmark on thickness, with T3 best at about 0.01 mm. After calibration, W2/W1, T3 and ABCD reach about 0.18 to 0.26 MRayl on impedance against 1.9 MRayl for the benchmark. "
++        "Raw ABCD impedance is off by about 5 MRayl, and the percentile map makes L1 worse because of a few outliers. "
++        "The simulator uses the same plane-wave model that T3, ABCD and L1 invert, so real logs will show larger errors."
++    )
++    shown = pl.selectbox("Algorithm in the charts", [name for name in ALGORITHMS if ALGORITHMS[name] in chosen] or ["T3"], key="shown")
++    key = ALGORITHMS[shown]
++    pl.line_chart(
++        study, x=2, y=[3, 4, 5], where=[(0, "trace_z"), (1, key)], labels=["Waveforms in the order of the true impedance", "Impedance (MRayl)"],
++        legend=["True", "Calibrated", "Raw"], height=280, key=f"study_z_{key}",
++    )
++    if key != "w2w1":
++        pl.line_chart(
++            study, x=2, y=[3, 4, 5], where=[(0, "trace_d"), (1, key)], labels=["Waveforms in the order of the true thickness", "Thickness (mm)"],
++            legend=["True", "Calibrated", "Raw"], height=280, key=f"study_d_{key}",
++        )
++
++with log_tab:
++    source = pl.radio("Waveforms", ["Bundled synthetic log", "My file"], key="source", horizontal=True)
++    data = None
++    if source == "My file":
++        data = pl.get_data(
++            "Waveforms",
++            type="json",
++            key="data",
++            help="A list of records with depth_m (m), an optional angle_deg (degrees), waveform as a list of amplitudes at the sampling rate of the sidebar, and an optional fluid_impedance_mrayl (MRayl). All waveforms need one length of at least 64 samples. tools/to_json.py in the workflow's repository makes such a file from a CSV table.",
++        )
++        a, b = pl.columns(2)
++        top = a.number_input("Free pipe from (m)", -100000.0, 100000.0, 0.0, 1.0, key="fp_top", help="A depth interval with fluid behind the casing, for W2/W1. Leave both at 0 to skip the W2/W1 impedance.")
++        bottom = b.number_input("Free pipe to (m)", -100000.0, 100000.0, 0.0, 1.0, key="fp_bottom")
++    else:
++        pl.caption("The bundled log has 40 simulated waveforms from 2500 m to 2519.5 m, with water behind the casing above 2510 m and cement of 3 to 7 MRayl with up to 1 mm of wear below.")
++        top, bottom = 2500.0, 2509.9
++    a, b = pl.columns(2)
++    impedance_fp = a.number_input("Free-pipe impedance (MRayl)", 0.1, 10.0, 1.5, 0.05, key="imp_fp")
++    factor_b = b.number_input("W2/W1 factor B (kg/(mm² s))", 0.01, 100.0, 3.25, 0.05, key="factor_b", help="3.25 is the value of the article. Catala et al. (1987) give 0.2.")
++    calibration = ""
++    use_cal = pl.checkbox("Apply the calibration of the last recovery study", False, key="use_cal", help="The maps of a simulated study fit real logs only roughly. Run the study with the settings of your tool first.")
++    if use_cal:
++        calibration = next((row[8] for row in study.outputs if isinstance(row, (list, tuple)) and row and row[0] == "calibration"), "")
++        if not calibration:
++            pl.caption("No recovery study has finished yet, so the estimates stay raw.")
++    ready = bool(chosen) and (source != "My file" or data is not None)
++    log = pl.button(
++        "Estimate the log",
++        callable=estimate_log,
++        kwargs={
++            **({} if data is None else {"data": data}),
++            "algorithms": algorithms,
++            "free_pipe_top_m": float(top),
++            "free_pipe_bottom_m": float(bottom),
++            "impedance_fp_mrayl": float(impedance_fp),
++            "factor_b": float(factor_b),
++            "calibration": calibration,
++            **setup,
++        },
++        key="log",
++        disabled=not ready,
++    )
++    if source == "My file" and data is None:
++        pl.caption("Choose a file with Waveforms to begin.")
++    run_line(log, "The first run compiles the algorithms and takes about 30 s. After that, all four algorithms take about 25 ms per waveform, or 25 s per 1,000 waveforms.")
++    pl.progress(log, field=2, where=(0, "status"), label=8, key="log_progress")
++    which = pl.selectbox("Algorithm in the charts", [name for name in ALGORITHMS if ALGORITHMS[name] in chosen] or ["T3"], key="log_shown")
++    lk = ALGORITHMS[which]
++    pl.line_chart(log, x=2, y=[5, 7], where=[(0, "estimate"), (1, lk)], labels=["Depth (m)", "Impedance (MRayl)"], legend=[which, "True"], height=280, key=f"log_z_{lk}")
++    if lk != "w2w1":
++        pl.line_chart(log, x=2, y=[4, 6], where=[(0, "estimate"), (1, lk)], labels=["Depth (m)", "Thickness (mm)"], legend=[which, "True"], height=280, key=f"log_d_{lk}")
++    pl.feed(
++        log, fields=[1, 2, 3, 4, 5, 6, 7], where=(0, "summary"),
++        labels=["Algorithm", "Median thickness (mm)", "Median impedance (MRayl)", "Thickness MAE (mm)", "Impedance MAE (MRayl)", "Valid share", "Waveforms"],
++        height=200, key="log_summary", empty="The summary appears after the last waveform.",
++    )
++    pl.caption("The true values and the errors exist for the bundled log alone. For your own file they stay empty. On the bundled log, the nominal wall as a benchmark has a thickness error of about 0.18 mm, and the mean impedance has an error of about 1.8 MRayl.")
++
++with wave_tab:
++    a, b = pl.columns(2)
++    thickness = a.slider("Casing wall (mm)", 5.0, 30.0, 13.7, 0.1, key="w_thickness")
++    impedance = b.slider("Impedance behind the casing (MRayl)", 0.1, 10.0, 5.0, 0.1, key="w_impedance")
++    wave = pl.button("Simulate", callable=waveform, kwargs={"thickness_mm": float(thickness), "impedance_mrayl": float(impedance), **setup}, key="wave")
++    run_line(wave, "Under a second.")
++    pl.line_chart(wave, x=0, y=[1, 2], labels=["Time (µs)", "Amplitude"], legend=["Waveform", "Envelope"], height=320, key="wave_chart")
++    pl.caption("The first strong pulse is the echo from the inner wall. The ringing after it is the thickness resonance, and it dies away faster as the impedance behind the casing rises.")
++
++pl.caption(
++    "Algorithms by Erlend Magnus Viggen and Anja Diez, Pyintegrity, Apache 2.0 licence, github.com/erlendviggen/pyintegrity. All waveforms here are simulated. The workflow does not reproduce the Volve results of the article."
++)
+diff --git a/perd.toml b/perd.toml
+new file mode 100644
+index 0000000000000000000000000000000000000000..b06b7fe693fbdefea3f746cf2f7ebda060185c98
+--- /dev/null
++++ b/perd.toml
+@@ -0,0 +1,19 @@
++# PERD's build and Store settings for this workflow.
++# Guide: https://perd.app/docs/workflows/publishing/#compute-class-perdtoml
++
++[compute]
++# small is 2 vCPU and 8 GiB. The algorithms are NumPy and Numba code on the
++# CPU. Measured on the session machine with 4 cores, the first run of a worker
++# spends about 30 s on imports and Numba compilation. After that, estimate_log
++# takes 25 s for 1,000 waveforms with all four algorithms, and the default
++# recovery_study takes 14 s. The peak memory of the whole Python process was
++# 535 MB. A log is read in batches of 256 waveforms, so the memory does not
++# grow with the size of the file.
++class = "small"
++
++[workflow]
++summary = "Casing thickness and the acoustic impedance behind the casing from ultrasonic pulse-echo waveforms with the W2/W1, T3, ABCD and L1 algorithms of Pyintegrity, with a recovery study on simulated waveforms against a simple benchmark."
++tags = ["oil-and-gas", "well-integrity", "ultrasonic", "pulse-echo", "cement-evaluation", "casing-inspection", "well-logging"]
++category = "Well integrity"
++license = "Apache-2.0"
++homepage = "https://github.com/Mechtanium/perd-well-integrity-log"
+diff --git a/requirements.txt b/requirements.txt
+new file mode 100644
+index 0000000000000000000000000000000000000000..9dbde2f6cdd9c831075aca24e132a9027725077b
+--- /dev/null
++++ b/requirements.txt
+@@ -0,0 +1,15 @@
++# The workflow's own Python dependencies. The build installs perd-worker
++# itself, so it is not listed here. The original lists its environment in
++# environment.yml. pint-xarray stays at 0.3, as in the original, because
++# later versions keep the units of the axes elsewhere and break LogChannel.
++numpy==2.4.1
++scipy==1.18.1
++numba==0.68.1
++llvmlite==0.50.0
++rocket-fft==0.4.1
++xarray==2026.12.0
++pandas==3.1.2
++pint==0.26.2
++pint-xarray==0.3
++matplotlib==3.11.2
++dlisio==1.0.5
+diff --git a/src/pyintegrity/pulseecho/processing/l1.py b/src/pyintegrity/pulseecho/processing/l1.py
+index 5490c60b19ab842a6576a7cfe9abc9f3540cac27..b0e426b1acac7c31468bb16d2b048683c4545db7 100644
+--- a/src/pyintegrity/pulseecho/processing/l1.py
++++ b/src/pyintegrity/pulseecho/processing/l1.py
+@@ -90,7 +90,7 @@ class L1result(ProcessingResult):
+                            win_lim[1][i,j])
+                     try:
+                         final_L2 = minimize(L1_optimize, initial_val, args=argsH,method='Nelder-Mead',tol=1000)
+-                        Z_res[i,j]=final_L2.x*10**-6
++                        Z_res[i,j]=final_L2.x[0]*10**-6   # x has shape (1,), and NumPy 2 refuses to store it as a scalar
+                     except:   # FIXME: Specify exception type   # pylint: disable=bare-except
+                         Z_res[i,j]=np.nan
+                 else:
+diff --git a/tests/conftest.py b/tests/conftest.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..8982b6e723c8f9c8eb6cfa4a95bdec6838e8abcf
+--- /dev/null
++++ b/tests/conftest.py
+@@ -0,0 +1,5 @@
++import sys
++from pathlib import Path
++
++# The workflow and the page import as top-level modules, as on PERD.
++sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+diff --git a/tests/test_own_files.py b/tests/test_own_files.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..891ce57a941dd24cd0d22f27a00c76ed84b3078b
+--- /dev/null
++++ b/tests/test_own_files.py
+@@ -0,0 +1,42 @@
++"""A file of the user's, from the button on the page to the answers of the operation."""
++
++import json
++
++from perd_worker import WorkflowData
++from perdlit._context import RunTable, Session, UploadedFile
++from perdlit._script import ScriptRunner
++
++import well_integrity as wi
++import workflow
++
++
++def render(files, values, clicked=None):
++    """The page with these files chosen, and its operations started by a click."""
++    session = Session(id="s", values=values)
++    session.uploads = {f"k_{key}": UploadedFile(f"{key}.json", "application/json", json.dumps(content).encode()) for key, content in files.items()}
++    page = ScriptRunner("page").run(session, RunTable(), clicked=clicked)
++    text = json.dumps(page.tree(), default=str)
++    assert '"error"' not in text, text[text.index('"error"') - 200 :][:1500]
++    return page, text
++
++
++def test_the_page_hands_the_chosen_file_to_the_operation():
++    records = wi.example_records(count=5)
++    page, _ = render({"data": records}, {"k_source": "My file"}, clicked="k_log")
++    ((_, _, operation, args, kwargs, _),) = page.dispatches
++    chosen = [v for v in [*args, *kwargs.values()] if isinstance(v, WorkflowData)]
++    assert len(chosen) == 1 and operation.__name__ == "estimate_log"
++    assert list(chosen[0].records())[0]["depth_m"] == 2500.0
++
++
++def test_the_page_runs_the_example_without_a_file():
++    page, _ = render({}, {}, clicked="k_log")
++    ((_, _, operation, args, kwargs, _),) = page.dispatches
++    assert operation is workflow.estimate_log and "data" not in kwargs
++    assert kwargs["free_pipe_top_m"] == 2500.0
++
++
++def test_the_log_button_waits_for_a_file():
++    page, text = render({}, {"k_source": "My file"}, clicked="k_log")
++    assert not page.dispatches
++    assert "Choose a file with Waveforms" in text
+diff --git a/tests/test_perd_checks.py b/tests/test_perd_checks.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..7d76b5e4b00b1a2a0d9e74994c8056f10ee14892
+--- /dev/null
++++ b/tests/test_perd_checks.py
+@@ -0,0 +1,44 @@
++"""PERD's pre-publish checks, run locally. Copy this file unchanged."""
++
++import tomllib
++from pathlib import Path
++
++from perd_worker.compiler import compile_contract
++
++import workflow
++
++ROOT = Path(__file__).resolve().parents[1]
++
++
++def test_the_operations_compile_as_on_perd():
++    assert workflow.workflow.ops
++    assert compile_contract("rework", workflow.workflow) is not None
++
++
++def test_perd_toml_passes_the_build_schema():
++    data = tomllib.loads((ROOT / "perd.toml").read_text())
++    assert set(data) <= {"compute", "workflow"}
++    assert set(data["compute"]) <= {"class", "disk"}
++    assert data["compute"]["class"] in {"small", "medium", "large", "gpu_t4"}
++    meta = data["workflow"]
++    assert set(meta) <= {"summary", "tags", "category", "license", "homepage"}
++    assert 0 < len(meta["summary"]) <= 500
++    assert len(meta["tags"]) <= 12 and all(len(tag) <= 32 for tag in meta["tags"])
++    assert all(len(meta.get(key, "")) <= 200 for key in ("category", "license", "homepage"))
++
++
++def test_the_requirements_leave_perd_worker_to_the_build():
++    lines = (ROOT / "requirements.txt").read_text().splitlines()
++    assert not any(line.strip().lower().startswith(("perd-worker", "perd_worker")) for line in lines)
++
++
++def test_the_icon_is_within_the_limit():
++    icon = ROOT / "favicon.ico"
++    assert not icon.exists() or icon.stat().st_size <= 256 * 1024
++
++
++def test_the_page_renders_and_runs_an_operation():
++    from perdlit._script import check_page
++
++    summary = check_page("page", "workflow")
++    assert summary["buttons"]
+diff --git a/tests/test_to_json.py b/tests/test_to_json.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..c189b074e229df5ee3b503adf892b7ef6117809b
+--- /dev/null
++++ b/tests/test_to_json.py
+@@ -0,0 +1,47 @@
++"""tools/to_json.py, which makes the workflow's JSON file from a CSV table."""
++
++import json
++import subprocess
++import sys
++from pathlib import Path
++
++import pytest
++
++import well_integrity as wi
++
++sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
++from to_json import records_of  # noqa: E402
++
++
++def test_one_column_per_sample():
++    text = "depth_m,angle_deg,s0,s1,s2\n2500,0,0.1,-0.2,0.3\n2500.5,10,0.0,0.5,-1\n"
++    records = records_of(text)
++    assert records == [
++        {"depth_m": 2500.0, "angle_deg": 0.0, "waveform": [0.1, -0.2, 0.3]},
++        {"depth_m": 2500.5, "angle_deg": 10.0, "waveform": [0.0, 0.5, -1.0]},
++    ]
++
++
++def test_one_waveform_column_and_the_records_reach_the_reader():
++    rows = wi.example_records(count=3)
++    text = "depth_m,fluid_impedance_mrayl,waveform\n" + "".join(f"{r['depth_m']},1.4,{' '.join(str(v) for v in r['waveform'])}\n" for r in rows)
++    records = records_of(text)
++    depth, _, waves, fluid = wi.waveform_records(records)
++    assert waves.shape == (3, 240) and fluid.tolist() == [1.4, 1.4, 1.4]
++    assert waves[0].tolist() == rows[0]["waveform"]
++
++
++def test_bad_tables_name_the_line():
++    with pytest.raises(ValueError, match="depth_m"):
++        records_of("angle_deg,s0\n0,1\n")
++    with pytest.raises(ValueError, match="Line 3, column s1"):
++        records_of("depth_m,s0,s1\n1,0.1,0.2\n2,0.1,x\n")
++
++
++def test_the_command_writes_a_file(tmp_path):
++    source = tmp_path / "w.csv"
++    source.write_text("depth_m,s0,s1\n1,0.1,0.2\n")
++    target = tmp_path / "w.json"
++    tool = Path(__file__).resolve().parents[1] / "tools" / "to_json.py"
++    subprocess.run([sys.executable, str(tool), str(source), str(target)], check=True, capture_output=True)
++    assert json.loads(target.read_text()) == [{"depth_m": 1.0, "waveform": [0.1, 0.2]}]
+diff --git a/tests/test_well_integrity.py b/tests/test_well_integrity.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..e98fc0d5e42726cbf88e01a4808bfae111f60a00
+--- /dev/null
++++ b/tests/test_well_integrity.py
+@@ -0,0 +1,132 @@
++"""The method, without PERD: the simulator, the algorithms, the calibration and the records."""
++
++import json
++
++import numpy as np
++import pytest
++
++import well_integrity as wi
++
++
++def test_the_simulator_is_deterministic_and_scaled():
++    a = wi.simulate([13.7, 12.0], [1.5, 6.0], noise=0.0, seed=3)
++    b = wi.simulate([13.7, 12.0], [1.5, 6.0], noise=0.0, seed=3)
++    assert a.shape == (2, 240)
++    assert np.array_equal(a, b)
++    assert np.allclose(np.max(np.abs(a), axis=1), 1.0)
++
++
++def test_the_simulated_ringing_has_the_thickness_resonance():
++    setup = wi.Setup(samples=1024)
++    w = wi.simulate([13.7], [1.5], setup, noise=0.0, seed=0, jitter_us=0.0)[0]
++    tail = w[int(30e-6 * setup.sampling_rate_hz) :]
++    spectrum = np.abs(np.fft.rfft(tail, 1 << 15))
++    f = np.fft.rfftfreq(1 << 15, 1 / setup.sampling_rate_hz)
++    band = (f > 100e3) & (f < 350e3)
++    assert f[band][np.argmax(spectrum[band])] == pytest.approx(5920 / (2 * 0.0137), rel=0.02)
++
++
++def test_more_impedance_behind_the_casing_damps_the_ringing():
++    w = wi.simulate([13.7] * 3, [0.5, 3.0, 7.0], noise=0.0, seed=0, jitter_us=0.0)
++    tail = np.sum(np.abs(w[:, 70:150]), axis=1)
++    assert tail[0] > tail[1] > tail[2]
++
++
++def test_the_reflection_of_a_plate_of_zero_thickness_is_the_fluid_and_outer_contrast():
++    setup = wi.Setup()
++    r = wi.reflection_coefficient(np.array([0.0]), 0.0, 1.5, setup)
++    assert abs(r[0]) == pytest.approx(0.0, abs=1e-12)
++
++
++@pytest.fixture(scope="module")
++def estimates():
++    d = np.array([12.7, 13.7, 14.7, 12.7, 13.7, 14.7])
++    z = np.array([1.0, 1.0, 1.0, 5.0, 5.0, 5.0])
++    w = wi.simulate(d, z, noise=0.001, seed=1)
++    return d, z, wi.process(w, wi.Setup(), w2w1_fp=wi.free_pipe_w2w1(wi.Setup(), 0.001, 0, 10))
++
++
++def test_the_algorithms_recover_the_thickness(estimates):
++    d, _, est = estimates
++    assert np.all(np.abs(est["t3"]["thickness_mm"] - d) < 0.05)
++    assert np.all(np.abs(est["l1"]["thickness_mm"] - d) < 0.1)
++    assert np.all(np.abs(est["abcd"]["thickness_mm"] - d) < 0.15)
++    assert np.all(np.isnan(est["w2w1"]["thickness_mm"]))
++
++
++def test_the_impedance_estimates_rise_with_the_true_impedance(estimates):
++    _, z, est = estimates
++    for name in ("w2w1", "t3", "abcd", "l1"):
++        low, high = est[name]["impedance_mrayl"][z == 1.0], est[name]["impedance_mrayl"][z == 5.0]
++        assert np.nanmax(low) < np.nanmin(high), name
++    assert np.all(np.abs(est["l1"]["impedance_mrayl"] - z) < 1.0)
++
++
++def test_unknown_algorithms_are_refused():
++    with pytest.raises(ValueError, match="Unknown algorithms"):
++        wi.process(np.ones((1, 240)), wi.Setup(), ["fft"])
++
++
++def test_the_percentile_map_inverts_a_linear_distortion():
++    truth = np.linspace(0, 8, 101)
++    a, b = wi.percentile_map(0.5 * truth - 1.0, truth)
++    assert (a, b) == pytest.approx((2.0, 2.0))
++    assert np.allclose(wi.apply_map(0.5 * truth - 1.0, (a, b)), truth)
++
++
++def test_the_maps_survive_json_and_bad_ones_are_refused():
++    maps = {"t3": {"thickness_mm": [1.0, 0.1], "impedance_mrayl": [1.4, -0.4]}, "w2w1": {"thickness_mm": None, "impedance_mrayl": [0.7, 0.2]}}
++    back = wi.maps_from_json(json.dumps(maps))
++    assert back["t3"]["impedance_mrayl"] == (1.4, -0.4)
++    assert back["w2w1"]["thickness_mm"] is None
++    assert wi.maps_from_json("  ") == {}
++    with pytest.raises(ValueError, match="no valid JSON"):
++        wi.maps_from_json("{")
++    with pytest.raises(ValueError, match="only w2w1"):
++        wi.maps_from_json('{"fft": {}}')
++
++
++def test_the_study_keeps_the_test_seeds_apart():
++    with pytest.raises(ValueError, match="calibration seed must differ"):
++        wi.Study(seeds=[0, 1]).check()
++    wi.Study(seeds=[0, 1], calibrate_on_test=True).check()
++
++
++def test_a_short_study_beats_the_benchmark_on_thickness():
++    result = wi.recovery_study(wi.Study(traces=20, seeds=[1]), algorithms=["t3"])
++    s = wi.summary(result)
++    assert s["t3"]["thickness_raw"][0] < 0.05 < s["benchmark"]["thickness_raw"][0]
++    assert s["t3"]["impedance_cal"][0] < s["benchmark"]["impedance_cal"][0]
++
++
++def test_the_setup_check_names_the_problem():
++    with pytest.raises(ValueError, match="nominal_thickness_mm"):
++        wi.Setup(nominal_thickness_mm=100).check()
++    with pytest.raises(ValueError, match="half the sampling rate"):
++        wi.Setup(sampling_rate_hz=5e5).check()
++
++
++def test_records_are_read_and_checked():
++    records = wi.example_records(count=4)
++    depth, angle, waves, fluid = wi.waveform_records(records)
++    assert depth.tolist() == [2500.0, 2500.5, 2501.0, 2501.5]
++    assert waves.shape == (4, 240) and fluid is None
++    bad = [dict(records[0]), dict(records[1], waveform=records[1]["waveform"][:100])]
++    with pytest.raises(ValueError, match="Record 2 at 2500.5 m has 100 samples"):
++        wi.waveform_records(bad)
++    with pytest.raises(ValueError, match="Record 1 has no number in depth_m"):
++        wi.waveform_records([{"waveform": [1.0] * 100}])
++    with pytest.raises(ValueError, match="entry that is no number"):
++        wi.waveform_records([{"depth_m": 1.0, "waveform": ["a"] * 100}])
++    with pytest.raises(ValueError, match="no records"):
++        wi.waveform_records([])
++    _, _, _, fluid = wi.waveform_records([dict(records[0], fluid_impedance_mrayl=1.2), records[1]])
++    assert fluid[0] == 1.2 and np.isnan(fluid[1])
++
++
++def test_the_example_log_has_free_pipe_above_cement():
++    records = wi.example_records()
++    free = [r for r in records if r["depth_m"] < 2510]
++    cemented = [r for r in records if r["depth_m"] >= 2510]
++    assert len(free) == 20 and all(r["true_impedance_mrayl"] == 1.5 for r in free)
++    assert all(3.0 <= r["true_impedance_mrayl"] <= 7.0 for r in cemented)
+diff --git a/tests/test_workflow.py b/tests/test_workflow.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..f1e90f1731e4345ec6ad306fde5e4b48daa7bc40
+--- /dev/null
++++ b/tests/test_workflow.py
+@@ -0,0 +1,128 @@
++"""The operations of the workflow, called as PERD calls them."""
++
++import asyncio
++import json
++import math
++
++import pytest
++from perd_worker import WorkflowData
++from perd_worker.compiler import compile_contract
++
++import well_integrity as wi
++import workflow
++
++
++def collect(stream):
++    async def run():
++        return [item async for item in stream]
++
++    return asyncio.run(run())
++
++
++async def feed(items):
++    for item in items:
++        yield item
++
++
++def test_the_operations_compile_with_all_four_modes():
++    assert compile_contract("well_integrity", workflow.workflow) is not None
++    modes = {name: op.mode for name, op in workflow.workflow.ops.items()}
++    assert sorted(modes) == ["estimate_from_samples", "estimate_log", "estimate_stream", "estimate_waveform", "recovery_study", "waveform"]
++    assert len(set(modes.values())) == 4
++
++
++def test_the_result_layouts_take_a_run_without_outputs():
++    from perdlit.results import check_results
++
++    assert check_results(workflow.workflow) == ["Recovery of known thickness and impedance", "Thickness and impedance along the log"]
++
++
++@pytest.fixture(scope="module")
++def log_rows():
++    return collect(workflow.estimate_log())
++
++
++def test_estimate_log_streams_typed_rows_for_the_example(log_rows):
++    types = workflow.workflow.ops["estimate_log"].output_item_types
++    assert all(tuple(type(v) for v in row) == types for row in log_rows)
++    estimates = [r for r in log_rows if r[0] == "estimate"]
++    assert len(estimates) == 4 * 40
++    summary = {r[1]: r for r in log_rows if r[0] == "summary"}
++    assert set(summary) == {"w2w1", "t3", "abcd", "l1"}
++    assert summary["t3"][4] < 0.05 and summary["l1"][4] < 0.1
++    assert summary["t3"][5] < 1.8  # beats the mean impedance of the example log
++    assert math.isnan(summary["w2w1"][2])
++
++
++def test_estimate_log_reads_a_file_of_the_user():
++    records = wi.example_records(count=12)
++    for r in records:
++        r.pop("true_thickness_mm"), r.pop("true_impedance_mrayl")
++    data = WorkflowData.from_records(records)
++    rows = collect(workflow.estimate_log(data=data, algorithms="t3,w2w1", free_pipe_top_m=2500, free_pipe_bottom_m=2502))
++    estimates = [r for r in rows if r[0] == "estimate" and r[1] == "t3"]
++    assert [r[2] for r in estimates] == [r["depth_m"] for r in records]
++    assert all(abs(r[4] - 13.7) < 0.05 for r in estimates[:5])
++    assert all(math.isnan(r[6]) for r in estimates)
++    assert any("Free-pipe W2/W1" in r[8] for r in rows if r[0] == "status")
++
++
++def test_estimate_log_names_a_bad_record_and_a_missing_free_pipe():
++    records = wi.example_records(count=3)
++    records[2]["waveform"] = records[2]["waveform"][:200]
++    with pytest.raises(ValueError, match="Record 3 at 2501.0 m has 200 samples"):
++        collect(workflow.estimate_log(data=WorkflowData.from_records(records), algorithms="t3", free_pipe_top_m=0, free_pipe_bottom_m=0))
++    with pytest.raises(ValueError, match="No waveform lies in the free-pipe interval"):
++        collect(workflow.estimate_log(data=WorkflowData.from_records(wi.example_records(count=3)), algorithms="w2w1", free_pipe_top_m=10, free_pipe_bottom_m=20))
++
++
++def test_estimate_log_applies_a_calibration(log_rows):
++    maps = json.dumps({"t3": {"thickness_mm": [1.0, 1.0], "impedance_mrayl": [1.0, 0.0]}})
++    rows = collect(workflow.estimate_log(algorithms="t3", calibration=maps))
++    raw = [r for r in log_rows if r[0] == "estimate" and r[1] == "t3"]
++    shifted = [r for r in rows if r[0] == "estimate"]
++    assert all(abs(b[4] - a[4] - 1.0) < 1e-9 for a, b in zip(raw, shifted))
++
++
++def test_the_arguments_are_checked():
++    with pytest.raises(ValueError, match="Unknown algorithm 'fft'"):
++        collect(workflow.estimate_log(algorithms="t3,fft"))
++    with pytest.raises(ValueError, match="noise must lie"):
++        collect(workflow.recovery_study(noise=0.5))
++    with pytest.raises(ValueError, match="calibration seed must differ"):
++        collect(workflow.recovery_study(calibration_seed=1))
++
++
++def test_recovery_study_ends_with_a_summary_against_the_benchmark():
++    rows = collect(workflow.recovery_study(traces=20, seeds=2, algorithms="t3,w2w1", traces_shown=10))
++    types = workflow.workflow.ops["recovery_study"].output_item_types
++    assert all(tuple(type(v) for v in row) == types for row in rows)
++    summary = {r[1]: r for r in rows if r[0] == "summary"}
++    assert set(summary) == {"benchmark", "t3", "w2w1"}
++    assert summary["t3"][2] < summary["benchmark"][2]
++    assert summary["t3"][5] < summary["benchmark"][5] and summary["w2w1"][5] < summary["benchmark"][5]
++    assert len([r for r in rows if r[0] == "trace_z" and r[1] == "t3"]) == 10
++    calibration = next(r for r in rows if r[0] == "calibration")
++    assert set(json.loads(calibration[8])) == {"t3", "w2w1"}
++
++
++def test_waveform_streams_time_amplitude_and_envelope():
++    rows = collect(workflow.waveform(noise=0.0))
++    assert len(rows) == 240
++    assert rows[1][0] == pytest.approx(0.5)
++    assert max(abs(r[1]) for r in rows) == pytest.approx(1.0)
++    assert all(r[2] >= abs(r[1]) - 1e-9 for r in rows)
++
++
++def test_single_waveform_operations_agree():
++    w = wi.simulate([13.2], [4.0], noise=0.001, seed=5)[0].tolist()
++    one = json.loads(asyncio.run(workflow.estimate_waveform(json.dumps(w))))
++    assert abs(one["t3"]["thickness_mm"] - 13.2) < 0.05
++    streamed = json.loads(asyncio.run(workflow.estimate_from_samples(feed(w))))
++    assert streamed == one
++    answers = collect(workflow.estimate_stream(feed([(2600.0, 30.0, json.dumps(w))]), algorithm="t3"))
++    assert answers == [(2600.0, 30.0, pytest.approx(one["t3"]["thickness_mm"]), pytest.approx(one["t3"]["impedance_mrayl"]))]
++    with pytest.raises(ValueError, match="list of numbers"):
++        asyncio.run(workflow.estimate_waveform('{"a": 1}'))
++    with pytest.raises(ValueError, match="at least 64"):
++        asyncio.run(workflow.estimate_waveform("[1, 2, 3]"))
+diff --git a/tools/to_json.py b/tools/to_json.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..0b649136cd9be8c821d2534a7131433ef74d6c64
+--- /dev/null
++++ b/tools/to_json.py
+@@ -0,0 +1,67 @@
++"""Make a JSON file of waveform records for the workflow from a CSV table.
++
++The table has one row per waveform. It needs a column depth_m and may have the columns angle_deg and fluid_impedance_mrayl. The amplitudes are either in one column waveform, as numbers separated by spaces or semicolons, or in all other columns, in their order, such as s0, s1, s2 and so on.
++
++Usage: python tools/to_json.py waveforms.csv waveforms.json
++"""
++
++from __future__ import annotations
++
++import csv
++import json
++import math
++import sys
++from pathlib import Path
++
++KNOWN = ("depth_m", "angle_deg", "fluid_impedance_mrayl")
++
++
++def _number(text: str, where: str) -> float:
++    try:
++        value = float(text)
++    except ValueError:
++        raise ValueError(f"{where} holds {text!r}, which is no number.") from None
++    if not math.isfinite(value):
++        raise ValueError(f"{where} holds {text!r}, which is no finite number.")
++    return value
++
++
++def records_of(text: str) -> list[dict]:
++    """Waveform records from CSV text, as the workflow reads them."""
++    rows = list(csv.DictReader(text.splitlines()))
++    if not rows:
++        raise ValueError("The table has no rows.")
++    columns = [c.strip() for c in rows[0].keys() if c is not None]
++    if "depth_m" not in columns:
++        raise ValueError("The table needs a column depth_m.")
++    samples = ["waveform"] if "waveform" in columns else [c for c in columns if c not in KNOWN]
++    if not samples:
++        raise ValueError("The table has no amplitudes. Give a column waveform or one column per sample.")
++    out = []
++    for number, row in enumerate(rows, 2):
++        row = {(k or "").strip(): (v or "").strip() for k, v in row.items()}
++        record: dict = {"depth_m": _number(row["depth_m"], f"Line {number}, column depth_m")}
++        for name in ("angle_deg", "fluid_impedance_mrayl"):
++            if row.get(name):
++                record[name] = _number(row[name], f"Line {number}, column {name}")
++        if samples == ["waveform"]:
++            parts = row["waveform"].replace(";", " ").split()
++            record["waveform"] = [_number(p, f"Line {number}, column waveform") for p in parts]
++        else:
++            record["waveform"] = [_number(row[c], f"Line {number}, column {c}") for c in samples]
++        out.append(record)
++    return out
++
++
++def main(argv: list[str]) -> int:
++    if len(argv) != 3:
++        print(__doc__)
++        return 2
++    records = records_of(Path(argv[1]).read_text())
++    Path(argv[2]).write_text(json.dumps(records))
++    print(f"Wrote {len(records)} records to {argv[2]}.")
++    return 0
++
++
++if __name__ == "__main__":
++    sys.exit(main(sys.argv))
+diff --git a/well_integrity.py b/well_integrity.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..f4c3bc0917ab48742150a6e9274925f36b2db99b
+--- /dev/null
++++ b/well_integrity.py
+@@ -0,0 +1,470 @@
++r"""Casing thickness and cement impedance from ultrasonic pulse-echo waveforms.
++
++This module wraps the four processing algorithms of Pyintegrity (W2/W1, T3, ABCD and L1) for plain NumPy arrays, adds a simulator of pulse-echo waveforms with known casing thickness and outer impedance, and scores the estimates against the known values. It needs no PERD packages.
++
++The simulator follows the one-dimensional plane-wave model that the ABCD module of Pyintegrity uses (Mandal and Standley, 2000). A plane wave in the inner fluid meets a steel plate of thickness :math:`d`, with the outer material behind it. The reflection coefficient at the frequency :math:`f` is
++
++.. math::
++
++    R(f) = r_{12} - \frac{T \, r_{23} \, E}{1 - r_{12} \, r_{23} \, E}, \qquad E = e^{-i 4 \pi f d / c}
++
++where:
++
++- :math:`r_{12} = (Z_c - Z_i)/(Z_c + Z_i)` is the reflection at the fluid and steel interface,
++- :math:`r_{23} = (Z_c - Z_o)/(Z_c + Z_o)` is the reflection at the steel and outer interface,
++- :math:`T = 4 Z_i Z_c / (Z_i + Z_c)^2` is the product of the two transmission coefficients,
++- :math:`Z_i`, :math:`Z_c` and :math:`Z_o` are the impedances of the inner fluid, the casing and the outer material,
++- :math:`c` is the P-wave speed of the casing.
++
++The waveform is the inverse Fourier transform of :math:`R(f)` times the spectrum of a Gaussian pulse, with white noise added.
++"""
++
++from __future__ import annotations
++
++import json
++import math
++import sys
++import warnings
++from dataclasses import asdict, dataclass, field
++from pathlib import Path
++from typing import Any, Iterable, Sequence
++
++import numpy as np
++
++# The original package lives in src/ and is not installed. Make it importable.
++_SRC = Path(__file__).resolve().parent / "src"
++if str(_SRC) not in sys.path:
++    sys.path.insert(0, str(_SRC))
++
++ALGORITHMS = ("w2w1", "t3", "abcd", "l1")
++THICKNESS_ALGORITHMS = ("t3", "abcd", "l1")
++NAMES = {"w2w1": "W2/W1", "t3": "T3", "abcd": "ABCD", "l1": "L1"}
++
++
++@dataclass
++class Setup:
++    """The tool, the casing and the fluid of a set of waveforms.
++
++    The defaults describe water inside a steel casing with the nominal wall of the Volve log in the article, 0.539 in or 13.7 mm, logged at 2 MHz.
++    """
++
++    sampling_rate_hz: float = 2.0e6
++    samples: int = 240
++    nominal_thickness_mm: float = 13.7
++    casing_speed_m_s: float = 5920.0
++    casing_density_kg_m3: float = 7850.0
++    fluid_impedance_mrayl: float = 1.5
++    centre_frequency_hz: float = 250.0e3
++    bandwidth: float = 0.9
++    arrival_us: float = 20.0
++
++    @property
++    def casing_impedance_mrayl(self) -> float:
++        return self.casing_speed_m_s * self.casing_density_kg_m3 / 1e6
++
++    @property
++    def resonance_hz(self) -> float:
++        """The thickness resonance of the nominal wall, :math:`c / 2d`."""
++        return self.casing_speed_m_s / (2 * self.nominal_thickness_mm / 1000)
++
++    def check(self) -> None:
++        limits = {
++            "sampling_rate_hz": (2.0e5, 1.0e8),
++            "samples": (64, 8192),
++            "nominal_thickness_mm": (3.0, 40.0),
++            "casing_speed_m_s": (1000.0, 10000.0),
++            "casing_density_kg_m3": (500.0, 20000.0),
++            "fluid_impedance_mrayl": (0.1, 10.0),
++            "centre_frequency_hz": (2.0e4, 5.0e6),
++            "bandwidth": (0.1, 3.0),
++            "arrival_us": (0.0, 1.0e4),
++        }
++        for name, (low, high) in limits.items():
++            value = getattr(self, name)
++            if not (isinstance(value, (int, float)) and math.isfinite(value) and low <= value <= high):
++                raise ValueError(f"{name} must lie between {low:g} and {high:g}, not {value}.")
++        if self.centre_frequency_hz * (1 + self.bandwidth) >= self.sampling_rate_hz / 2:
++            raise ValueError("The pulse reaches above half the sampling rate. Raise sampling_rate_hz or lower centre_frequency_hz.")
++        f = self.resonance_hz
++        if not 60e3 < f < 0.4 * self.sampling_rate_hz:
++            raise ValueError(
++                f"The resonance of the nominal wall lies at {f / 1e3:.0f} kHz, outside the range that the algorithms search at this sampling rate. Check nominal_thickness_mm and sampling_rate_hz."
++            )
++
++
++def reflection_coefficient(f: np.ndarray, thickness_m: float, outer_mrayl: float, setup: Setup) -> np.ndarray:
++    """Plane-wave reflection coefficient of a casing plate, in the form of Mandal and Standley (2000) as coded in Pyintegrity's ABCD module."""
++    zi, zc, zo = setup.fluid_impedance_mrayl, setup.casing_impedance_mrayl, outer_mrayl
++    e = np.exp(-1j * 4 * np.pi * f * thickness_m / setup.casing_speed_m_s)
++    r12 = (zc - zi) / (zc + zi)
++    r23 = (zc - zo) / (zc + zo)
++    return r12 - (4 * zi * zc / (zi + zc) ** 2) * r23 / (1 - r12 * r23 * e) * e
++
++
++def simulate(
++    thickness_mm: Sequence[float],
++    impedance_mrayl: Sequence[float],
++    setup: Setup | None = None,
++    noise: float = 0.01,
++    seed: int = 0,
++    jitter_us: float = 5.0,
++) -> np.ndarray:
++    """Simulated waveforms, one row per pair of thickness and outer impedance.
++
++    The waveforms are scaled to a peak of one, and ``noise`` is the standard deviation of the added white noise relative to that peak. The arrival of the first echo varies at random by up to ``jitter_us`` microseconds around ``setup.arrival_us``.
++    """
++    setup = setup or Setup()
++    d = np.atleast_1d(np.asarray(thickness_mm, dtype=float))
++    z = np.atleast_1d(np.asarray(impedance_mrayl, dtype=float))
++    if d.shape != z.shape:
++        raise ValueError("thickness_mm and impedance_mrayl need the same length.")
++    rng = np.random.default_rng(seed)
++    n_fft = 1 << int(math.ceil(math.log2(max(setup.samples * 16, 4096))))
++    f = np.fft.rfftfreq(n_fft, 1 / setup.sampling_rate_hz)
++    sigma = setup.centre_frequency_hz * setup.bandwidth / (2 * math.sqrt(2 * math.log(2)))
++    pulse = np.exp(-0.5 * ((f - setup.centre_frequency_hz) / sigma) ** 2)
++    out = np.empty((len(d), setup.samples))
++    for k, (dk, zk) in enumerate(zip(d, z)):
++        delay = (setup.arrival_us + jitter_us * rng.uniform(-1, 1)) * 1e-6
++        spectrum = reflection_coefficient(f, dk / 1000, zk, setup) * pulse * np.exp(-2j * np.pi * f * delay)
++        w = np.fft.irfft(spectrum, n_fft)[: setup.samples]
++        w /= np.max(np.abs(w))
++        out[k] = w + noise * rng.standard_normal(setup.samples)
++    return out
++
++
++def series_of(waveforms: np.ndarray, setup: Setup, fluid_impedance_mrayl: np.ndarray | None = None):
++    """A Pyintegrity ``PulseEchoSeries`` with one waveform per depth row and a single angle.
++
++    The depth axis holds the row numbers, so that the order of the rows is kept.
++    """
++    from pyintegrity import Quantity
++    from pyintegrity.casing import Casing
++    from pyintegrity.material import Material
++    from pyintegrity.pulseecho.series import PulseEchoSeries
++
++    w = np.asarray(waveforms, dtype=np.float32)
++    if w.ndim != 2 or w.shape[0] < 1:
++        raise ValueError("The waveforms must be a two-dimensional array with one waveform per row.")
++    n = w.shape[0]
++    series = PulseEchoSeries(Quantity(w[:, np.newaxis, :]), sampling_freq=float(setup.sampling_rate_hz), z=np.arange(n, dtype=float), phi=np.array([0.0]))
++    series.casing = Casing(
++        material=Material(speed=float(setup.casing_speed_m_s), density=float(setup.casing_density_kg_m3)),
++        thickness_nominal=Quantity(setup.nominal_thickness_mm / 1000, "m"),
++    )
++    fluid = np.full(n, setup.fluid_impedance_mrayl) if fluid_impedance_mrayl is None else np.asarray(fluid_impedance_mrayl, dtype=float)
++    # ABCD's compiled kernel takes the fluid impedance as float32, as a DLIS file gives it.
++    series.inner_material = Material(impedance=Quantity(fluid.astype(np.float32), "MRayl"), speed=Quantity(np.full(n, 1500.0, dtype=np.float32), "m/s"))
++    return series
++
++
++def w2w1_ratio(waveforms: np.ndarray, setup: Setup) -> np.ndarray:
++    """Raw W2/W1 ratios of the waveforms, before the free-pipe normalization."""
++    from pyintegrity.pulseecho.processing.w2w1 import process_w2w1
++
++    with warnings.catch_warnings():
++        warnings.simplefilter("ignore")
++        result = process_w2w1(series_of(waveforms, setup))
++    return result.w2w1.to_numpy()[:, 0].astype(float)
++
++
++def free_pipe_w2w1(setup: Setup, noise: float = 0.01, seed: int = 0, count: int = 50) -> float:
++    """Median W2/W1 of simulated free pipe, water behind the nominal wall, used to normalize W2/W1."""
++    w = simulate(np.full(count, setup.nominal_thickness_mm), np.full(count, setup.fluid_impedance_mrayl), setup, noise, seed)
++    return float(np.median(w2w1_ratio(w, setup)))
++
++
++def process(
++    waveforms: np.ndarray,
++    setup: Setup,
++    algorithms: Iterable[str] = ALGORITHMS,
++    w2w1_fp: float | None = None,
++    impedance_fp_mrayl: float = 1.5,
++    factor_b: float = 3.25,
++    l1_windows: tuple[float, float, float] = (1.5, 3.0, 12.0),
++    fluid_impedance_mrayl: np.ndarray | None = None,
++) -> dict[str, dict[str, np.ndarray]]:
++    """Thickness in mm and outer impedance in MRayl of each waveform, by algorithm.
++
++    W2/W1 gives no thickness, and its impedance needs the free-pipe ratio ``w2w1_fp``. Without it, the W2/W1 impedance is NaN and only the raw ratio comes back. ``factor_b`` is the factor B of Catala et al. (1987) in kg/(mm² s), 3.25 as in the article, and ``l1_windows`` are the L1 windows of the article in resonance periods.
++    """
++    from pyintegrity import Quantity
++    from pyintegrity.pulseecho.processing.abcd import process_abcd
++    from pyintegrity.pulseecho.processing.l1 import process_L1
++    from pyintegrity.pulseecho.processing.t3 import process_T3
++    from pyintegrity.pulseecho.processing.w2w1 import process_w2w1
++
++    wanted = [a for a in ALGORITHMS if a in set(algorithms)]
++    unknown = set(algorithms) - set(ALGORITHMS)
++    if unknown:
++        raise ValueError(f"Unknown algorithms {sorted(unknown)}. Choose from {', '.join(ALGORITHMS)}.")
++    series = series_of(waveforms, setup, fluid_impedance_mrayl)
++    n = series.data.shape[0]
++    nan = np.full(n, np.nan)
++    out: dict[str, dict[str, np.ndarray]] = {}
++    with warnings.catch_warnings(), np.errstate(all="ignore"):
++        warnings.simplefilter("ignore")
++        for name in wanted:
++            if name == "w2w1":
++                r = process_w2w1(
++                    series,
++                    w2w1_fp=w2w1_fp,
++                    impedance_fp=Quantity(impedance_fp_mrayl, "MRayl"),
++                    factor_b=Quantity(factor_b, "kg/mm^2/s"),
++                )
++                z = nan if r.impedance is None else r.impedance.to_numpy()[:, 0]
++                out[name] = {"thickness_mm": nan.copy(), "impedance_mrayl": np.asarray(z, dtype=float), "w2w1": r.w2w1.to_numpy()[:, 0].astype(float)}
++                continue
++            if name == "t3":
++                r = process_T3(series)
++            elif name == "abcd":
++                r = process_abcd(series)
++            else:
++                r = process_L1(series, limits_windows=l1_windows)
++            out[name] = {
++                "thickness_mm": r.thickness.to("mm").to_numpy()[:, 0].astype(float),
++                "impedance_mrayl": r.impedance.to_numpy()[:, 0].astype(float),
++            }
++    for values in out.values():
++        for key, array in values.items():
++            array[~np.isfinite(array)] = np.nan
++    return out
++
++
++# ------------------------------------------------------------------ calibration
++def percentile_map(estimate: np.ndarray, truth: np.ndarray, percentiles: tuple[float, float] = (25.0, 75.0)) -> tuple[float, float]:
++    """Scale and offset that match two percentiles of the estimates to those of the truth, as ``equalize_by_percentiles`` of Pyintegrity does.
++
++    The result :math:`(a, b)` maps an estimate :math:`x` to :math:`a x + b`.
++    """
++    e = np.nanpercentile(estimate, percentiles)
++    t = np.nanpercentile(truth, percentiles)
++    if not np.all(np.isfinite(e)) or e[1] == e[0]:
++        return 1.0, 0.0
++    a = (t[1] - t[0]) / (e[1] - e[0])
++    return float(a), float(t[0] - a * e[0])
++
++
++def apply_map(estimate: np.ndarray, mapping: Sequence[float] | None) -> np.ndarray:
++    if mapping is None:
++        return np.asarray(estimate, dtype=float)
++    return mapping[0] * np.asarray(estimate, dtype=float) + mapping[1]
++
++
++def mae(estimate: np.ndarray, truth: np.ndarray) -> float:
++    """Mean absolute error over the finite estimates."""
++    e, t = np.asarray(estimate, dtype=float), np.asarray(truth, dtype=float)
++    ok = np.isfinite(e) & np.isfinite(t)
++    return float(np.mean(np.abs(e[ok] - t[ok]))) if ok.any() else math.nan
++
++
++@dataclass
++class Study:
++    """Settings of a recovery study on simulated waveforms with known values."""
++
++    traces: int = 120
++    thickness_range_mm: float = 1.5
++    impedance_low_mrayl: float = 0.3
++    impedance_high_mrayl: float = 8.0
++    noise: float = 0.003
++    calibration_seed: int = 0
++    seeds: list[int] = field(default_factory=lambda: [1, 2, 3])
++    calibrate_on_test: bool = False
++
++    def check(self) -> None:
++        if not 10 <= self.traces <= 5000:
++            raise ValueError(f"traces must lie between 10 and 5000, not {self.traces}.")
++        if not 0 < self.thickness_range_mm <= 5:
++            raise ValueError("thickness_range_mm must lie above 0 and at most 5.")
++        if not 0.05 <= self.impedance_low_mrayl < self.impedance_high_mrayl <= 12:
++            raise ValueError("The impedance range must lie within 0.05 and 12 MRayl, with the low end below the high end.")
++        if not 0 <= self.noise <= 0.2:
++            raise ValueError(f"noise must lie between 0 and 0.2, not {self.noise}.")
++        if not self.seeds or len(self.seeds) > 20:
++            raise ValueError("Give between 1 and 20 test seeds.")
++        if self.calibration_seed in self.seeds and not self.calibrate_on_test:
++            raise ValueError("The calibration seed must differ from the test seeds, so that the test data stay unseen.")
++
++
++def draw(study: Study, setup: Setup, seed: int) -> tuple[np.ndarray, np.ndarray]:
++    """Random known thicknesses and outer impedances for one seed."""
++    rng = np.random.default_rng(10_000 + seed)
++    d = setup.nominal_thickness_mm + rng.uniform(-study.thickness_range_mm, study.thickness_range_mm, study.traces)
++    z = rng.uniform(study.impedance_low_mrayl, study.impedance_high_mrayl, study.traces)
++    return d, z
++
++
++def run_set(study: Study, setup: Setup, seed: int, w2w1_fp: float, algorithms: Iterable[str] = ALGORITHMS) -> dict[str, Any]:
++    """Simulate one seed's waveforms and estimate them with all algorithms."""
++    d, z = draw(study, setup, seed)
++    w = simulate(d, z, setup, study.noise, seed)
++    return {"thickness_mm": d, "impedance_mrayl": z, "estimates": process(w, setup, algorithms, w2w1_fp=w2w1_fp)}
++
++
++def fit_maps(calibration: dict[str, Any]) -> dict[str, dict[str, tuple[float, float] | None]]:
++    """Percentile maps per algorithm and quantity, fitted on a calibration set with known values."""
++    maps: dict[str, dict[str, tuple[float, float] | None]] = {}
++    for name, est in calibration["estimates"].items():
++        maps[name] = {
++            "thickness_mm": None if name == "w2w1" else percentile_map(est["thickness_mm"], calibration["thickness_mm"]),
++            "impedance_mrayl": percentile_map(est["impedance_mrayl"], calibration["impedance_mrayl"]),
++        }
++    return maps
++
++
++def score(test: dict[str, Any], maps: dict[str, Any], benchmark: dict[str, float]) -> dict[str, dict[str, float]]:
++    """Mean absolute errors per algorithm, raw and calibrated, and of the benchmark, on one test set."""
++    d, z = test["thickness_mm"], test["impedance_mrayl"]
++    rows: dict[str, dict[str, float]] = {
++        "benchmark": {
++            "thickness_raw": mae(np.full_like(d, benchmark["thickness_mm"]), d),
++            "thickness_cal": mae(np.full_like(d, benchmark["thickness_mm"]), d),
++            "impedance_raw": mae(np.full_like(z, benchmark["impedance_mrayl"]), z),
++            "impedance_cal": mae(np.full_like(z, benchmark["impedance_mrayl"]), z),
++            "valid": 1.0,
++        }
++    }
++    for name, est in test["estimates"].items():
++        m = maps.get(name, {})
++        rows[name] = {
++            "thickness_raw": mae(est["thickness_mm"], d),
++            "thickness_cal": mae(apply_map(est["thickness_mm"], m.get("thickness_mm")), d),
++            "impedance_raw": mae(est["impedance_mrayl"], z),
++            "impedance_cal": mae(apply_map(est["impedance_mrayl"], m.get("impedance_mrayl")), z),
++            "valid": float(np.mean(np.isfinite(est["impedance_mrayl"]))),
++        }
++    return rows
++
++
++def recovery_study(study: Study | None = None, setup: Setup | None = None, algorithms: Iterable[str] = ALGORITHMS, progress=None) -> dict[str, Any]:
++    """The full held-out recovery study.
++
++    The calibration set fits the percentile maps and gives the benchmark, the nominal thickness and the mean outer impedance of the calibration set. The test seeds are scored with these. With ``calibrate_on_test``, the maps are fitted on each test set itself, as the article equalizes its estimates against the reference log of the same well.
++    """
++    study, setup = study or Study(), setup or Setup()
++    study.check()
++    setup.check()
++    algorithms = tuple(algorithms)
++    w2w1_fp = free_pipe_w2w1(setup, study.noise, study.calibration_seed)
++    cal = run_set(study, setup, study.calibration_seed, w2w1_fp, algorithms)
++    maps = fit_maps(cal)
++    benchmark = {"thickness_mm": setup.nominal_thickness_mm, "impedance_mrayl": float(np.mean(cal["impedance_mrayl"]))}
++    if progress:
++        progress("calibration", cal)
++    per_seed = {}
++    for seed in study.seeds:
++        test = run_set(study, setup, seed, w2w1_fp, algorithms)
++        per_seed[seed] = score(test, fit_maps(test) if study.calibrate_on_test else maps, benchmark)
++        if progress:
++            progress(seed, test)
++    return {"study": asdict(study), "setup": asdict(setup), "w2w1_fp": w2w1_fp, "maps": maps, "benchmark": benchmark, "per_seed": per_seed}
++
++
++def summary(result: dict[str, Any]) -> dict[str, dict[str, tuple[float, float, float]]]:
++    """Mean, minimum and maximum over the test seeds of each error."""
++    out: dict[str, dict[str, tuple[float, float, float]]] = {}
++    seeds = list(result["per_seed"].values())
++    for name in seeds[0]:
++        out[name] = {}
++        for key in seeds[0][name]:
++            values = np.array([s[name][key] for s in seeds], dtype=float)
++            if np.all(np.isnan(values)):
++                out[name][key] = (math.nan, math.nan, math.nan)
++            else:
++                out[name][key] = (float(np.nanmean(values)), float(np.nanmin(values)), float(np.nanmax(values)))
++    return out
++
++
++def maps_to_json(maps: dict[str, Any]) -> str:
++    return json.dumps(maps)
++
++
++def maps_from_json(text: str) -> dict[str, dict[str, tuple[float, float] | None]]:
++    """Calibration maps from JSON text, as ``recovery_study`` writes them."""
++    if not text.strip():
++        return {}
++    try:
++        raw = json.loads(text)
++    except json.JSONDecodeError as error:
++        raise ValueError(f"The calibration is no valid JSON ({error}). Copy it from a recovery study, or leave it empty.") from None
++    out: dict[str, dict[str, tuple[float, float] | None]] = {}
++    if not isinstance(raw, dict):
++        raise ValueError("The calibration must be a JSON object with one entry per algorithm.")
++    for name, entry in raw.items():
++        if name not in ALGORITHMS or not isinstance(entry, dict):
++            raise ValueError(f"The calibration names {name!r}, and only {', '.join(ALGORITHMS)} are known.")
++        out[name] = {}
++        for key in ("thickness_mm", "impedance_mrayl"):
++            pair = entry.get(key)
++            if pair is None:
++                out[name][key] = None
++            elif isinstance(pair, (list, tuple)) and len(pair) == 2 and all(isinstance(v, (int, float)) for v in pair):
++                out[name][key] = (float(pair[0]), float(pair[1]))
++            else:
++                raise ValueError(f"The calibration of {name} {key} must be a pair [scale, offset].")
++    return out
++
++
++# ------------------------------------------------------------------ user records
++def waveform_records(records: Iterable[dict[str, Any]], samples: int | None = None) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray | None]:
++    """Depths, angles, waveforms and optional fluid impedances from records of a JSON file.
++
++    Records hold ``depth_m``, an optional ``angle_deg``, ``waveform`` as a list of numbers and an optional ``fluid_impedance_mrayl``. The waveforms must share one length. A ``ValueError`` names the first bad record.
++    """
++    depths, angles, waves, fluids = [], [], [], []
++    for number, record in enumerate(records, 1):
++        if not isinstance(record, dict):
++            raise ValueError(f"Record {number} is no object. A record needs depth_m and waveform.")
++        depth = record.get("depth_m")
++        wave = record.get("waveform")
++        if not isinstance(depth, (int, float)) or isinstance(depth, bool) or not math.isfinite(depth):
++            raise ValueError(f"Record {number} has no number in depth_m.")
++        if not isinstance(wave, list) or not wave:
++            raise ValueError(f"Record {number} at {depth} m has no list of numbers in waveform.")
++        try:
++            values = np.asarray(wave, dtype=float)
++        except (TypeError, ValueError):
++            raise ValueError(f"Record {number} at {depth} m has a waveform with an entry that is no number.") from None
++        if values.ndim != 1 or not np.all(np.isfinite(values)):
++            raise ValueError(f"Record {number} at {depth} m has a waveform with an empty or infinite entry.")
++        if samples is None:
++            samples = len(values)
++        if len(values) != samples:
++            raise ValueError(f"Record {number} at {depth} m has {len(values)} samples, and the first record has {samples}. All waveforms need one length.")
++        if samples < 64:
++            raise ValueError(f"The waveforms have {samples} samples, and the algorithms need at least 64.")
++        if not np.any(values):
++            raise ValueError(f"Record {number} at {depth} m has a waveform of zeros.")
++        angle = record.get("angle_deg", 0.0)
++        angle = 0.0 if angle is None else angle
++        if not isinstance(angle, (int, float)) or not math.isfinite(angle):
++            raise ValueError(f"Record {number} at {depth} m has an angle_deg that is no number.")
++        fluid = record.get("fluid_impedance_mrayl")
++        if fluid is not None and (not isinstance(fluid, (int, float)) or not 0.1 <= fluid <= 10):
++            raise ValueError(f"Record {number} at {depth} m has a fluid_impedance_mrayl outside 0.1 to 10.")
++        depths.append(float(depth))
++        angles.append(float(angle))
++        waves.append(values)
++        fluids.append(fluid)
++    if not waves:
++        raise ValueError("The file holds no records.")
++    fluid_array = None if all(f is None for f in fluids) else np.array([np.nan if f is None else f for f in fluids], dtype=float)
++    return np.array(depths), np.array(angles), np.vstack(waves), fluid_array
++
++
++def example_records(setup: Setup | None = None, count: int = 40, seed: int = 7) -> list[dict[str, Any]]:
++    """A small synthetic log, a free-pipe section above a cemented one, as records of a JSON file.
++
++    The upper 10 m have water behind a nominal casing, and the lower part has cement of 3 to 7 MRayl and a casing with wear of up to 1 mm. The records carry the true values as ``true_thickness_mm`` and ``true_impedance_mrayl``.
++    """
++    setup = setup or Setup()
++    rng = np.random.default_rng(seed)
++    depth = 2500.0 + np.arange(count) * 0.5
++    free = depth < 2510.0
++    d = np.where(free, setup.nominal_thickness_mm, setup.nominal_thickness_mm - rng.uniform(0, 1.0, count))
++    z = np.where(free, setup.fluid_impedance_mrayl, rng.uniform(3.0, 7.0, count))
++    w = simulate(d, z, setup, noise=0.003, seed=seed)
++    return [
++        {"depth_m": float(depth[k]), "angle_deg": 0.0, "waveform": [round(float(v), 5) for v in w[k]], "true_thickness_mm": round(float(d[k]), 4), "true_impedance_mrayl": round(float(z[k]), 4)}
++        for k in range(count)
++    ]
+diff --git a/workflow.py b/workflow.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..4119b3c57a8d455a1c4e74bcc6b210c9de0e2425
+--- /dev/null
++++ b/workflow.py
+@@ -0,0 +1,472 @@
++"""Ultrasonic well integrity as a PERD workflow.
++
++The operations estimate casing thickness and the acoustic impedance behind the casing from ultrasonic pulse-echo waveforms with the four algorithms of Pyintegrity by Erlend Magnus Viggen and Anja Diez. ``recovery_study`` simulates waveforms with known values and scores the algorithms on held-out seeds beside a simple benchmark. ``estimate_log`` processes a log of waveforms from the user's file or a bundled synthetic log. ``waveform`` draws one simulated waveform. ``estimate_waveform``, ``estimate_from_samples`` and ``estimate_stream`` process single waveforms. The method itself lives in ``well_integrity.py`` and ``src/pyintegrity``.
++"""
++
++from __future__ import annotations
++
++import asyncio
++import json
++import math
++import threading
++from typing import Any, AsyncIterator, Iterator
++
++from perd_worker import WorkflowData, WorkflowStreamInput, WorkflowStreamOutput, workflow
++
++# One row type for the long operations, so the page can filter by the first two fields.
++Row = WorkflowStreamOutput[str, str, float, float, float, float, float, float, str]
++
++BATCH = 256
++
++
++def _check(name: str, value: float, low: float, high: float) -> None:
++    if isinstance(value, bool) or not (isinstance(value, (int, float)) and math.isfinite(value) and low <= value <= high):
++        raise ValueError(f"{name} must lie between {low:g} and {high:g}, not {value}.")
++
++
++def _num(value: Any) -> float:
++    try:
++        value = float(value)
++    except (TypeError, ValueError):
++        return math.nan
++    return value if math.isfinite(value) else math.nan
++
++
++def _algorithms(text: str, allowed: tuple[str, ...] | None = None) -> list[str]:
++    import well_integrity as wi
++
++    allowed = allowed or wi.ALGORITHMS
++    names = [part.strip().lower().replace("/", "") for part in text.split(",") if part.strip()]
++    if not names:
++        raise ValueError(f"Name at least one algorithm, from {', '.join(allowed)}.")
++    bad = [n for n in names if n not in allowed]
++    if bad:
++        raise ValueError(f"Unknown algorithm {bad[0]!r}. Choose from {', '.join(allowed)}, separated by commas.")
++    return [n for n in allowed if n in names]
++
++
++def _setup(nominal_thickness_mm: float, sampling_rate_hz: float, casing_speed_m_s: float, casing_density_kg_m3: float, fluid_impedance_mrayl: float, samples: int = 240):
++    import well_integrity as wi
++
++    setup = wi.Setup(
++        sampling_rate_hz=float(sampling_rate_hz),
++        samples=int(samples),
++        nominal_thickness_mm=float(nominal_thickness_mm),
++        casing_speed_m_s=float(casing_speed_m_s),
++        casing_density_kg_m3=float(casing_density_kg_m3),
++        fluid_impedance_mrayl=float(fluid_impedance_mrayl),
++    )
++    setup.check()
++    return setup
++
++
++async def _from_thread(items: Iterator[Any]) -> AsyncIterator[Any]:
++    """Run a blocking iterator in a thread, so the worker stays responsive. The thread stops at its next item after a cancel."""
++    loop = asyncio.get_running_loop()
++    queue: asyncio.Queue[Any] = asyncio.Queue()
++    cancelled = threading.Event()
++    finished = object()
++
++    def work() -> None:
++        try:
++            for item in items:
++                if cancelled.is_set():
++                    return
++                loop.call_soon_threadsafe(queue.put_nowait, item)
++        finally:
++            if not cancelled.is_set():
++                loop.call_soon_threadsafe(queue.put_nowait, finished)
++
++    task = asyncio.ensure_future(asyncio.to_thread(work))
++    try:
++        while (item := await queue.get()) is not finished:
++            yield item
++        await task
++    finally:
++        cancelled.set()
++
++
++# ------------------------------------------------------------- recovery study
++def _study_rows(study: Any, setup: Any, algorithms: list[str], traces_shown: int) -> Iterator[tuple]:
++    import numpy as np
++
++    import well_integrity as wi
++
++    total = len(study.seeds) + 1
++    yield "status", "", 0.0, float(total), 0.0, 0.0, 0.0, 0.0, "Compiling the algorithms and simulating the calibration set."
++    w2w1_fp = wi.free_pipe_w2w1(setup, study.noise, study.calibration_seed)
++    cal = wi.run_set(study, setup, study.calibration_seed, w2w1_fp, algorithms)
++    maps = wi.fit_maps(cal)
++    benchmark = {"thickness_mm": setup.nominal_thickness_mm, "impedance_mrayl": float(np.mean(cal["impedance_mrayl"]))}
++    yield "calibration", "", w2w1_fp, benchmark["thickness_mm"], benchmark["impedance_mrayl"], 0.0, 0.0, 0.0, json.dumps(maps)
++    yield "status", "", 1.0, float(total), 0.0, 0.0, 0.0, 0.0, f"Calibration seed {study.calibration_seed} done."
++    per_seed = {}
++    for number, seed in enumerate(study.seeds, 2):
++        test = wi.run_set(study, setup, seed, w2w1_fp, algorithms)
++        used = wi.fit_maps(test) if study.calibrate_on_test else maps
++        scores = wi.score(test, used, benchmark)
++        per_seed[seed] = scores
++        for name, s in scores.items():
++            yield "score", name, float(seed), _num(s["thickness_raw"]), _num(s["thickness_cal"]), _num(s["impedance_raw"]), _num(s["impedance_cal"]), _num(s["valid"]), ""
++        if number == 2:
++            d_true, z_true = test["thickness_mm"], test["impedance_mrayl"]
++            picks = np.unique(np.linspace(0, len(z_true) - 1, min(len(z_true), traces_shown)).astype(int))
++            by_z, by_d = np.argsort(z_true)[picks], np.argsort(d_true)[picks]
++            for name, est in test["estimates"].items():
++                z_cal = wi.apply_map(est["impedance_mrayl"], used[name]["impedance_mrayl"])
++                for rank, k in enumerate(by_z):
++                    yield "trace_z", name, float(rank), _num(z_true[k]), _num(z_cal[k]), _num(est["impedance_mrayl"][k]), 0.0, 0.0, ""
++                if name != "w2w1":
++                    d_cal = wi.apply_map(est["thickness_mm"], used[name]["thickness_mm"])
++                    for rank, k in enumerate(by_d):
++                        yield "trace_d", name, float(rank), _num(d_true[k]), _num(d_cal[k]), _num(est["thickness_mm"][k]), 0.0, 0.0, ""
++        yield "status", "", float(number), float(total), 0.0, 0.0, 0.0, 0.0, f"Test seed {seed} done."
++    result = {"per_seed": per_seed}
++    for name, s in wi.summary(result).items():
++        ranges = ", ".join(f"{key} {lo:.3f} to {hi:.3f}" for key, (_, lo, hi) in s.items() if key != "valid" and math.isfinite(lo))
++        yield "summary", name, _num(s["thickness_raw"][0]), _num(s["thickness_cal"][0]), _num(s["impedance_raw"][0]), _num(s["impedance_cal"][0]), _num(s["valid"][0]), float(len(study.seeds)), ranges
++
++
++@workflow.output_stream
++async def recovery_study(
++    traces: int = 120,
++    noise: float = 0.003,
++    first_seed: int = 1,
++    seeds: int = 3,
++    calibration_seed: int = 0,
++    thickness_range_mm: float = 1.5,
++    impedance_low_mrayl: float = 0.3,
++    impedance_high_mrayl: float = 8.0,
++    algorithms: str = "w2w1,t3,abcd,l1",
++    calibrate_on_test: bool = False,
++    nominal_thickness_mm: float = 13.7,
++    sampling_rate_hz: float = 2.0e6,
++    casing_speed_m_s: float = 5920.0,
++    casing_density_kg_m3: float = 7850.0,
++    fluid_impedance_mrayl: float = 1.5,
++    traces_shown: int = 120,
++) -> Row:
++    """Simulate waveforms with known thickness and impedance, estimate them and score the algorithms on held-out seeds.
++
++    The calibration seed fits a percentile map per algorithm, as the article equalizes its estimates, and gives the benchmark, the nominal thickness and the mean impedance of the calibration set. The test seeds ``first_seed`` and up are scored with these. ``calibrate_on_test`` fits the maps on each test set instead, the in-sample procedure of the article. ``noise`` is the standard deviation of white noise relative to the peak of the waveform.
++
++    Rows of nine fields, with field 0 naming their kind.
++
++    - ``("status", "", done, total, 0, 0, 0, 0, message)``
++    - ``("calibration", "", free-pipe W2/W1, benchmark thickness mm, benchmark impedance MRayl, 0, 0, 0, maps as JSON)``
++    - ``("score", algorithm, seed, thickness MAE raw, thickness MAE calibrated, impedance MAE raw, impedance MAE calibrated, valid share, "")``
++    - ``("trace_z", algorithm, rank, true impedance, calibrated impedance, raw impedance, 0, 0, "")`` for the first test seed, in the order of the true impedance
++    - ``("trace_d", algorithm, rank, true thickness, calibrated thickness, raw thickness, 0, 0, "")`` likewise, in the order of the true thickness
++    - ``("summary", algorithm, thickness MAE raw, thickness MAE calibrated, impedance MAE raw, impedance MAE calibrated, valid share, seeds, ranges)``
++
++    The algorithm ``benchmark`` stands for the nominal thickness and the mean impedance. Errors are in mm and MRayl, averaged over the test seeds in the summary.
++    """
++    import well_integrity as wi
++
++    _check("traces", traces, 10, 2000)
++    _check("noise", noise, 0, 0.2)
++    _check("first_seed", first_seed, 0, 2**31 - 100)
++    _check("seeds", seeds, 1, 20)
++    _check("calibration_seed", calibration_seed, 0, 2**31 - 1)
++    _check("traces_shown", traces_shown, 0, 2000)
++    setup = _setup(nominal_thickness_mm, sampling_rate_hz, casing_speed_m_s, casing_density_kg_m3, fluid_impedance_mrayl)
++    study = wi.Study(
++        traces=int(traces),
++        thickness_range_mm=float(thickness_range_mm),
++        impedance_low_mrayl=float(impedance_low_mrayl),
++        impedance_high_mrayl=float(impedance_high_mrayl),
++        noise=float(noise),
++        calibration_seed=int(calibration_seed),
++        seeds=list(range(int(first_seed), int(first_seed) + int(seeds))),
++        calibrate_on_test=bool(calibrate_on_test),
++    )
++    study.check()
++    names = _algorithms(algorithms)
++    async for row in _from_thread(_study_rows(study, setup, names, int(traces_shown))):
++        yield row
++
++
++@workflow.result(recovery_study, title="Recovery of known thickness and impedance", columns=12)
++def report_study(run):
++    import perdlit as pl
++
++    summary = [r for r in run.outputs if isinstance(r, (list, tuple)) and r and r[0] == "summary"]
++    with pl.cell(1, 1, width=12, height=2):
++        pl.markdown(
++            "Mean absolute errors on held-out simulated waveforms, in mm and MRayl. The benchmark uses the nominal thickness and the mean impedance of the calibration set. The waveforms come from the same plane-wave model that T3, ABCD and L1 invert, so these errors are a lower bound for real logs."
++        )
++    with pl.cell(1, 3, width=12, height=4):
++        if summary:
++            pl.table([
++                {"Algorithm": r[1], "Thickness MAE raw (mm)": round(r[2], 4), "Thickness MAE calibrated (mm)": round(r[3], 4), "Impedance MAE raw (MRayl)": round(r[4], 3), "Impedance MAE calibrated (MRayl)": round(r[5], 3), "Valid share": round(r[6], 3)}
++                for r in summary
++            ])
++        else:
++            pl.caption("The run left no summary.")
++    with pl.cell(1, 7, width=6, height=5):
++        pl.line_chart(run, x=2, y=[3, 4], where=[(0, "trace_z"), (1, "t3")], labels=["Waveforms in the order of the true impedance", "Impedance (MRayl)"], legend=["True", "T3 calibrated"])
++    with pl.cell(7, 7, width=6, height=5):
++        pl.line_chart(run, x=2, y=[3, 4], where=[(0, "trace_d"), (1, "t3")], labels=["Waveforms in the order of the true thickness", "Thickness (mm)"], legend=["True", "T3 calibrated"])
++
++
++# ------------------------------------------------------------------ the log
++def _log_rows(data: Any, setup_values: dict, names: list[str], free_pipe: tuple[float, float], impedance_fp_mrayl: float, factor_b: float, maps: dict) -> Iterator[tuple]:
++    import numpy as np
++
++    import well_integrity as wi
++
++    if data is None:
++        source = "the bundled synthetic log"
++
++        def batches():
++            records = wi.example_records()
++            for start in range(0, len(records), BATCH):
++                yield records[start : start + BATCH]
++    else:
++        source = "your file"
++
++        def batches():
++            yield from data.batches(BATCH)
++
++    samples = None
++    fp_ratios: list[float] = []
++    setup = None
++    yield "status", "", 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, f"Reading {source}."
++    # First pass, for the W2/W1 free-pipe ratio from the free-pipe interval.
++    if "w2w1" in names and free_pipe[1] > free_pipe[0]:
++        for batch in batches():
++            depth, _, waves, fluid = wi.waveform_records(batch, samples)
++            samples = waves.shape[1]
++            setup = setup or _setup(samples=samples, **setup_values)
++            inside = (depth >= free_pipe[0]) & (depth <= free_pipe[1])
++            if inside.any():
++                fp_ratios += list(wi.w2w1_ratio(waves[inside], setup))
++        if not fp_ratios:
++            raise ValueError(f"No waveform lies in the free-pipe interval {free_pipe[0]} m to {free_pipe[1]} m. Set the interval to a section with fluid behind the casing, or set both ends to 0 to skip the W2/W1 impedance.")
++    w2w1_fp = float(np.nanmedian(fp_ratios)) if fp_ratios else None
++    if "w2w1" in names:
++        yield "status", "", 0.0, 0.0, _num(w2w1_fp), 0.0, 0.0, 0.0, "No free-pipe interval, so W2/W1 gives raw ratios alone." if w2w1_fp is None else f"Free-pipe W2/W1 is {w2w1_fp:.4f} from {len(fp_ratios)} waveforms."
++    done = 0
++    sums = {n: [] for n in names}
++    for batch in batches():
++        depth, angle, waves, fluid = wi.waveform_records(batch, samples)
++        samples = waves.shape[1]
++        setup = setup or _setup(samples=samples, **setup_values)
++        if fluid is not None:
++            fluid = np.where(np.isnan(fluid), setup.fluid_impedance_mrayl, fluid)
++        est = wi.process(waves, setup, names, w2w1_fp=w2w1_fp, impedance_fp_mrayl=impedance_fp_mrayl, factor_b=factor_b, fluid_impedance_mrayl=fluid)
++        true_d = np.array([_num(r.get("true_thickness_mm")) if isinstance(r, dict) else math.nan for r in batch])
++        true_z = np.array([_num(r.get("true_impedance_mrayl")) if isinstance(r, dict) else math.nan for r in batch])
++        for name in names:
++            m = maps.get(name, {})
++            d = wi.apply_map(est[name]["thickness_mm"], m.get("thickness_mm"))
++            z = wi.apply_map(est[name]["impedance_mrayl"], m.get("impedance_mrayl"))
++            sums[name].append((d, z, true_d, true_z))
++            for k in range(len(depth)):
++                yield "estimate", name, float(depth[k]), float(angle[k]), _num(d[k]), _num(z[k]), _num(true_d[k]), _num(true_z[k]), ""
++        done += len(depth)
++        yield "status", "", float(done), 0.0, _num(w2w1_fp), 0.0, 0.0, 0.0, f"{done} waveforms processed."
++    for name in names:
++        d = np.concatenate([p[0] for p in sums[name]])
++        z = np.concatenate([p[1] for p in sums[name]])
++        td = np.concatenate([p[2] for p in sums[name]])
++        tz = np.concatenate([p[3] for p in sums[name]])
++        yield "summary", name, _num(np.nanmedian(d)) if np.isfinite(d).any() else math.nan, _num(np.nanmedian(z)) if np.isfinite(z).any() else math.nan, _num(wi.mae(d, td)), _num(wi.mae(z, tz)), _num(np.mean(np.isfinite(z))), float(len(z)), ""
++
++
++@workflow.output_stream
++async def estimate_log(
++    data: WorkflowData = None,
++    algorithms: str = "w2w1,t3,abcd,l1",
++    nominal_thickness_mm: float = 13.7,
++    sampling_rate_hz: float = 2.0e6,
++    casing_speed_m_s: float = 5920.0,
++    casing_density_kg_m3: float = 7850.0,
++    fluid_impedance_mrayl: float = 1.5,
++    free_pipe_top_m: float = 2500.0,
++    free_pipe_bottom_m: float = 2509.9,
++    impedance_fp_mrayl: float = 1.5,
++    factor_b: float = 3.25,
++    calibration: str = "",
++) -> Row:
++    """Thickness and impedance of each waveform of a log, by algorithm.
++
++    ``data`` is a JSON file from PERD's file manager, a list of records with ``depth_m``, an optional ``angle_deg``, ``waveform`` as a list of amplitudes sampled at ``sampling_rate_hz`` and an optional ``fluid_impedance_mrayl``. Without a file, the operation reads a bundled synthetic log of 40 waveforms with a free-pipe section from 2500 m to 2510 m. W2/W1 normalizes by its median ratio over the free-pipe interval, which needs fluid behind the casing. Set both ends to 0 to skip the W2/W1 impedance. ``calibration`` is the JSON text of maps from ``recovery_study``. Empty, the estimates stay raw.
++
++    - ``("status", "", waveforms done, 0, free-pipe W2/W1, 0, 0, 0, message)``
++    - ``("estimate", algorithm, depth m, angle deg, thickness mm, impedance MRayl, true thickness, true impedance, "")``, with NaN truths for a user file
++    - ``("summary", algorithm, median thickness, median impedance, thickness MAE, impedance MAE, valid share, waveforms, "")``
++    """
++    import well_integrity as wi
++
++    _check("impedance_fp_mrayl", impedance_fp_mrayl, 0.1, 10)
++    _check("factor_b", factor_b, 0.01, 100)
++    _check("free_pipe_top_m", free_pipe_top_m, -1e5, 1e5)
++    _check("free_pipe_bottom_m", free_pipe_bottom_m, -1e5, 1e5)
++    setup_values = dict(nominal_thickness_mm=nominal_thickness_mm, sampling_rate_hz=sampling_rate_hz, casing_speed_m_s=casing_speed_m_s, casing_density_kg_m3=casing_density_kg_m3, fluid_impedance_mrayl=fluid_impedance_mrayl)
++    _setup(**setup_values)
++    names = _algorithms(algorithms)
++    maps = wi.maps_from_json(calibration)
++    async for row in _from_thread(_log_rows(data, setup_values, names, (float(free_pipe_top_m), float(free_pipe_bottom_m)), float(impedance_fp_mrayl), float(factor_b), maps)):
++        yield row
++
++
++@workflow.result(estimate_log, title="Thickness and impedance along the log", columns=12)
++def report_log(run):
++    import perdlit as pl
++
++    summary = [r for r in run.outputs if isinstance(r, (list, tuple)) and r and r[0] == "summary"]
++    with pl.cell(1, 1, width=12, height=3):
++        if summary:
++            pl.table([
++                {"Algorithm": r[1], "Median thickness (mm)": round(r[2], 3), "Median impedance (MRayl)": round(r[3], 3), "Thickness MAE (mm)": round(r[4], 4), "Impedance MAE (MRayl)": round(r[5], 3), "Valid share": round(r[6], 3), "Waveforms": int(r[7])}
++                for r in summary
++            ])
++        else:
++            pl.caption("The run left no summary.")
++    with pl.cell(1, 4, width=6, height=5):
++        pl.line_chart(run, x=2, y=[5, 7], where=[(0, "estimate"), (1, "t3")], labels=["Depth (m)", "Impedance (MRayl)"], legend=["T3", "True"])
++    with pl.cell(7, 4, width=6, height=5):
++        pl.line_chart(run, x=2, y=[4, 6], where=[(0, "estimate"), (1, "t3")], labels=["Depth (m)", "Thickness (mm)"], legend=["T3", "True"])
++
++
++# ------------------------------------------------------------- one waveform
++@workflow.output_stream
++async def waveform(
++    thickness_mm: float = 13.7,
++    impedance_mrayl: float = 5.0,
++    noise: float = 0.003,
++    seed: int = 0,
++    nominal_thickness_mm: float = 13.7,
++    sampling_rate_hz: float = 2.0e6,
++    casing_speed_m_s: float = 5920.0,
++    casing_density_kg_m3: float = 7850.0,
++    fluid_impedance_mrayl: float = 1.5,
++) -> WorkflowStreamOutput[float, float, float]:
++    """One simulated waveform as ``(time µs, amplitude, envelope)``, with the amplitude scaled to a peak of one."""
++    import numpy as np
++    from scipy.signal import hilbert
++
++    import well_integrity as wi
++
++    _check("thickness_mm", thickness_mm, 3, 40)
++    _check("impedance_mrayl", impedance_mrayl, 0.05, 15)
++    _check("noise", noise, 0, 0.2)
++    _check("seed", seed, 0, 2**31 - 1)
++    setup = _setup(nominal_thickness_mm, sampling_rate_hz, casing_speed_m_s, casing_density_kg_m3, fluid_impedance_mrayl)
++    w = await asyncio.to_thread(wi.simulate, [thickness_mm], [impedance_mrayl], setup, noise, int(seed), 0.0)
++    env = np.abs(hilbert(w[0]))
++    for k, v in enumerate(w[0]):
++        yield float(k / setup.sampling_rate_hz * 1e6), float(v), float(env[k])
++
++
++def _one(values: list[float], algorithms: str, setup_values: dict, w2w1_fp: float, factor_b: float, calibration: str) -> str:
++    import numpy as np
++
++    import well_integrity as wi
++
++    if len(values) < 64:
++        raise ValueError(f"The waveform has {len(values)} samples, and the algorithms need at least 64.")
++    w = np.asarray(values, dtype=float)
++    if not np.all(np.isfinite(w)) or not np.any(w):
++        raise ValueError("The waveform holds an empty or infinite sample, or zeros alone.")
++    setup = _setup(samples=len(w), **setup_values)
++    names = _algorithms(algorithms)
++    maps = wi.maps_from_json(calibration)
++    est = wi.process(w[np.newaxis, :], setup, names, w2w1_fp=w2w1_fp if w2w1_fp > 0 else None, factor_b=factor_b)
++    out = {}
++    for name in names:
++        m = maps.get(name, {})
++        d = float(wi.apply_map(est[name]["thickness_mm"], m.get("thickness_mm"))[0])
++        z = float(wi.apply_map(est[name]["impedance_mrayl"], m.get("impedance_mrayl"))[0])
++        out[name] = {"thickness_mm": d if math.isfinite(d) else None, "impedance_mrayl": z if math.isfinite(z) else None}
++        if name == "w2w1":
++            out[name]["w2w1"] = float(est[name]["w2w1"][0])
++    return json.dumps(out)
++
++
++@workflow.unary
++async def estimate_waveform(
++    waveform_json: str,
++    algorithms: str = "t3,abcd,l1",
++    nominal_thickness_mm: float = 13.7,
++    sampling_rate_hz: float = 2.0e6,
++    casing_speed_m_s: float = 5920.0,
++    casing_density_kg_m3: float = 7850.0,
++    fluid_impedance_mrayl: float = 1.5,
++    w2w1_fp: float = 0.0,
++    factor_b: float = 3.25,
++    calibration: str = "",
++) -> str:
++    """Thickness in mm and impedance in MRayl of one waveform, given as a JSON list of amplitudes, by algorithm, as JSON text.
++
++    W2/W1 needs the free-pipe ratio ``w2w1_fp`` for an impedance, and 0 leaves the impedance empty.
++    """
++    try:
++        values = json.loads(waveform_json)
++    except json.JSONDecodeError as error:
++        raise ValueError(f"waveform_json is no valid JSON ({error}). Give a list of numbers.") from None
++    if not isinstance(values, list) or not all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in values):
++        raise ValueError("waveform_json must be a JSON list of numbers.")
++    _check("w2w1_fp", w2w1_fp, 0, 100)
++    setup_values = dict(nominal_thickness_mm=nominal_thickness_mm, sampling_rate_hz=sampling_rate_hz, casing_speed_m_s=casing_speed_m_s, casing_density_kg_m3=casing_density_kg_m3, fluid_impedance_mrayl=fluid_impedance_mrayl)
++    return await asyncio.to_thread(_one, [float(v) for v in values], algorithms, setup_values, float(w2w1_fp), float(factor_b), calibration)
++
++
++@workflow.input_stream
++async def estimate_from_samples(
++    samples: WorkflowStreamInput[float],
++    algorithms: str = "t3,abcd,l1",
++    nominal_thickness_mm: float = 13.7,
++    sampling_rate_hz: float = 2.0e6,
++    casing_speed_m_s: float = 5920.0,
++    casing_density_kg_m3: float = 7850.0,
++    fluid_impedance_mrayl: float = 1.5,
++    w2w1_fp: float = 0.0,
++    factor_b: float = 3.25,
++    calibration: str = "",
++) -> str:
++    """The estimates of ``estimate_waveform`` for one waveform whose amplitudes arrive as a stream, as JSON text."""
++    values = []
++    async for item in samples:
++        value = item[0] if isinstance(item, (tuple, list)) else item
++        values.append(_num(value))
++        if len(values) > 100_000:
++            raise ValueError("The stream holds more than 100,000 samples, more than one waveform. Send one waveform per call.")
++    _check("w2w1_fp", w2w1_fp, 0, 100)
++    setup_values = dict(nominal_thickness_mm=nominal_thickness_mm, sampling_rate_hz=sampling_rate_hz, casing_speed_m_s=casing_speed_m_s, casing_density_kg_m3=casing_density_kg_m3, fluid_impedance_mrayl=fluid_impedance_mrayl)
++    return await asyncio.to_thread(_one, values, algorithms, setup_values, float(w2w1_fp), float(factor_b), calibration)
++
++
++@workflow.bi_di
++async def estimate_stream(
++    records: WorkflowStreamInput[float, float, str],
++    algorithm: str = "t3",
++    nominal_thickness_mm: float = 13.7,
++    sampling_rate_hz: float = 2.0e6,
++    casing_speed_m_s: float = 5920.0,
++    casing_density_kg_m3: float = 7850.0,
++    fluid_impedance_mrayl: float = 1.5,
++    calibration: str = "",
++) -> WorkflowStreamOutput[float, float, float, float]:
++    """Thickness and impedance of waveforms as they arrive, for logging in real time.
++
++    The records are ``(depth m, angle deg, waveform as a JSON list)``, and the answers are ``(depth, angle, thickness mm, impedance MRayl)`` from one ``algorithm`` of t3, abcd and l1.
++    """
++    names = _algorithms(algorithm, ("t3", "abcd", "l1"))
++    if len(names) != 1:
++        raise ValueError("Name a single algorithm, t3, abcd or l1.")
++    setup_values = dict(nominal_thickness_mm=nominal_thickness_mm, sampling_rate_hz=sampling_rate_hz, casing_speed_m_s=casing_speed_m_s, casing_density_kg_m3=casing_density_kg_m3, fluid_impedance_mrayl=fluid_impedance_mrayl)
++    _setup(**setup_values)
++    async for item in records:
++        if not isinstance(item, (tuple, list)) or len(item) != 3:
++            raise ValueError("A record needs three values, depth, angle and the waveform as a JSON list.")
++        depth, angle, text = item
++        try:
++            values = json.loads(text)
++        except (TypeError, json.JSONDecodeError):
++            raise ValueError(f"The waveform at {depth} m is no JSON list of numbers.") from None
++        if not isinstance(values, list):
++            raise ValueError(f"The waveform at {depth} m is no JSON list of numbers.")
++        answer = json.loads(await asyncio.to_thread(_one, [_num(v) for v in values], names[0], setup_values, 0.0, 3.25, calibration))[names[0]]
++        yield _num(depth), _num(angle), _num(answer["thickness_mm"]), _num(answer["impedance_mrayl"])
