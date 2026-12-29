@@ -1,0 +1,2451 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..4a68d802a353be7b701a4eca499e9637d8fa4c65
+--- /dev/null
++++ b/CHANGELOG.md
+@@ -0,0 +1,9 @@
++# Changelog
++
++## 0.1.0
++
++- First version as a PERD workflow, built on Well-placement-optimization by Yanwen Xue at commit 07a1ca4.
++- `evaluate_surrogate` trains the reported 333-feature XGBoost surrogate on the public training arrays and scores it on the published held-out split, over several model seeds, beside the training mean, a ridge model of the grid cells and a ridge model of the same 333 inputs.
++- `optimize_layouts` runs a port of the hybrid NSGA-III and JADE search of the original on the surrogate. With the same surrogate, settings and seed, the port repeats the original optimizer exactly.
++- `score_layouts`, `score_layout`, `score_stream` and `front_of_layouts` predict the three objectives of bundled tables, of the user's own layouts from PERD's file manager and of live streams of layouts.
++- The dependency on XGBoost uses the CPU build `xgboost-cpu`.
+diff --git a/README.md b/README.md
+index bfee7a8f59560ffd561daceb6f1f92ac632746c1..1771da56642ef781698fb93ffa52eb47c6968e1f 100644
+--- a/README.md
++++ b/README.md
+@@ -1,142 +1,69 @@
+-# Geological Prescreening Surrogate Optimization for CO2 Storage
++# CO2 Well Placement
+ 
+-This repository contains the Python workflow used for geological-prescreening-assisted
+-well-placement optimization in a heterogeneous CO2 storage reservoir model.
++This PERD workflow places five CO2 injectors and five brine producers in a heterogeneous saline aquifer model. An XGBoost surrogate of full-physics GEM simulations predicts three objectives of a layout, and a hybrid NSGA-III search looks for layouts that keep all three low.
+ 
+-The workflow includes:
++The method, the code and the public data come from [Well-placement-optimization](https://github.com/Yanwen-Xue/Well-placement-optimization) by Yanwen Xue, under the MIT licence, at commit `07a1ca4`. The README of the original is in [docs/UPSTREAM_README.md](docs/UPSTREAM_README.md), and its reproduction notes are in [REPRODUCIBILITY_RELEASE.md](REPRODUCIBILITY_RELEASE.md).
+ 
+-- construction of geological prescreening maps for CO2 injection and brine production;
+-- Latin hypercube sampling of feasible well layouts;
+-- extraction of objective values from full-physics CMG simulation outputs;
+-- XGBoost surrogate-model training;
+-- surrogate-assisted NSGA-III multi-objective optimization;
+-- validation and ablation utilities for prescreen-derived surrogate inputs.
++## The objectives
+ 
+-## Objective Functions
++All three objectives are minimized.
+ 
+-The optimization problem uses three minimization objectives:
++- **F1** is the peak relative increase of the average reservoir pressure over 80 years, as a fraction of the initial pressure. The page also shows it in percent.
++- **F2** is the horizontal projected area in km² of the grid columns where the gas saturation in the injection interval reaches 0.10 after 30 years of injection.
++- **F3** is the pore-volume-weighted standard deviation of the pressure buildup divided by its pore-volume-weighted mean, in the injection interval after 30 years. It has no unit.
+ 
+-- `F1`: peak relative increase in average reservoir pressure;
+-- `F2`: horizontal projected CO2 plume-footprint area, calculated from grid columns where the maximum gas saturation in the CO2 injection interval is at least 0.10;
+-- `F3`: normalized pressure-buildup heterogeneity, calculated as the pore-volume-weighted standard deviation of pressure buildup divided by the pore-volume-weighted mean pressure buildup in the CO2 injection interval.
++## The method
+ 
+-Injection wells are constrained by a location-specific bottom-hole-pressure limit based on
+-90% of the Eaton fracture-pressure estimate.
++A layout is a vector of 20 zero-based grid indices, $i$ and $j$ of five injectors and then of five producers, on a grid of 268 by 203 cells of about 50 m. The surrogate takes 333 inputs, the 20 indices and 313 descriptors that the original code computes from public derived maps. These are 48 plan-view, local-map and spacing descriptors, 218 side-view descriptors of normalized mobility and initial pressure in the injection, bridge and production intervals, and 47 layout and operating descriptors.
+ 
+-## Repository Structure
++F1 and F2 have their own gradient-boosted regressors. F3 is rebuilt from two regressors of the logarithms of the pressure standard deviation $\sigma$ and mean $\mu$,
+ 
+-```text
+-.
+-|-- cmg_runner.py
+-|-- injectivity_prescreening_map.py
+-|-- lhs_sampler.py
+-|-- objectives.py
+-|-- optimizer.py
+-|-- surrogate.py
+-`-- validation_tools/
+-    |-- append_lhs_samples_and_export.py
+-    |-- build_lhs_results_from_export.py
+-    |-- export_lhs_group.py
+-    |-- export_pareto_validation_groups.py
+-    |-- run_lhs_doe.py
+-    |-- train_surrogate.py
+-    `-- validate_prescreen_utility.py
+-```
++$$F_3 = \frac{\exp(\widehat{\ln \sigma})}{\exp(\widehat{\ln \mu})}$$
+ 
+-## Required External Files
++where:
+ 
+-The site-specific geological model, SIP file, three-dimensional property grids, and raw SR3
+-simulation outputs are not included. A generic CMG control template is provided.
+-The derived arrays needed to reproduce the reported 333-feature surrogate training are included
+-in `public_data/reproduction_333/`.
++- $\widehat{\ln \sigma}$ is the predicted logarithm of the pore-volume-weighted standard deviation of the pressure buildup in MPa,
++- $\widehat{\ln \mu}$ is the predicted logarithm of its pore-volume-weighted mean in MPa.
+ 
+-To run the full workflow, provide local files through environment variables:
++The search is the hybrid NSGA-III of the original, with 91 reference directions, JADE differential evolution with adaptive $F$ and $CR$, and an alignment of the wells of two layouts by the Hungarian method before they are combined. A layout keeps at least 200 m between injectors, 200 m between producers and 300 m between an injector and a producer, and its wells lie in the feasible area at least 20 cells from the edge of the grid.
+ 
+-```powershell
+-$env:CMG_EXE="path\to\gm202420.exe"
+-$env:CMG_MODEL_NAME="model"
+-$env:CMG_TEMPLATE_DAT="path\to\template.dat"
+-$env:CMG_SIP_FILE="path\to\model.sip"
+-$env:CMG_PROPERTY_DIR="path\to\property_files"
+-$env:CMG_PROPERTY_PREFIX="model_property "
+-$env:CMG_PROPERTY_SUFFIX=" 2025-Jan-01.txt"
+-$env:CMG_POROSITY_FILE="path\to\porosity.txt"
+-$env:CMG_PERMEABILITY_FILE="path\to\permeability.txt"
+-```
++## Operations
+ 
+-## Reproduce the reported results
++| Operation | Kind | Purpose |
++| --- | --- | --- |
++| `evaluate_surrogate` | output stream | Trains the surrogate on 543 layouts, scores it on 136 held-out layouts over several model seeds, and scores three benchmarks on the same layouts. Optional cross-validation over all 679 layouts. |
++| `optimize_layouts` | output stream | Fits the surrogate on all 679 layouts and runs the search. Streams the hypervolume per generation, a benchmark, the Pareto front and the representative layouts. Saves `pareto_layouts.json` where the workspace has a disk. |
++| `score_layouts` | output stream | Predicts the objectives of the 240 published Pareto layouts, of the 679 simulated layouts, or of the user's own file, with a comparison to reference values when the records have them. |
++| `score_layout` | unary | Predicts the objectives of one layout given as JSON text. |
++| `score_stream` | bidirectional stream | Predicts the objectives of a live stream of layouts, one JSON text per item. |
++| `front_of_layouts` | input stream | Returns the non-dominated layouts of a stream of layouts as JSON text. |
+ 
+-The exact 333-feature training and surrogate NSGA-III commands, including all reported parameter overrides, are in [REPRODUCIBILITY_RELEASE.md](REPRODUCIBILITY_RELEASE.md). Both run with the included derived arrays and search seed. CMG simulations require the additional site-model inputs specified there. The steps below describe the general workflow; they do not specify the reported training and search settings.
++A layout as JSON text is `{"inj": [[i, j], ...], "prod": [[i, j], ...]}` with five zero-based cells each, or a list of 20 grid indices. The reported search of 240 layouts for 80 generations takes about 10 minutes on the `small` class, and the surrogate check with three seeds takes about 40 s.
+ 
+-## General workflow
++## Your own layouts
+ 
+-1. Build prescreening maps:
++The page asks for a file of the type `json` with **Layouts**. The file is a list of flat records with the fields `inj_1_i`, `inj_1_j` to `inj_5_j` and `prod_1_i` to `prod_5_j`, the zero-based grid cells of the wells. The optional fields `F1` (fraction), `F2` (km²) and `F3` hold reference values, for example from a simulation, and the column names of the published tables are read as well. An example record is `{"inj_1_i": 76, "inj_1_j": 141, ..., "prod_5_j": 139, "F1": 0.075}`. The script `tools/to_json.py` makes such a file from a CSV table, for example `python tools/to_json.py public_data/Supplementary_Data_Pareto_240_Layouts_Three_Responses.csv`. The page names the records that lack a field or break a rule of the search.
+ 
+-```powershell
+-python injectivity_prescreening_map.py
+-```
++The surrogate and its descriptors belong to one site. The workflow can score layouts on that grid alone, and another reservoir would need new simulations and a new training table.
+ 
+-2. Generate LHS well-layout seeds:
++## Evidence
+ 
+-```powershell
+-python lhs_sampler.py --out opt_seeds_lhs.npz
+-```
++**Reproduction.** The published training command gives held-out $R^2$ values of 0.9307, 0.9033 and 0.8836 for F1, F2 and F3. The workflow reproduces 0.9303, 0.9043 and 0.8827 with the same split, settings and seed, and the same 136 held-out layouts and 313 feature names as the published report. The last digits depend a little on the XGBoost build and the number of threads. With the same surrogate, settings and seed, the ported search returns the same layouts as the original `optimizer.py`, which a test checks.
+ 
+-3. Export or run full-physics simulation cases:
++**Held-out data.** The default scoring uses the 136 held-out layouts of the original, which play no part in the training. The original fixed its XGBoost settings and feature set beforehand, and the repository does not show whether the same split took part in choosing them.
+ 
+-```powershell
+-python validation_tools/export_lhs_group.py --group-name lhs_cases --start 0 --stop 100
+-```
++**Benchmarks.** On the same held-out layouts, the training mean scores an $R^2$ near 0 and a ridge model of the 20 grid indices scores 0.02, 0.39 and 0.10. A ridge model of the same 333 inputs scores 0.946, 0.885 and 0.838. It beats the XGBoost surrogate on F1 and trails it on F2 and F3, so most of the skill lies in the geological descriptors rather than in the trees.
+ 
+-4. Build the training dataset from returned CMG outputs:
++**Several seeds.** Over the model seeds 42, 43 and 44 on the published split, the held-out $R^2$ ranges from 0.929 to 0.931 for F1, from 0.900 to 0.904 for F2 and from 0.880 to 0.883 for F3. Over the split seeds 42, 7 and 123 with the same model seeds, the ranges widen to 0.918 to 0.931, 0.900 to 0.921 and 0.844 to 0.901.
+ 
+-```powershell
+-python validation_tools/build_lhs_results_from_export.py --out opt_runs_lhs_doe/results_current.npz
+-```
++**Search.** The reported search ends with 240 non-dominated layouts, as in the published table. With the reference point of the first generation, its hypervolume on the surrogate is 0.805. The published 240 layouts reach 0.795 with their archived predictions, the random first generation of 240 layouts reaches 0.551 and the 679 design layouts reach 0.694. The archived search used another surrogate and an unseeded tie break, so its layouts differ from a new run. The reproduced surrogate predicts the published Pareto layouts with correlations of 0.95, 0.94 and 0.92 to the archived predictions.
+ 
+-5. Train the XGBoost surrogate:
++**Limits.** The objectives of the front are surrogate predictions and were not checked with a simulator here. The surrogate smooths the extremes. The lowest simulated F1 among the design layouts is 0.0074, while the lowest predicted F1 of the search is 0.019. Nine of the 240 published Pareto layouts break the boundary or spacing rules of the public search seed. A chosen layout needs a full simulation before any decision.
+ 
+-```powershell
+-python validation_tools/train_surrogate.py --results opt_runs_lhs_doe/results_current.npz --model-out opt_runs_lhs_doe/surrogate_model.joblib --report-out opt_runs_lhs_doe/surrogate_metrics.json --f3-component-mode
+-```
++## Data
+ 
+-6. Run NSGA-III with the trained surrogate:
++The public arrays in `public_data/` were released by the author of the original for the reproduction of the surrogate. They are derived from GEM simulations of a geological model of the Shenhua Ordos CO2 geological storage demonstration project. The geological model, the property grids, the SIP file and the raw simulation results are confidential and are not part of the repository. The repository states no terms for the data apart from its MIT licence. The arrays hold normalized prescreen maps, a thickness map, normalized 3-D mobility and initial-pressure fields, and the layouts with their simulated responses. The CMG executable and the site model are not needed for any operation.
+ 
+-```powershell
+-python optimizer.py --surrogate opt_runs_lhs_doe/surrogate_model.joblib
+-```
++## Licence
+ 
+-## Data Availability
+-
+-The geological model, reservoir-model input files, petrophysical property grids, and
+-full-physics simulation outputs used in this study are derived from the Shenhua Ordos CO2
+-geological storage demonstration project and are subject to confidentiality restrictions.
+-Therefore, these data are not publicly available.
+-
+-## Public paper-case tables
+-
+-Paper-facing derived tables for the eight selected layouts are provided in
+-`public_data/paper_cases_1_8/`. They include the case mapping, well coordinates,
+-0--80 year response summaries, paired differences, Pareto-screening records, and
+-matched-layout controls. The original CMG `.sr3` result files are documented in
+-`sr3_manifest.csv` but are not included because each file is approximately 9--10 GB.
+-The site-specific SIP file, geological model, three-dimensional property grids, and raw SR3
+-outputs remain excluded; the generic CMG control template is included.
+-
+-The complete derived response tables are provided in `public_data/`. The file
+-`Supplementary_Data_679_Layouts_Three_Responses.csv` contains the five injector and five
+-producer well locations as zero-based model-grid I/J indices, the three response metrics for
+-all 679 completed layouts, and the pressure-peak time. The file
+-`Supplementary_Data_Pareto_240_Layouts_Three_Responses.csv` contains the same well-location
+-fields and the three surrogate-predicted responses for the 240 non-dominated layouts. These
+-tables contain no site-specific geological model, SIP file, three-dimensional property grid,
+-or raw SR3 output.
+-
+-The non-spatial interval statistics reported in manuscript Table 1 and a concise
+-description of flow-model settings are in `public_data/model_interval_summary.csv`
+-and `public_data/model_parameter_notes.md`. These files do not include spatial
+-property grids or site measurements.
+-
+-## Complete reproducibility release
+-
+-The complete 333-dimensional feature-construction code, reported XGBoost and NSGA-III configurations, CMG control template, timing audit, dynamic-connectivity analysis, grouped-contribution analysis, score-free/raw-field comparisons, and figure-validation utilities are documented in [REPRODUCIBILITY_RELEASE.md](REPRODUCIBILITY_RELEASE.md). The executable configuration files are in configs/; later reviewer-validation scripts are in supplementary_validation/.
++MIT, as the original. The licence file and its copyright line are unchanged. Credit for the method, the code and the data goes to Yanwen Xue.
+diff --git a/ccs_placement.py b/ccs_placement.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..6a01f25c20db7dcf01c0ea08da53d2a250ef370a
+--- /dev/null
++++ b/ccs_placement.py
+@@ -0,0 +1,735 @@
++"""Surrogate-assisted CO2 injector and brine producer placement.
++
++This module wraps the published method of Yanwen Xue, "Geological Prescreening Surrogate Optimization for CO2 Storage" (https://github.com/Yanwen-Xue/Well-placement-optimization, MIT licence), so that it runs without PERD and without the restricted site model.
++
++The surrogate maps a layout of five injectors and five brine producers, given as 20 zero-based grid indices, to three objectives that are all minimized.
++
++- F1 is the peak relative increase of the average reservoir pressure, as a fraction of the initial pressure.
++- F2 is the projected area of mobile CO2 with a gas saturation of at least 0.10 at the end of injection, in km2.
++- F3 is the normalized pressure-buildup heterogeneity, the pore-volume-weighted standard deviation of the pressure buildup divided by its mean.
++
++The 333 model inputs are the 20 coordinates and 313 geological and layout descriptors from the original ``surrogate.py``. F1 and F2 have their own XGBoost regressors, and F3 is rebuilt from two regressors of the logarithms of the pressure standard deviation and mean. The search is a port of the surrogate mode of the original ``optimizer.py``, a hybrid NSGA-III with JADE differential evolution. The port writes no files and reports each generation through a generator.
++"""
++
++from __future__ import annotations
++
++import json
++import math
++import sys
++from dataclasses import dataclass, field
++from functools import lru_cache
++from pathlib import Path
++from typing import Any, Iterator, Sequence
++
++import numpy as np
++
++ROOT = Path(__file__).resolve().parent
++DATA = ROOT / "public_data" / "reproduction_333"
++RESPONSES = DATA / "training_responses_684.npz"
++MAPS = DATA / "training_prescreen_fields.npz"
++SEARCH_SEED = DATA / "search_seed_geometry.npz"
++PARETO_240 = ROOT / "public_data" / "Supplementary_Data_Pareto_240_Layouts_Three_Responses.csv"
++LAYOUTS_679 = ROOT / "public_data" / "Supplementary_Data_679_Layouts_Three_Responses.csv"
++FEATURE_MODE = "prescreen_geometry_local_static_well_triview"
++
++OBJECTIVES = ("F1", "F2", "F3")
++N_INJ = 5
++N_PROD = 5
++N_DIM = 2 * (N_INJ + N_PROD)
++COLUMNS = tuple(
++    f"{kind}_{n}_{axis}" for kind, count in (("inj", N_INJ), ("prod", N_PROD)) for n in range(1, count + 1) for axis in ("i", "j")
++)
++
++#: The XGBoost settings of configs/official_333dim_training.json. Only n_jobs differs, set to the cores of the worker.
++PARAMS = {
++    "n_estimators": 800,
++    "max_depth": 2,
++    "learning_rate": 0.03,
++    "subsample": 0.9,
++    "colsample_bytree": 0.9,
++    "reg_lambda": 5.0,
++    "min_child_weight": 3.0,
++}
++
++#: The layout rules of configs/official_nsga3.json.
++D_INJ_INJ_M = 200.0
++D_PROD_PROD_M = 200.0
++D_INJ_PROD_M = 300.0
++BOUND_MARGIN = 20
++PENALTY = 1e9
++
++#: The published holdout R2 values of public_data/reproduction_333/README.md.
++PUBLISHED_HOLDOUT_R2 = {"F1": 0.9307, "F2": 0.9033, "F3": 0.8836}
++
++
++def _original_on_path() -> None:
++    if str(ROOT) not in sys.path:
++        sys.path.insert(0, str(ROOT))
++
++
++def _cores() -> int:
++    import os
++
++    try:
++        return max(1, len(os.sched_getaffinity(0)))
++    except AttributeError:  # pragma: no cover - not Linux
++        return max(1, os.cpu_count() or 1)
++
++
++# ----------------------------------------------------------------- the data
++@dataclass(frozen=True)
++class Dataset:
++    """The 679 successful layouts of the public training table, with their responses."""
++
++    X: np.ndarray
++    y: np.ndarray
++    pressure_std: np.ndarray
++    pressure_mean: np.ndarray
++    sample_index: np.ndarray
++
++
++def load_dataset(path: Path = RESPONSES) -> Dataset:
++    """Read the training table and keep the finite successful rows, as the original training script does."""
++    with np.load(path, allow_pickle=False) as data:
++        objectives = np.asarray(data["objectives"], dtype=float)
++        std = np.asarray(data["pressure_heterogeneity_injend_std_mpa"], dtype=float)
++        mean = np.asarray(data["pressure_heterogeneity_injend_mean_mpa"], dtype=float)
++        keep = (
++            np.asarray(data["success_mask"], dtype=bool)
++            & np.isfinite(objectives).all(axis=1)
++            & np.isfinite(std)
++            & np.isfinite(mean)
++            & (mean > 0.0)
++        )
++        return Dataset(
++            X=np.asarray(data["X"][keep], dtype=float),
++            y=objectives[keep],
++            pressure_std=std[keep],
++            pressure_mean=mean[keep],
++            sample_index=np.asarray(data["sample_index"][keep], dtype=int),
++        )
++
++
++@dataclass(frozen=True)
++class Grid:
++    """The plan-view grid of the search: the feasible cells after the boundary margin and the cell size."""
++
++    mask: np.ndarray
++    ni: int
++    nj: int
++    dx: float
++
++
++@lru_cache(maxsize=1)
++def load_grid(path: Path = SEARCH_SEED) -> Grid:
++    """Read the feasible-cell mask of the search seed and apply the boundary margin of the original optimizer."""
++    with np.load(path, allow_pickle=False) as data:
++        mask = np.asarray(data["bound_mask"], dtype=bool)
++        ni, nj, dx = int(data["NI"]), int(data["NJ"]), float(data["dx"])
++    ii, jj = np.indices(mask.shape)
++    rect = (ii >= BOUND_MARGIN) & (ii <= ni - 1 - BOUND_MARGIN) & (jj >= BOUND_MARGIN) & (jj <= nj - 1 - BOUND_MARGIN)
++    return Grid(mask & rect, ni, nj, dx)
++
++
++@lru_cache(maxsize=1)
++def load_extractor() -> Any:
++    """The 313-feature extractor of the reported surrogate, built by the original code from the public arrays."""
++    _original_on_path()
++    from validation_tools.train_surrogate import build_feature_extractor
++
++    extractor, report = build_feature_extractor(MAPS, FEATURE_MODE)
++    if len(report["feature_names"]) != 313:
++        raise RuntimeError(f"The extractor gives {len(report['feature_names'])} features, and the reported model has 313.")
++    return extractor
++
++
++def features(X: np.ndarray, extractor: Any = None) -> np.ndarray:
++    """The 333 model inputs of the layouts ``X``, the 20 coordinates followed by the 313 descriptors."""
++    X = np.atleast_2d(np.asarray(X, dtype=float))
++    extractor = extractor or load_extractor()
++    return np.hstack([X, np.asarray(extractor(X), dtype=float)])
++
++
++def features_in_chunks(X: np.ndarray, chunk: int = 32) -> Iterator[tuple[int, np.ndarray]]:
++    """The model inputs in chunks, with the number of layouts done, for progress reports."""
++    X = np.atleast_2d(np.asarray(X, dtype=float))
++    extractor = load_extractor()
++    for start in range(0, len(X), chunk):
++        part = X[start : start + chunk]
++        yield start + len(part), features(part, extractor)
++
++
++# ------------------------------------------------------------ the surrogate
++def xgb_params(seed: int = 42, n_jobs: int | None = None, **overrides: Any) -> dict:
++    """The full XGBoost settings, with the random seed and the threads."""
++    params = {**PARAMS, **overrides}
++    params.update({"n_jobs": int(n_jobs or _cores()), "tree_method": "hist", "device": "cpu", "random_state": int(seed)})
++    return params
++
++
++class ComponentSurrogate:
++    """F1 and F2 regressed directly, and F3 as exp(log std) / exp(log mean), as in the original training script."""
++
++    def __init__(self, params: dict, log_components: bool = True):
++        self.params = dict(params)
++        self.log_components = bool(log_components)
++        self.models: dict[str, Any] = {}
++
++    def fit(self, Xf: np.ndarray, y: np.ndarray, pressure_std: np.ndarray, pressure_mean: np.ndarray) -> "ComponentSurrogate":
++        _original_on_path()
++        from validation_tools.train_component_f3_surrogate import _fit_models
++
++        self.models = _fit_models(Xf, y, pressure_std, pressure_mean, self.params, log_components=self.log_components)
++        return self
++
++    def predict(self, Xf: np.ndarray) -> np.ndarray:
++        _original_on_path()
++        from validation_tools.train_component_f3_surrogate import _predict_from_models
++
++        if not self.models:
++            raise RuntimeError("The surrogate is not trained yet.")
++        return _predict_from_models(self.models, np.atleast_2d(Xf), log_components=self.log_components)
++
++
++class LayoutModel:
++    """A trained surrogate together with its extractor, so that it takes raw layouts."""
++
++    def __init__(self, surrogate: ComponentSurrogate, extractor: Any):
++        self.surrogate = surrogate
++        self.extractor = extractor
++
++    def predict(self, X: np.ndarray) -> np.ndarray:
++        return self.surrogate.predict(features(X, self.extractor))
++
++
++def metrics(y_true: np.ndarray, y_pred: np.ndarray) -> dict[str, dict[str, float]]:
++    """R2, RMSE, MAE and MAPE per objective."""
++    from sklearn.metrics import mean_absolute_error, mean_absolute_percentage_error, mean_squared_error, r2_score
++
++    out = {}
++    for k, name in enumerate(OBJECTIVES):
++        t, p = np.asarray(y_true[:, k], float), np.asarray(y_pred[:, k], float)
++        out[name] = {
++            "r2": float(r2_score(t, p)),
++            "rmse": float(mean_squared_error(t, p) ** 0.5),
++            "mae": float(mean_absolute_error(t, p)),
++            "mape": float(mean_absolute_percentage_error(t, p)),
++        }
++    return out
++
++
++def split(n: int, test_size: float = 0.2, seed: int = 42) -> tuple[np.ndarray, np.ndarray]:
++    """The shuffled train and holdout indices of the original, 543 and 136 rows for the defaults."""
++    from sklearn.model_selection import train_test_split
++
++    return tuple(train_test_split(np.arange(n), test_size=float(test_size), random_state=int(seed), shuffle=True))
++
++
++def benchmarks(Xf_train: np.ndarray, y_train: np.ndarray, Xf_test: np.ndarray) -> dict[str, np.ndarray]:
++    """Predictions of simple methods on the holdout layouts.
++
++    - ``Training mean`` predicts the mean of each objective.
++    - ``Ridge on coordinates`` is a linear model of the 20 raw grid indices.
++    - ``Ridge on 333 features`` is a linear model of the same inputs as the surrogate.
++    """
++    from sklearn.linear_model import RidgeCV
++    from sklearn.pipeline import make_pipeline
++    from sklearn.preprocessing import StandardScaler
++
++    alphas = np.logspace(-3, 4, 29)
++    out = {"Training mean": np.repeat(y_train.mean(axis=0, keepdims=True), len(Xf_test), axis=0)}
++    for name, cols in (("Ridge on coordinates", slice(0, N_DIM)), ("Ridge on 333 features", slice(None))):
++        model = make_pipeline(StandardScaler(), RidgeCV(alphas=alphas))
++        model.fit(Xf_train[:, cols], y_train)
++        out[name] = np.asarray(model.predict(Xf_test[:, cols]), float)
++    return out
++
++
++def train_final(seed: int = 42, n_jobs: int | None = None, Xf: np.ndarray | None = None, **overrides: Any) -> LayoutModel:
++    """The surrogate fitted on all 679 layouts, as the original does after its holdout check."""
++    data = load_dataset()
++    Xf = features(data.X) if Xf is None else Xf
++    surrogate = ComponentSurrogate(xgb_params(seed, n_jobs, **overrides)).fit(Xf, data.y, data.pressure_std, data.pressure_mean)
++    return LayoutModel(surrogate, load_extractor())
++
++
++# ----------------------------------------------------------- layout checks
++def decode(x: Sequence[float]) -> tuple[list[tuple[int, int]], list[tuple[int, int]]]:
++    """Injector and producer cells of a layout vector, rounded to whole cells."""
++    v = np.round(np.asarray(x, dtype=float)).astype(int)
++    inj = [(int(v[2 * k]), int(v[2 * k + 1])) for k in range(N_INJ)]
++    prod = [(int(v[2 * N_INJ + 2 * k]), int(v[2 * N_INJ + 2 * k + 1])) for k in range(N_PROD)]
++    return inj, prod
++
++
++def layout_problem(x: Sequence[float], grid: Grid | None = None) -> str:
++    """The first broken layout rule in words, or an empty text for a feasible layout."""
++    grid = grid or load_grid()
++    inj, prod = decode(x)
++    for name, wells in (("injector", inj), ("producer", prod)):
++        for n, (i, j) in enumerate(wells, 1):
++            if not (0 <= i < grid.ni and 0 <= j < grid.nj):
++                return f"{name} {n} at ({i}, {j}) lies outside the grid of {grid.ni} by {grid.nj} cells"
++            if not grid.mask[i, j]:
++                return f"{name} {n} at ({i}, {j}) lies outside the feasible area or within {BOUND_MARGIN} cells of the edge"
++
++    def dist(a: tuple[int, int], b: tuple[int, int]) -> float:
++        return grid.dx * math.hypot(a[0] - b[0], a[1] - b[1])
++
++    for name, wells, limit in (("injectors", inj, D_INJ_INJ_M), ("producers", prod, D_PROD_PROD_M)):
++        for a in range(len(wells)):
++            for b in range(a + 1, len(wells)):
++                if dist(wells[a], wells[b]) < limit:
++                    return f"{name} {a + 1} and {b + 1} are {dist(wells[a], wells[b]):.0f} m apart, closer than {limit:.0f} m"
++    for a, wi in enumerate(inj, 1):
++        for b, wp in enumerate(prod, 1):
++            if dist(wi, wp) < D_INJ_PROD_M:
++                return f"injector {a} and producer {b} are {dist(wi, wp):.0f} m apart, closer than {D_INJ_PROD_M:.0f} m"
++    return ""
++
++
++def layout_from_json(text: str) -> np.ndarray:
++    """A layout vector from JSON text, either ``{"inj": [[i, j], ...], "prod": [[i, j], ...]}`` or a list of 20 numbers."""
++    try:
++        value = json.loads(text)
++    except json.JSONDecodeError as exc:
++        raise ValueError(f"The layout is not valid JSON ({exc.msg}). Give {{\"inj\": [[i, j], ...], \"prod\": [[i, j], ...]}}.") from None
++    if isinstance(value, dict):
++        inj, prod = value.get("inj"), value.get("prod")
++        if not (isinstance(inj, list) and isinstance(prod, list) and len(inj) == N_INJ and len(prod) == N_PROD):
++            raise ValueError("The layout needs the keys inj and prod with five [i, j] pairs each.")
++        flat = [c for pair in inj + prod for c in (pair if isinstance(pair, list) and len(pair) == 2 else [None, None, None])]
++    elif isinstance(value, list):
++        flat = value
++    else:
++        raise ValueError("The layout is a JSON object with inj and prod, or a list of 20 grid indices.")
++    if len(flat) != N_DIM:
++        raise ValueError(f"The layout has {len(flat)} grid indices, and it needs 20, i and j of five injectors and five producers.")
++    try:
++        out = np.array([float(v) for v in flat])
++    except (TypeError, ValueError):
++        raise ValueError("The grid indices of the layout must be numbers.") from None
++    if not np.all(np.isfinite(out)) or np.any(out != np.round(out)):
++        raise ValueError("The grid indices of the layout must be whole numbers.")
++    return out
++
++
++def layout_from_record(record: Sequence[Any]) -> tuple[np.ndarray | None, str]:
++    """A layout vector from 20 values in the order of ``COLUMNS``, or None and the reason it is unusable."""
++    values = list(record)
++    if len(values) != N_DIM:
++        return None, f"the record has {len(values)} values, and a layout needs 20"
++    for name, v in zip(COLUMNS, values):
++        if v is None:
++            return None, f"{name} is missing"
++        try:
++            f = float(v)
++        except (TypeError, ValueError):
++            return None, f"{name} is {v!r}, not a number"
++        if not math.isfinite(f) or f != round(f):
++            return None, f"{name} is {v!r}, not a whole grid index"
++    return np.array([float(v) for v in values]), ""
++
++
++def read_table(path: Path) -> tuple[np.ndarray, np.ndarray | None, list[str]]:
++    """Layouts of a bundled CSV table, its response columns in the units of the model, and the row labels."""
++    import csv
++
++    with open(path, newline="", encoding="utf-8-sig") as f:
++        rows = list(csv.DictReader(f))
++    X = np.array([[float(r[c]) for c in COLUMNS] for r in rows])
++    names = ("F1_pressure_peak_increase_pct", "F2_mobile_CO2_projected_area_30y_km2", "F3_normalized_pressure_buildup_heterogeneity_30y")
++    y = None
++    if rows and all(n in rows[0] for n in names):
++        y = np.array([[float(r[names[0]]) / 100.0, float(r[names[1]]), float(r[names[2]])] for r in rows])
++    label = "layout_id" if rows and "layout_id" in rows[0] else "pareto_id"
++    return X, y, [str(r.get(label, k)) for k, r in enumerate(rows)]
++
++
++def nondominated(objs: np.ndarray) -> list[int]:
++    """Indices of the first front of a set of objective vectors."""
++    return _nondominated_sort(np.asarray(objs, float))[0] if len(objs) else []
++
++
++# ---------------------------------------------------------------- the search
++def reference_points(m: int, p: int) -> np.ndarray:
++    """Das and Dennis reference directions, ``(p + m - 1)! / (p! (m - 1)!)`` of them."""
++
++    def enum(remaining: int, n_vars: int) -> Iterator[list[int]]:
++        if n_vars == 1:
++            yield [remaining]
++            return
++        for v in range(remaining + 1):
++            for rest in enum(remaining - v, n_vars - 1):
++                yield [v] + rest
++
++    return np.array([[v / p for v in combo] for combo in enum(p, m)])
++
++
++def _hv_2d(points: np.ndarray, ref: np.ndarray) -> float:
++    pts = points[np.all(points < ref, axis=1)]
++    if len(pts) == 0:
++        return 0.0
++    pts = pts[np.argsort(pts[:, 0])]
++    front, best = [], np.inf
++    for p in pts:
++        if p[1] < best:
++            front.append(p)
++            best = p[1]
++    front = np.array(front)
++    hv = 0.0
++    for i in range(len(front)):
++        nxt = front[i + 1, 0] if i + 1 < len(front) else ref[0]
++        hv += (nxt - front[i, 0]) * (ref[1] - front[i, 1])
++    return float(hv)
++
++
++def hypervolume(points: np.ndarray, ref: np.ndarray) -> float:
++    """The hypervolume of three-objective points below the reference point ``ref``."""
++    pts = points[np.all(points < ref, axis=1)]
++    if len(pts) == 0:
++        return 0.0
++    pts = pts[np.argsort(pts[:, 2])]
++    hv = 0.0
++    for i in range(len(pts)):
++        top = pts[i + 1, 2] if i + 1 < len(pts) else ref[2]
++        slab = top - pts[i, 2]
++        if slab > 0:
++            hv += slab * _hv_2d(pts[: i + 1, :2], ref[:2])
++    return float(hv)
++
++
++def _nondominated_sort(objs: np.ndarray) -> list[list[int]]:
++    """Fronts of the fast non-dominated sort, in the order of the original's loops."""
++    n = len(objs)
++    le = np.all(objs[:, None, :] <= objs[None, :, :], axis=2)
++    lt = np.any(objs[:, None, :] < objs[None, :, :], axis=2)
++    dom = le & lt  # dom[i, j]: i dominates j
++    np.fill_diagonal(dom, False)
++    count = dom.sum(axis=0)
++    fronts = [[i for i in range(n) if count[i] == 0]]
++    sets = [np.flatnonzero(dom[i]).tolist() for i in range(n)]
++    f = 0
++    while fronts[f]:
++        nxt = []
++        for i in fronts[f]:
++            for j in sets[i]:
++                count[j] -= 1
++                if count[j] == 0:
++                    nxt.append(j)
++        f += 1
++        fronts.append(nxt)
++    return [fr for fr in fronts if fr]
++
++
++@dataclass
++class SearchSettings:
++    """The search settings. The defaults are the reported run of REPRODUCIBILITY_RELEASE.md."""
++
++    population: int = 240
++    generations: int = 80
++    ref_divisions: int = 12
++    final_k: int = 16
++    seed: int = 42
++    use_de: bool = True
++    align: bool = True
++    f_init: float = 0.5
++    cr_init: float = 0.9
++    c_adapt: float = 0.1
++    p_best: float = 0.1
++    hv_slack: float = 0.1
++
++    def check(self) -> None:
++        rules = (
++            ("population", 4, 2000),
++            ("generations", 0, 1000),
++            ("ref_divisions", 1, 40),
++            ("final_k", 1, 500),
++            ("seed", 0, 2**32 - 1),
++        )
++        for name, low, high in rules:
++            v = getattr(self, name)
++            if not (isinstance(v, (int, np.integer)) and low <= v <= high):
++                raise ValueError(f"{name} must be a whole number from {low} to {high}, not {v}.")
++
++
++@dataclass
++class SearchState:
++    gen: int
++    hv: float
++    front_size: int
++    best: np.ndarray
++    mu_f: float
++    mu_cr: float
++    pop: np.ndarray = field(repr=False)
++    objs: np.ndarray = field(repr=False)
++
++
++class LayoutSearch:
++    """Hybrid NSGA-III and JADE differential evolution on a surrogate, ported from the original ``HybridNSGAIII``.
++
++    The random draws come from one seeded NumPy generator in the order of the original, so a run with the same surrogate, settings and seed repeats the original search.
++    """
++
++    def __init__(self, model: Any, settings: SearchSettings | None = None, grid: Grid | None = None):
++        self.model = model
++        self.s = settings or SearchSettings()
++        self.s.check()
++        self.grid = grid or load_grid()
++        if np.count_nonzero(self.grid.mask) < N_INJ + N_PROD:
++            raise ValueError("The feasible area has too few cells for ten wells.")
++        self.ref_points = reference_points(3, self.s.ref_divisions)
++        self.mu_f = self.s.f_init
++        self.mu_cr = self.s.cr_init
++        self.hv_ref: np.ndarray | None = None
++        self.evaluations = 0
++
++    # Layout operators of the original.
++    def _clip(self, x: np.ndarray) -> np.ndarray:
++        x = np.array(x, dtype=float)
++        lo_i, hi_i = BOUND_MARGIN, self.grid.ni - 1 - BOUND_MARGIN
++        lo_j, hi_j = BOUND_MARGIN, self.grid.nj - 1 - BOUND_MARGIN
++        for k in range(N_INJ + N_PROD):
++            x[2 * k] = np.clip(x[2 * k], lo_i, hi_i)
++            x[2 * k + 1] = np.clip(x[2 * k + 1], lo_j, hi_j)
++        return x
++
++    def feasible(self, x: np.ndarray) -> bool:
++        return layout_problem(x, self.grid) == ""
++
++    def _repair(self, x: np.ndarray, rng: np.random.Generator) -> np.ndarray:
++        x = self._clip(x)
++        for _ in range(50):
++            if self.feasible(x):
++                return x
++            x = self._clip(x + rng.integers(-20, 21, size=N_DIM).astype(float))
++        return x
++
++    def _random_layout(self, rng: np.random.Generator) -> np.ndarray:
++        cells = np.argwhere(self.grid.mask)
++        x = np.zeros(N_DIM)
++        for _ in range(200):
++            chosen = cells[rng.choice(len(cells), N_INJ + N_PROD, replace=False)]
++            x = np.zeros(N_DIM)
++            for k in range(N_INJ + N_PROD):
++                x[2 * k], x[2 * k + 1] = float(chosen[k, 0]), float(chosen[k, 1])
++            x = self._repair(x, rng)
++            if self.feasible(x):
++                return x
++        return x
++
++    def _random_offspring(self, pop: np.ndarray, rng: np.random.Generator) -> np.ndarray:
++        idx = rng.permutation(len(pop))
++        out = []
++        for k in range(len(pop)):
++            child = pop[idx[k]].copy() + rng.integers(-15, 16, size=N_DIM).astype(float)
++            out.append(self._repair(child, rng))
++        return np.array(out, dtype=float)
++
++    def _align(self, target: np.ndarray, source: np.ndarray) -> np.ndarray:
++        from scipy.optimize import linear_sum_assignment
++
++        s = np.asarray(source, dtype=float).copy()
++        if not self.s.align:
++            return s
++        t = np.asarray(target, dtype=float)
++        for off, n in ((0, N_INJ), (2 * N_INJ, N_PROD)):
++            tw = t[off : off + 2 * n].reshape(n, 2)
++            sw = s[off : off + 2 * n].reshape(n, 2)
++            _, col = linear_sum_assignment(np.sum((tw[:, None, :] - sw[None, :, :]) ** 2, axis=2))
++            s[off : off + 2 * n] = sw[col].flatten()
++        return s
++
++    def evaluate(self, pop: np.ndarray) -> np.ndarray:
++        """Surrogate objectives of a population, with a penalty for infeasible layouts and failed predictions."""
++        pop = np.asarray(pop, dtype=float)
++        objs = np.full((len(pop), 3), PENALTY)
++        ok = np.array([self.feasible(x) for x in pop], dtype=bool)
++        if ok.any():
++            pred = np.asarray(self.model.predict(pop[ok]), dtype=float)
++            if pred.shape != (int(ok.sum()), 3):
++                raise ValueError(f"The surrogate returned the shape {pred.shape} for {int(ok.sum())} layouts.")
++            pred[~np.isfinite(pred).all(axis=1)] = PENALTY
++            objs[ok] = pred
++            self.evaluations += int(ok.sum())
++        return objs
++
++    def _select(self, pop: np.ndarray, objs: np.ndarray, n_keep: int, rng: np.random.Generator) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
++        fronts = _nondominated_sort(objs)
++        selected: list[int] = []
++        last = None
++        for front in fronts:
++            if len(selected) + len(front) <= n_keep:
++                selected.extend(front)
++            else:
++                last = front
++                break
++        if last is None or len(selected) == n_keep:
++            sel = np.array(selected[:n_keep])
++            return pop[sel].copy(), objs[sel].copy(), sel
++        k = n_keep - len(selected)
++        st_idx = np.array(selected + last)
++        st = objs[st_idx]
++        valid = np.all(st < PENALTY / 2, axis=1)
++        if valid.sum() < 3:
++            chosen = self._crowding(objs, last, k)
++        else:
++            f_min = st[valid].min(axis=0)
++            shifted = st - f_min
++            extreme = np.array([st_idx[np.argmin(np.max(shifted * w, axis=1))] for w in np.eye(3) + 1e-6])
++            try:
++                intercepts = np.linalg.solve(objs[extreme] - f_min, np.ones(3))
++                denom = 1.0 / intercepts
++                denom = np.where(np.abs(denom) < 1e-10, 1.0, denom)
++            except np.linalg.LinAlgError:
++                top = st[valid].max(axis=0)
++                denom = np.where(top > f_min, top - f_min, 1.0)
++            vg = np.all(objs < PENALTY / 2, axis=1)
++            f_norm = np.full((len(objs), 3), np.inf)
++            f_norm[vg] = np.clip((objs[vg] - f_min) / denom, 0, None)
++            ref = self.ref_points
++            proj = (f_norm @ ref.T / np.sum(ref**2, axis=1, keepdims=True).T)[:, :, None] * ref[None, :, :]
++            dist = np.sqrt(np.sum((f_norm[:, None, :] - proj) ** 2, axis=2))
++            assoc = np.argmin(dist, axis=1)
++            rho = np.zeros(len(ref), dtype=int)
++            for idx in selected:
++                rho[assoc[idx]] += 1
++            pool = list(last)
++            chosen = []
++            while len(chosen) < k and pool:
++                active = sorted(set(assoc[idx] for idx in pool))
++                low = min(rho[j] for j in active)
++                cands = [j for j in active if rho[j] == low]
++                pick = cands[int(rng.integers(len(cands)))]
++                members = [idx for idx in pool if assoc[idx] == pick]
++                if rho[pick] == 0:
++                    best = min(members, key=lambda idx: dist[idx, pick])
++                else:
++                    best = members[int(rng.integers(len(members)))]
++                chosen.append(best)
++                rho[pick] += 1
++                pool.remove(best)
++        final = np.array(selected + chosen)
++        return pop[final].copy(), objs[final].copy(), final
++
++    @staticmethod
++    def _crowding(objs: np.ndarray, front: list[int], k: int) -> list[int]:
++        n = len(front)
++        cd = np.zeros(n)
++        if n <= 2:
++            cd[:] = np.inf
++        else:
++            sub = objs[front]
++            for m in range(sub.shape[1]):
++                idx = np.argsort(sub[:, m], kind="stable")
++                cd[idx[0]] = cd[idx[-1]] = np.inf
++                span = sub[idx[-1], m] - sub[idx[0], m]
++                if span == 0:
++                    continue
++                for kk in range(1, n - 1):
++                    cd[idx[kk]] += (sub[idx[kk + 1], m] - sub[idx[kk - 1], m]) / span
++        order = np.argsort(-cd, kind="stable")
++        return [front[i] for i in order[:k]]
++
++    def _de_mutate(self, pop: np.ndarray, objs: np.ndarray, rng: np.random.Generator) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
++        n = len(pop)
++        n_pbest = max(1, int(n * self.s.p_best))
++        ranked: list[int] = []
++        for front in _nondominated_sort(objs):
++            ranked.extend(front)
++            if len(ranked) >= n_pbest:
++                break
++        pbest = ranked[:n_pbest]
++        trials = np.empty_like(pop, dtype=float)
++        f_vals, cr_vals = np.empty(n), np.empty(n)
++        for i in range(n):
++            f_i = float(np.clip(self.mu_f + 0.1 * np.tan(np.pi * (rng.random() - 0.5)), 0.1, 1.0))
++            cr_i = float(np.clip(rng.normal(self.mu_cr, 0.1), 0.0, 1.0))
++            f_vals[i], cr_vals[i] = f_i, cr_i
++            r1, r2 = rng.choice([j for j in range(n) if j != i], 2, replace=False)
++            pb = pbest[int(rng.integers(len(pbest)))]
++            pb_a, r1_a, r2_a = self._align(pop[i], pop[pb]), self._align(pop[i], pop[r1]), self._align(pop[i], pop[r2])
++            mutant = self._clip(pop[i] + f_i * (pb_a - pop[i]) + f_i * (r1_a - r2_a))
++            trial = pop[i].astype(float).copy()
++            jrand = int(rng.integers(N_DIM))
++            for d in range(N_DIM):
++                if d == jrand or rng.random() < cr_i:
++                    trial[d] = mutant[d]
++            trials[i] = self._clip(trial)
++        return trials, f_vals, cr_vals
++
++    def _adapt(self, s_f: list[float], s_cr: list[float]) -> None:
++        if not s_f:
++            return
++        s_f_a, s_cr_a = np.array(s_f, float), np.array(s_cr, float)
++        c = self.s.c_adapt
++        self.mu_f = float(np.clip((1 - c) * self.mu_f + c * float(np.sum(s_f_a**2) / np.sum(s_f_a)), 0.1, 0.9))
++        self.mu_cr = float(np.clip((1 - c) * self.mu_cr + c * float(np.mean(s_cr_a)), 0.1, 1.0))
++
++    def _state(self, gen: int, pop: np.ndarray, objs: np.ndarray) -> SearchState:
++        valid = np.all(objs < PENALTY / 2, axis=1)
++        if valid.sum() == 0 or self.hv_ref is None:
++            return SearchState(gen, 0.0, 0, np.full(3, PENALTY), self.mu_f, self.mu_cr, pop, objs)
++        v = objs[valid]
++        front = _nondominated_sort(v)[0]
++        return SearchState(gen, hypervolume(v[front], self.hv_ref), len(front), v.min(axis=0), self.mu_f, self.mu_cr, pop, objs)
++
++    def iterate(self, init: np.ndarray | None = None) -> Iterator[SearchState]:
++        """Run the search and yield the state after the initial population and after each generation."""
++        n = self.s.population
++        rng = np.random.default_rng(self.s.seed)
++        if init is None:
++            pop = np.zeros((n, N_DIM))
++            for i in range(n):
++                pop[i] = self._random_layout(rng)
++        else:
++            pop = np.asarray(init, dtype=float)
++        objs = self.evaluate(pop)
++        valid = np.all(objs < PENALTY / 2, axis=1)
++        if valid.any():
++            top, low = objs[valid].max(axis=0), objs[valid].min(axis=0)
++            self.hv_ref = top + self.s.hv_slack * np.where(top - low > 1e-9, top - low, 1.0)
++        else:
++            self.hv_ref = np.full(3, PENALTY)
++        yield self._state(0, pop, objs)
++        for gen in range(1, self.s.generations + 1):
++            if self.s.use_de:
++                trials, f_vals, cr_vals = self._de_mutate(pop, objs, rng)
++            else:
++                trials = self._random_offspring(pop, rng)
++                f_vals = cr_vals = np.full(n, np.nan)
++            trials = np.array([self._repair(t, rng) for t in trials])
++            trial_objs = self.evaluate(trials)
++            pop, objs, sel = self._select(np.vstack([pop, trials]), np.vstack([objs, trial_objs]), n, rng)
++            if self.s.use_de:
++                kept = [int(i) - n for i in sel if int(i) >= n]
++                self._adapt([f_vals[i] for i in kept], [cr_vals[i] for i in kept])
++            yield self._state(gen, pop, objs)
++
++    @staticmethod
++    def representatives(objs: np.ndarray, k: int) -> list[int]:
++        """The extremes of the front, the point nearest its normalized centre, and then the farthest points, as in the original."""
++        n = len(objs)
++        if k <= 0 or n <= k:
++            return list(range(n))
++        objs = np.asarray(objs, float)
++        norm = (objs - objs.min(axis=0)) / np.maximum(np.ptp(objs, axis=0), 1e-12)
++        sel: list[int] = []
++        for m in range(objs.shape[1]):
++            idx = int(np.argmin(objs[:, m]))
++            if idx not in sel:
++                sel.append(idx)
++        centre = int(np.argmin(np.linalg.norm(norm - 0.5, axis=1)))
++        if centre not in sel:
++            sel.append(centre)
++        while len(sel) < min(k, n):
++            d = np.min(np.linalg.norm(norm[:, None, :] - norm[sel][None, :, :], axis=2), axis=1)
++            d[sel] = -1.0
++            sel.append(int(np.argmax(d)))
++        return sel[:k]
++
++
++def layout_json(x: Sequence[float]) -> str:
++    """JSON text of a layout with zero-based grid indices."""
++    inj, prod = decode(x)
++    return json.dumps({"inj": [list(w) for w in inj], "prod": [list(w) for w in prod]})
+diff --git a/docs/UPSTREAM_README.md b/docs/UPSTREAM_README.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..bfee7a8f59560ffd561daceb6f1f92ac632746c1
+--- /dev/null
++++ b/docs/UPSTREAM_README.md
+@@ -0,0 +1,142 @@
++# Geological Prescreening Surrogate Optimization for CO2 Storage
++
++This repository contains the Python workflow used for geological-prescreening-assisted
++well-placement optimization in a heterogeneous CO2 storage reservoir model.
++
++The workflow includes:
++
++- construction of geological prescreening maps for CO2 injection and brine production;
++- Latin hypercube sampling of feasible well layouts;
++- extraction of objective values from full-physics CMG simulation outputs;
++- XGBoost surrogate-model training;
++- surrogate-assisted NSGA-III multi-objective optimization;
++- validation and ablation utilities for prescreen-derived surrogate inputs.
++
++## Objective Functions
++
++The optimization problem uses three minimization objectives:
++
++- `F1`: peak relative increase in average reservoir pressure;
++- `F2`: horizontal projected CO2 plume-footprint area, calculated from grid columns where the maximum gas saturation in the CO2 injection interval is at least 0.10;
++- `F3`: normalized pressure-buildup heterogeneity, calculated as the pore-volume-weighted standard deviation of pressure buildup divided by the pore-volume-weighted mean pressure buildup in the CO2 injection interval.
++
++Injection wells are constrained by a location-specific bottom-hole-pressure limit based on
++90% of the Eaton fracture-pressure estimate.
++
++## Repository Structure
++
++```text
++.
++|-- cmg_runner.py
++|-- injectivity_prescreening_map.py
++|-- lhs_sampler.py
++|-- objectives.py
++|-- optimizer.py
++|-- surrogate.py
++`-- validation_tools/
++    |-- append_lhs_samples_and_export.py
++    |-- build_lhs_results_from_export.py
++    |-- export_lhs_group.py
++    |-- export_pareto_validation_groups.py
++    |-- run_lhs_doe.py
++    |-- train_surrogate.py
++    `-- validate_prescreen_utility.py
++```
++
++## Required External Files
++
++The site-specific geological model, SIP file, three-dimensional property grids, and raw SR3
++simulation outputs are not included. A generic CMG control template is provided.
++The derived arrays needed to reproduce the reported 333-feature surrogate training are included
++in `public_data/reproduction_333/`.
++
++To run the full workflow, provide local files through environment variables:
++
++```powershell
++$env:CMG_EXE="path\to\gm202420.exe"
++$env:CMG_MODEL_NAME="model"
++$env:CMG_TEMPLATE_DAT="path\to\template.dat"
++$env:CMG_SIP_FILE="path\to\model.sip"
++$env:CMG_PROPERTY_DIR="path\to\property_files"
++$env:CMG_PROPERTY_PREFIX="model_property "
++$env:CMG_PROPERTY_SUFFIX=" 2025-Jan-01.txt"
++$env:CMG_POROSITY_FILE="path\to\porosity.txt"
++$env:CMG_PERMEABILITY_FILE="path\to\permeability.txt"
++```
++
++## Reproduce the reported results
++
++The exact 333-feature training and surrogate NSGA-III commands, including all reported parameter overrides, are in [REPRODUCIBILITY_RELEASE.md](REPRODUCIBILITY_RELEASE.md). Both run with the included derived arrays and search seed. CMG simulations require the additional site-model inputs specified there. The steps below describe the general workflow; they do not specify the reported training and search settings.
++
++## General workflow
++
++1. Build prescreening maps:
++
++```powershell
++python injectivity_prescreening_map.py
++```
++
++2. Generate LHS well-layout seeds:
++
++```powershell
++python lhs_sampler.py --out opt_seeds_lhs.npz
++```
++
++3. Export or run full-physics simulation cases:
++
++```powershell
++python validation_tools/export_lhs_group.py --group-name lhs_cases --start 0 --stop 100
++```
++
++4. Build the training dataset from returned CMG outputs:
++
++```powershell
++python validation_tools/build_lhs_results_from_export.py --out opt_runs_lhs_doe/results_current.npz
++```
++
++5. Train the XGBoost surrogate:
++
++```powershell
++python validation_tools/train_surrogate.py --results opt_runs_lhs_doe/results_current.npz --model-out opt_runs_lhs_doe/surrogate_model.joblib --report-out opt_runs_lhs_doe/surrogate_metrics.json --f3-component-mode
++```
++
++6. Run NSGA-III with the trained surrogate:
++
++```powershell
++python optimizer.py --surrogate opt_runs_lhs_doe/surrogate_model.joblib
++```
++
++## Data Availability
++
++The geological model, reservoir-model input files, petrophysical property grids, and
++full-physics simulation outputs used in this study are derived from the Shenhua Ordos CO2
++geological storage demonstration project and are subject to confidentiality restrictions.
++Therefore, these data are not publicly available.
++
++## Public paper-case tables
++
++Paper-facing derived tables for the eight selected layouts are provided in
++`public_data/paper_cases_1_8/`. They include the case mapping, well coordinates,
++0--80 year response summaries, paired differences, Pareto-screening records, and
++matched-layout controls. The original CMG `.sr3` result files are documented in
++`sr3_manifest.csv` but are not included because each file is approximately 9--10 GB.
++The site-specific SIP file, geological model, three-dimensional property grids, and raw SR3
++outputs remain excluded; the generic CMG control template is included.
++
++The complete derived response tables are provided in `public_data/`. The file
++`Supplementary_Data_679_Layouts_Three_Responses.csv` contains the five injector and five
++producer well locations as zero-based model-grid I/J indices, the three response metrics for
++all 679 completed layouts, and the pressure-peak time. The file
++`Supplementary_Data_Pareto_240_Layouts_Three_Responses.csv` contains the same well-location
++fields and the three surrogate-predicted responses for the 240 non-dominated layouts. These
++tables contain no site-specific geological model, SIP file, three-dimensional property grid,
++or raw SR3 output.
++
++The non-spatial interval statistics reported in manuscript Table 1 and a concise
++description of flow-model settings are in `public_data/model_interval_summary.csv`
++and `public_data/model_parameter_notes.md`. These files do not include spatial
++property grids or site measurements.
++
++## Complete reproducibility release
++
++The complete 333-dimensional feature-construction code, reported XGBoost and NSGA-III configurations, CMG control template, timing audit, dynamic-connectivity analysis, grouped-contribution analysis, score-free/raw-field comparisons, and figure-validation utilities are documented in [REPRODUCIBILITY_RELEASE.md](REPRODUCIBILITY_RELEASE.md). The executable configuration files are in configs/; later reviewer-validation scripts are in supplementary_validation/.
+diff --git a/docs/UPSTREAM_requirements.txt b/docs/UPSTREAM_requirements.txt
+new file mode 100644
+index 0000000000000000000000000000000000000000..38eb273a361b262b819a744d88a4e71ebecc2903
+--- /dev/null
++++ b/docs/UPSTREAM_requirements.txt
+@@ -0,0 +1,10 @@
++numpy
++pandas
++scipy
++scikit-learn
++xgboost
++joblib
++h5py
++matplotlib
++CoolProp
++
+diff --git a/page.py b/page.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..8c907ebe5565aa6b0b0dab07207465ad77655be2
+--- /dev/null
++++ b/page.py
+@@ -0,0 +1,212 @@
++"""The page of the CO2 Well Placement workflow, with the settings on the left.
++
++The Surrogate check tab runs ``evaluate_surrogate``, the Search tab runs ``optimize_layouts``, the Score layouts tab runs ``score_layouts`` on a bundled table or on the user's file, and the One layout tab runs ``score_layout`` and draws the layout on the injection prescreen map.
++"""
++
++import json
++from functools import lru_cache
++
++import perdlit as pl
++
++from workflow import evaluate_surrogate, optimize_layouts, score_layout, score_layouts
++
++FIRST_PARETO_LAYOUT = '{"inj": [[76, 141], [199, 159], [93, 131], [105, 93], [96, 85]], "prod": [[164, 176], [57, 53], [168, 60], [68, 151], [86, 139]]}'
++
++
++def run_line(run: pl.Run, idle: str) -> None:
++    """The state of a run in words."""
++    if run.state == "running":
++        pl.caption("Running. The results fill in as the answers arrive.")
++    elif run.state == "error":
++        pl.markdown(f"**The run failed.** `{run.error}`")
++    elif run.state == "done" and run.started_at and run.finished_at:
++        pl.caption(f"Finished in {run.finished_at - run.started_at:.0f} s.")
++    elif run.state == "detached":
++        pl.caption("The page restarted during this run. Run it again for its results.")
++    else:
++        pl.caption(idle)
++
++
++@lru_cache(maxsize=1)
++def injection_map() -> list:
++    """The injection prescreen map of the public arrays, row by row with i fastest, None outside the model."""
++    import numpy as np
++
++    import ccs_placement as c
++
++    with np.load(c.MAPS, allow_pickle=False) as data:
++        values = np.where(data["bound_mask"], data["J_inj_2d"], np.nan).T
++    return [[None if not np.isfinite(v) else round(float(v), 4) for v in row] for row in values]
++
++
++# --------------------------------------------------------------------- sidebar
++data = None
++with pl.sidebar:
++    pl.header("Surrogate")
++    model_seed = pl.number_input("Model seed", 0, 2**31 - 1, 42, 1, key="model_seed", help="The random seed of XGBoost's row and column sampling. Seed 42 is the published one.")
++    pl.header("Search")
++    population = pl.number_input("Population", 4, 1000, 240, 10, key="population")
++    generations = pl.number_input("Generations", 0, 500, 80, 5, key="generations", help="The reported run has 80 generations of about 7 s each.")
++    search_seed = pl.number_input("Search seed", 0, 2**32 - 1, 42, 1, key="search_seed")
++    final_k = pl.number_input("Representative layouts", 1, 200, 16, 1, key="final_k")
++    use_de = pl.checkbox("JADE differential evolution", True, key="use_de", help="Off, the offspring are random perturbations of the parents.")
++    align = pl.checkbox("Align wells before mutation", True, key="align", help="Matches the wells of two layouts by the Hungarian method before they are combined.")
++    pl.header("Layouts to score")
++    source = pl.radio("Source", ["Published Pareto layouts (240)", "Simulated layouts (679)", "My file"], key="source")
++    if source == "My file":
++        data = pl.get_data(
++            "Layouts",
++            type="json",
++            key="layouts",
++            help="A list of records with the zero-based grid cells inj_1_i, inj_1_j to inj_5_j and prod_1_i to prod_5_j, and optionally F1 (fraction), F2 (km2) and F3 as reference values. tools/to_json.py in the workflow's repository makes one from a CSV table with these columns.",
++        )
++
++# ------------------------------------------------------------------------ page
++pl.title("CO2 well placement with a geological surrogate and NSGA-III")
++pl.markdown(
++    "The workflow places **five CO2 injectors and five brine producers** in a heterogeneous saline aquifer model of the Ordos Basin. "
++    "An XGBoost surrogate, trained on 679 full-physics GEM simulations, predicts three objectives from 333 inputs, the well cells and 313 geological and layout descriptors. "
++    "A hybrid NSGA-III search then looks for layouts that keep all three low. "
++    "**F1** is the peak rise of the average reservoir pressure, **F2** the projected area of mobile CO2 after 30 years of injection and **F3** the spread of the pressure buildup relative to its mean."
++)
++pl.caption("The model, the descriptors and the 679 simulations belong to one site. The workflow scores layouts on that site only and cannot be moved to another reservoir without new simulations.")
++
++check_tab, search_tab, score_tab, one_tab = pl.tabs(["Surrogate check", "Search", "Score layouts", "One layout"], key="tabs")
++
++with check_tab:
++    a, b, c = pl.columns(3)
++    seeds = a.number_input("Model seeds", 1, 20, 3, 1, key="seeds")
++    split_seed = b.number_input("Split seed", 0, 2**32 - 1, 42, 1, key="split_seed", help="Seed 42 gives the published split of 543 training and 136 held-out layouts.")
++    cv_folds = c.number_input("Cross-validation folds (0 for none)", 0, 20, 0, 1, key="cv_folds")
++    check = pl.button(
++        "Train and score the surrogate",
++        callable=evaluate_surrogate,
++        kwargs={"split_seed": int(split_seed), "first_seed": int(model_seed), "seeds": int(seeds), "cv_folds": int(cv_folds)},
++        key="evaluate",
++    )
++    run_line(check, "Takes about 20 s for the inputs and 6 s per model seed, so about 40 s for three seeds.")
++    steps = 2 + int(seeds) + (int(cv_folds) if int(cv_folds) >= 2 else 0)
++    pl.progress(check, field=3, where=(0, "status"), total=float(steps), label=7, key="check_progress")
++    pl.subheader("Published and reproduced holdout R2")
++    a, b, c = pl.columns(3)
++    for col, name in zip((a, b, c), ("F1", "F2", "F3")):
++        col.metric(f"{name} reproduced", check, field=4, fmt=".4f", where=[(0, "published"), (2, name)])
++    pl.caption("The published values are 0.9307, 0.9033 and 0.8836. The comparison appears for split seed 42 and model seed 42.")
++    pl.subheader("Surrogate and benchmarks on the same held-out layouts")
++    pl.feed(
++        check, fields=[1, 2, 3, 4, 5, 6], where=(0, "range"),
++        labels=["Model", "Objective", "Lowest R2", "Highest R2", "Mean R2", "Seeds"], height=160, key="ranges",
++        empty="The range over the seeds appears after the last seed.",
++    )
++    pl.feed(
++        check, fields=[1, 2, 3, 4, 5], where=(0, "benchmark"),
++        labels=["Benchmark", "Objective", "R2", "RMSE", "MAE"], height=260, key="benchmarks", empty="The benchmarks appear after the surrogate.",
++    )
++    pl.caption(
++        "With the published split, the training mean scores an R2 near 0 and a ridge model of the 20 grid cells scores 0.02, 0.39 and 0.10. "
++        "A ridge model of the same 333 inputs scores 0.946, 0.885 and 0.838, which beats the XGBoost surrogate on F1 and trails it on F2 and F3. Most of the skill comes from the geological descriptors."
++    )
++    pl.feed(
++        check, fields=[2, 3, 4, 5, 6, 7], where=(0, "holdout"),
++        labels=["Objective", "R2", "RMSE", "MAE", "MAPE", "Seed"], height=200, key="holdout", empty="The scores per seed appear as the models finish.",
++    )
++    pl.feed(
++        check, fields=[2, 3, 4, 5, 6, 7], where=(0, "cv"),
++        labels=["Objective", "Mean R2", "R2 std", "Mean RMSE", "Mean MAE", "Note"], height=140, key="cv", empty="Cross-validation is off.",
++    )
++
++with search_tab:
++    search = pl.button(
++        "Search for layouts",
++        callable=optimize_layouts,
++        kwargs={
++            "population": int(population), "generations": int(generations), "seed": int(search_seed), "final_k": int(final_k),
++            "use_de": bool(use_de), "align_wells": bool(align), "model_seed": int(model_seed),
++        },
++        key="optimize",
++    )
++    run_line(search, "The reported run of 240 layouts for 80 generations takes about 10 minutes. Twenty generations take about 3 minutes.")
++    pl.progress(search, field=2, total=float(max(int(generations), 1)), where=(0, "status"), label=7, key="search_progress")
++    a, b, c, d = pl.columns(4)
++    a.metric("Hypervolume", search, field=2, fmt=".3f", where=(0, "gen"))
++    b.metric("Lowest F1 (fraction)", search, field=4, fmt=".4f", where=(0, "gen"))
++    c.metric("Lowest F2 (km2)", search, field=5, fmt=".3f", where=(0, "gen"))
++    d.metric("Lowest F3", search, field=6, fmt=".3f", where=(0, "gen"))
++    pl.line_chart(search, x=1, y=2, where=(0, "gen"), labels=["Generation", "Hypervolume"], height=260, key="hv")
++    pl.subheader("Benchmark")
++    a, b, c = pl.columns(3)
++    a.metric("Random first generation", search, field=2, fmt=".3f", where=(0, "benchmark"))
++    b.metric("679 design layouts", search, field=3, fmt=".3f", where=(0, "benchmark"))
++    c.metric("Final front", search, field=4, fmt=".3f", where=(0, "benchmark"))
++    pl.caption(
++        "All three hypervolumes use the surrogate and the reference point of the first generation. In the reported run the front reaches 0.805, against 0.551 for the random first generation and 0.694 for the 679 design layouts. "
++        "The objectives of the front are predictions. The lowest simulated F1 among the design layouts is 0.0074, below the lowest predicted F1 of 0.019, so the surrogate smooths the extremes and the chosen layouts need a simulation before use."
++    )
++    pl.subheader("Representative layouts")
++    pl.feed(
++        search, fields=[1, 5, 3, 4, 7], where=(0, "pick"), labels=["Rank", "F1 (%)", "F2 (km2)", "F3", "Layout, zero-based cells"],
++        height=320, key="picks", empty="The representative layouts appear at the end of the search.",
++    )
++    pl.subheader("Pareto front")
++    pl.line_chart(search, x=2, y=3, where=(0, "pareto"), labels=["F1 (fraction)", "F2 (km2)"], height=260, key="front")
++    pl.feed(
++        search, fields=[1, 5, 3, 4, 7], where=(0, "pareto"), labels=["Rank", "F1 (%)", "F2 (km2)", "F3", "Layout"],
++        height=260, key="pareto", empty="The front appears at the end of the search.",
++    )
++
++with score_tab:
++    kwargs = {"model_seed": int(model_seed)}
++    if source == "My file":
++        if data is not None:
++            kwargs["data"] = data
++    else:
++        kwargs["source"] = "pareto240" if source.startswith("Published") else "layouts679"
++    scored = pl.button("Score the layouts", callable=score_layouts, kwargs=kwargs, key="score", disabled=source == "My file" and data is None)
++    if source == "My file" and data is None:
++        pl.caption("Choose a file with Layouts in the sidebar to begin.")
++    run_line(scored, "About 30 s for the surrogate on the first run, then about 7 s per 240 layouts.")
++    pl.caption(
++        "The published Pareto table carries the predictions of the authors' archived surrogate, so its comparison checks the reproduced surrogate. "
++        "The simulated table carries GEM results, but most of its layouts trained the surrogate, so its R2 shows the fit and not a held-out score."
++    )
++    pl.feed(
++        scored, fields=[1, 2, 3, 4, 5, 6], where=(0, "summary"),
++        labels=["Objective", "R2", "MAE", "Correlation", "Layouts", "Reference mean"], height=160, key="score_summary",
++        empty="The comparison appears when the layouts carry reference values.",
++    )
++    pl.feed(
++        scored, fields=[1, 2, 3, 4, 5, 6, 7, 8], where=(0, "layout"),
++        labels=["Layout", "F1", "F2 (km2)", "F3", "Reference F1", "Reference F2", "Reference F3", "Note"], height=360, key="scored_rows",
++        empty="The predictions appear here.",
++    )
++    pl.feed(scored, fields=[8], where=(0, "status"), labels=["Message"], height=100, key="score_status")
++
++with one_tab:
++    layout_text = pl.text_area(
++        "Layout as JSON, zero-based grid cells", FIRST_PARETO_LAYOUT, key="layout",
++        help="Five [i, j] cells for inj and five for prod. The default is the first layout of the published Pareto table.",
++    )
++    one = pl.button("Score this layout", callable=score_layout, kwargs={"layout": layout_text, "model_seed": int(model_seed)}, key="one")
++    run_line(one, "About 30 s on the first run for the surrogate, then instant.")
++    result = {}
++    if one.state == "done" and isinstance(one.result, str):
++        result = json.loads(one.result)
++    a, b, c = pl.columns(3)
++    a.metric("F1, pressure rise (%)", round(result["F1_percent"], 2) if result else "Not scored yet")
++    b.metric("F2, plume area (km2)", round(result["F2_plume_area_km2"], 3) if result else "Not scored yet")
++    c.metric("F3, buildup heterogeneity", round(result["F3_pressure_cv"], 3) if result else "Not scored yet")
++    if result and result.get("problem"):
++        pl.markdown(f"**The layout breaks a rule of the search.** {result['problem'].capitalize()}.")
++    try:
++        wells = json.loads(layout_text)
++        markers = [{"i": int(w[0]), "j": int(w[1]), "label": f"I{n}"} for n, w in enumerate(wells.get("inj", []), 1)]
++        markers += [{"i": int(w[0]), "j": int(w[1]), "label": f"P{n}"} for n, w in enumerate(wells.get("prod", []), 1)]
++    except (ValueError, TypeError, AttributeError, IndexError, KeyError):
++        markers = []
++        pl.caption("The layout text is not valid JSON, so the map shows no wells.")
++    pl.map2d(268, 203, values=injection_map(), markers=markers, key="map", label="Injection prescreen map", legend="Injectivity score, normalized", height=460)
++    pl.caption("I marks injectors and P producers. Higher scores mark better injection rock in layers 41 to 80.")
++
++pl.caption(
++    "Method, data and original code by Yanwen Xue, Well-placement-optimization, MIT licence. The public arrays are derived from confidential GEM models of the Shenhua Ordos CO2 storage demonstration project and contain no site property grids."
++)
+diff --git a/perd.toml b/perd.toml
+new file mode 100644
+index 0000000000000000000000000000000000000000..7865c79f786072c0ff19dcf2eb386d27ed31c51c
+--- /dev/null
++++ b/perd.toml
+@@ -0,0 +1,21 @@
++# PERD's build and Store settings for this workflow.
++# Guide: https://perd.app/docs/workflows/publishing/#compute-class-perdtoml
++
++[compute]
++# small is 2 vCPU and 8 GiB. The surrogate is a set of shallow XGBoost trees
++# and the search runs on the CPU, so a GPU would sit idle. Measured on the
++# session machine with 4 cores, the reported search of 240 layouts for 80
++# generations (optimize_layouts with its defaults) takes 555 s, about 7 s per
++# generation, almost all of it in the single-threaded geological descriptors.
++# Training the surrogate on all 679 layouts adds about 30 s on the first run.
++# The whole Python process peaks at 513 MB, most of it the three static 3-D
++# fields of 268 x 203 x 200 cells. evaluate_surrogate with three seeds takes
++# about 40 s.
++class = "small"
++
++[workflow]
++summary = "Placement of five CO2 injectors and five brine producers with a 333-feature XGBoost surrogate of GEM simulations and a hybrid NSGA-III search, with a held-out check against simple benchmarks."
++tags = ["oil-and-gas", "ccs", "co2-storage", "well-placement", "surrogate", "xgboost", "nsga-iii", "optimization"]
++category = "Reservoir"
++license = "MIT"
++homepage = "https://github.com/Mechtanium/perd-ccs-well-placement"
+diff --git a/requirements.txt b/requirements.txt
+index 38eb273a361b262b819a744d88a4e71ebecc2903..de86f633a4e04e85370a9ac74b0e073b3750f613 100644
+--- a/requirements.txt
++++ b/requirements.txt
+@@ -1,10 +1,10 @@
+-numpy
+-pandas
+-scipy
+-scikit-learn
+-xgboost
+-joblib
+-h5py
+-matplotlib
+-CoolProp
+-
++# The workflow's own Python dependencies. The build installs perd-worker
++# itself, so it is not listed here. The list of the original is in
++# docs/UPSTREAM_requirements.txt, and its tested versions are in
++# requirements-tested.txt. xgboost-cpu is the CPU build of XGBoost 3.2.0,
++# without the CUDA libraries.
++numpy==2.4.1
++scipy==1.16.3
++scikit-learn==1.7.2
++xgboost-cpu==3.2.0
++joblib==1.5.2
+diff --git a/tests/conftest.py b/tests/conftest.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..8982b6e723c8f9c8eb6cfa4a95bdec6838e8abcf
+--- /dev/null
++++ b/tests/conftest.py
+@@ -0,0 +1,5 @@
++import sys
++from pathlib import Path
++
++# The workflow and the page import as top-level modules, as on PERD.
++sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+diff --git a/tests/test_ccs_placement.py b/tests/test_ccs_placement.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..533b7721668a1701e51ba2861e07c1d3b59ce18d
+--- /dev/null
++++ b/tests/test_ccs_placement.py
+@@ -0,0 +1,141 @@
++"""The method without PERD: data, features, the reproduced surrogate, the layout rules and the ported search."""
++
++import json
++import math
++
++import numpy as np
++import pytest
++
++import ccs_placement as c
++
++
++class Toy:
++    """A cheap smooth stand-in for the surrogate, for tests of the search alone."""
++
++    def predict(self, X):
++        X = np.asarray(X, float)
++        a, b = X[:, :10].mean(1), X[:, 10:].mean(1)
++        return np.column_stack([np.sin(a / 30) + 2, (a - b) ** 2 / 1000 + 1, np.cos(X[:, 3] / 17) + np.abs(X[:, 15] - 100) / 50 + 1])
++
++
++@pytest.fixture(scope="module")
++def design():
++    data = c.load_dataset()
++    return data, c.features(data.X)
++
++
++def test_the_public_table_has_679_usable_layouts_and_the_published_split():
++    data = c.load_dataset()
++    assert data.X.shape == (679, 20) and data.y.shape == (679, 3)
++    tr, te = c.split(len(data.X))
++    assert (len(tr), len(te)) == (543, 136)
++    X, y, _ = c.read_table(c.LAYOUTS_679)
++    assert np.array_equal(X, data.X) and np.allclose(y, data.y, atol=1e-9)
++
++
++def test_the_extractor_gives_the_313_reported_descriptors(design):
++    _, Xf = design
++    assert Xf.shape == (679, 333) and np.isfinite(Xf).all()
++
++
++def test_the_surrogate_reproduces_the_published_holdout_r2(design):
++    data, Xf = design
++    tr, te = c.split(len(Xf))
++    model = c.ComponentSurrogate(c.xgb_params(42)).fit(Xf[tr], data.y[tr], data.pressure_std[tr], data.pressure_mean[tr])
++    scores = c.metrics(data.y[te], model.predict(Xf[te]))
++    for name, published in c.PUBLISHED_HOLDOUT_R2.items():
++        assert abs(scores[name]["r2"] - published) < 0.01, (name, scores[name]["r2"])
++
++
++def test_the_surrogate_beats_the_mean_and_the_coordinate_benchmark(design):
++    data, Xf = design
++    tr, te = c.split(len(Xf))
++    model = c.ComponentSurrogate(c.xgb_params(42)).fit(Xf[tr], data.y[tr], data.pressure_std[tr], data.pressure_mean[tr])
++    ours = c.metrics(data.y[te], model.predict(Xf[te]))
++    bench = {k: c.metrics(data.y[te], p) for k, p in c.benchmarks(Xf[tr], data.y[tr], Xf[te]).items()}
++    for name in c.OBJECTIVES:
++        assert bench["Training mean"][name]["r2"] < 0.05
++        assert ours[name]["r2"] > bench["Ridge on coordinates"][name]["r2"] + 0.4
++    # The linear model of the same 333 inputs is a strong benchmark and wins on F1.
++    assert bench["Ridge on 333 features"]["F1"]["r2"] > 0.9
++
++
++def test_layout_rules_name_the_broken_rule():
++    X, _, _ = c.read_table(c.PARETO_240)
++    assert c.layout_problem(X[0]) == ""
++    close = X[0].copy()
++    close[2:4] = close[0:2] + [1, 1]
++    assert "injectors 1 and 2" in c.layout_problem(close)
++    edge = X[0].copy()
++    edge[0] = 5
++    assert "outside the feasible area" in c.layout_problem(edge)
++    far = X[0].copy()
++    far[1] = 9999
++    assert "outside the grid" in c.layout_problem(far)
++
++
++@pytest.mark.parametrize(
++    ("text", "message"),
++    [("{", "not valid JSON"), ('{"inj": [[1, 2]], "prod": []}', "five"), ("[1, 2]", "needs 20"), ("[" + ",".join(["1.5"] * 20) + "]", "whole")],
++)
++def test_bad_layout_text_is_refused_with_the_fix(text, message):
++    with pytest.raises(ValueError, match=message):
++        c.layout_from_json(text)
++
++
++def test_records_with_gaps_are_named():
++    assert c.layout_from_record([1] * 19)[1].startswith("the record has 19")
++    assert c.layout_from_record([None] + [1] * 19)[1] == "inj_1_i is missing"
++    x, problem = c.layout_from_record(list(range(20)))
++    assert problem == "" and x.shape == (20,)
++
++
++def test_the_nondominated_sort_matches_brute_force():
++    rng = np.random.default_rng(3)
++    P = rng.random((60, 3))
++    first = c.nondominated(P)
++    brute = [i for i in range(60) if not any(np.all(P[j] <= P[i]) and np.any(P[j] < P[i]) for j in range(60))]
++    assert first == brute
++
++
++def test_hypervolume_of_one_point_is_its_box():
++    assert math.isclose(c.hypervolume(np.array([[1.0, 2.0, 3.0]]), np.array([2.0, 4.0, 5.0])), 1 * 2 * 2)
++
++
++def test_the_search_improves_and_keeps_its_layouts_feasible():
++    s = c.LayoutSearch(Toy(), c.SearchSettings(population=16, generations=4, seed=1))
++    states = list(s.iterate())
++    assert [st.gen for st in states] == [0, 1, 2, 3, 4]
++    assert states[-1].hv >= states[0].hv
++    assert all(c.layout_problem(x) == "" for x in states[-1].pop)
++    picks = s.representatives(states[-1].objs, 5)
++    assert len(picks) == min(5, len(states[-1].objs)) and len(set(picks)) == len(picks)
++    assert json.loads(c.layout_json(states[-1].pop[0]))["inj"]
++
++
++def test_the_search_is_repeatable_for_a_seed():
++    runs = [list(c.LayoutSearch(Toy(), c.SearchSettings(population=12, generations=2, seed=5, use_de=False)).iterate())[-1].pop for _ in range(2)]
++    assert np.array_equal(runs[0], runs[1])
++
++
++def test_the_port_repeats_the_original_optimizer(tmp_path, monkeypatch):
++    """The original optimizer.py needs h5py and writes files, so this check runs only where h5py is installed."""
++    pytest.importorskip("h5py")
++    monkeypatch.setenv("OPT_RUNS_DIR", str(tmp_path))
++    import importlib
++    import sys
++
++    for name in ("cmg_runner", "optimizer"):
++        sys.modules.pop(name, None)
++    O = importlib.import_module("optimizer")
++    monkeypatch.setattr(O, "N_POP", 16)
++    monkeypatch.setattr(O, "N_GEN", 3)
++    monkeypatch.setattr(O, "REF_P", 12)
++    opt = O.HybridNSGAIII(seeds_path=str(c.SEARCH_SEED), surrogate_path=None, use_de=True, use_opt_perm_align=True, use_early_stop=False, random_seed=42)
++    opt.surrogate_model = Toy()
++    original, _ = opt.run()
++    s = c.LayoutSearch(Toy(), c.SearchSettings(population=16, generations=3, seed=42))
++    last = list(s.iterate())[-1]
++    front = c._nondominated_sort(last.objs)[0]
++    ours = last.pop[front][s.representatives(last.objs[front], 16)]
++    assert np.array_equal(original, ours)
+diff --git a/tests/test_perd_checks.py b/tests/test_perd_checks.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..7d76b5e4b00b1a2a0d9e74994c8056f10ee14892
+--- /dev/null
++++ b/tests/test_perd_checks.py
+@@ -0,0 +1,44 @@
++"""PERD's pre-publish checks, run locally. Copy this file unchanged."""
++
++import tomllib
++from pathlib import Path
++
++from perd_worker.compiler import compile_contract
++
++import workflow
++
++ROOT = Path(__file__).resolve().parents[1]
++
++
++def test_the_operations_compile_as_on_perd():
++    assert workflow.workflow.ops
++    assert compile_contract("rework", workflow.workflow) is not None
++
++
++def test_perd_toml_passes_the_build_schema():
++    data = tomllib.loads((ROOT / "perd.toml").read_text())
++    assert set(data) <= {"compute", "workflow"}
++    assert set(data["compute"]) <= {"class", "disk"}
++    assert data["compute"]["class"] in {"small", "medium", "large", "gpu_t4"}
++    meta = data["workflow"]
++    assert set(meta) <= {"summary", "tags", "category", "license", "homepage"}
++    assert 0 < len(meta["summary"]) <= 500
++    assert len(meta["tags"]) <= 12 and all(len(tag) <= 32 for tag in meta["tags"])
++    assert all(len(meta.get(key, "")) <= 200 for key in ("category", "license", "homepage"))
++
++
++def test_the_requirements_leave_perd_worker_to_the_build():
++    lines = (ROOT / "requirements.txt").read_text().splitlines()
++    assert not any(line.strip().lower().startswith(("perd-worker", "perd_worker")) for line in lines)
++
++
++def test_the_icon_is_within_the_limit():
++    icon = ROOT / "favicon.ico"
++    assert not icon.exists() or icon.stat().st_size <= 256 * 1024
++
++
++def test_the_page_renders_and_runs_an_operation():
++    from perdlit._script import check_page
++
++    summary = check_page("page", "workflow")
++    assert summary["buttons"]
+diff --git a/tests/test_to_json.py b/tests/test_to_json.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..fa9f1fd06994ebe64bab1665eaad997f3ba4fe10
+--- /dev/null
++++ b/tests/test_to_json.py
+@@ -0,0 +1,29 @@
++"""tools/to_json.py turns a CSV table of layouts into records that score_layouts reads."""
++
++import asyncio
++import json
++import subprocess
++import sys
++from pathlib import Path
++
++from perd_worker import WorkflowData
++
++import workflow as w
++
++ROOT = Path(__file__).resolve().parents[1]
++
++
++def test_the_published_table_becomes_records_that_score(tmp_path):
++    source = ROOT / "public_data" / "Supplementary_Data_Pareto_240_Layouts_Three_Responses.csv"
++    target = tmp_path / "layouts.json"
++    subprocess.run([sys.executable, str(ROOT / "tools" / "to_json.py"), str(source), str(target)], check=True, capture_output=True)
++    records = json.loads(target.read_text())
++    assert len(records) == 240 and records[0]["inj_1_i"] == 76
++
++    async def go():
++        return [r async for r in w.score_layouts(data=WorkflowData.from_records(records[:5]))]
++
++    rows = asyncio.run(go())
++    layouts = [r for r in rows if r[0] == "layout"]
++    assert [r[1] for r in layouts] == ["1", "2", "3", "4", "5"]
++    assert abs(layouts[0][5] - 0.0747460946441) < 1e-9  # F1 of the table, read from percent
+diff --git a/tests/test_workflow.py b/tests/test_workflow.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..36d8a8bccc3aae1db9522458b0b1df8a74010ca1
+--- /dev/null
++++ b/tests/test_workflow.py
+@@ -0,0 +1,118 @@
++"""The operations, called as PERD calls them, and their result layouts."""
++
++import asyncio
++import json
++import math
++
++import pytest
++from perd_worker import WorkflowData
++
++import ccs_placement as c
++import workflow as w
++
++
++def collect(agen):
++    async def go():
++        return [row async for row in agen]
++
++    return asyncio.run(go())
++
++
++async def aiter(items):
++    for item in items:
++        yield item
++
++
++GOOD = [76, 141, 199, 159, 93, 131, 105, 93, 96, 85, 164, 176, 57, 53, 168, 60, 68, 151, 86, 139]
++
++
++@pytest.mark.parametrize(
++    ("call", "message"),
++    [
++        (lambda: w.evaluate_surrogate(seeds=0), "seeds"),
++        (lambda: w.evaluate_surrogate(test_size=0.9), "test_size"),
++        (lambda: w.optimize_layouts(population=2), "population"),
++        (lambda: w.score_layouts(source="mine"), "source"),
++    ],
++)
++def test_bad_arguments_are_refused_with_the_fix(call, message):
++    with pytest.raises(ValueError, match=message):
++        collect(call())
++
++
++def test_the_default_check_reproduces_the_published_r2_and_shows_the_benchmarks():
++    rows = collect(w.evaluate_surrogate(seeds=1))
++    kinds = {r[0] for r in rows}
++    assert {"status", "holdout", "range", "benchmark", "published"} <= kinds
++    assert all(len(r) == 8 for r in rows)
++    for r in (r for r in rows if r[0] == "published"):
++        assert abs(r[5]) < 0.01
++    assert {r[1] for r in rows if r[0] == "benchmark"} == {"Training mean", "Ridge on coordinates", "Ridge on 333 features"}
++
++
++def test_a_short_search_streams_generations_and_a_front():
++    rows = collect(w.optimize_layouts(population=12, generations=2, final_k=4))
++    gens = [r for r in rows if r[0] == "gen"]
++    assert [r[1] for r in gens] == [0, 1, 2]
++    bench = [r for r in rows if r[0] == "benchmark"][0]
++    assert bench[4] >= bench[2] > 0
++    picks = [r for r in rows if r[0] == "pick"]
++    assert 1 <= len(picks) <= 4
++    layout = json.loads(picks[0][7])
++    assert len(layout["inj"]) == 5 and len(layout["prod"]) == 5
++
++
++def test_the_published_pareto_table_is_scored_close_to_the_archived_predictions():
++    rows = collect(w.score_layouts(source="pareto240"))
++    summary = {r[1]: r for r in rows if r[0] == "summary"}
++    assert set(summary) == {"F1", "F2", "F3"}
++    assert all(summary[k][4] > 0.85 for k in summary)  # correlation with the archived surrogate
++    assert len([r for r in rows if r[0] == "layout"]) == 240
++
++
++def test_a_users_file_is_scored_and_its_bad_record_is_named():
++    good = {k: v for k, v in zip(c.COLUMNS, GOOD)}
++    records = [dict(good, F1=0.05, F2=6.0, F3=0.3, layout_id="A"), dict(good, inj_3_j=None, layout_id="B"), dict(good, layout_id="C"), dict(good, layout_id="D")]
++    rows = collect(w.score_layouts(data=WorkflowData.from_records(records)))
++    by = {r[1]: r for r in rows if r[0] == "layout"}
++    assert math.isnan(by["B"][2]) and "inj_3_j is missing" in by["B"][8]
++    assert by["A"][5] == 0.05 and math.isfinite(by["A"][2])
++    assert rows[-1][0] == "status" and "1 records were unusable" in rows[-1][8]
++
++
++def test_an_empty_file_is_refused():
++    with pytest.raises(ValueError):
++        collect(w.score_layouts(data=WorkflowData.from_records([{"a": 1}])))
++
++
++def test_one_layout_is_scored_and_a_broken_rule_is_reported():
++    out = json.loads(asyncio.run(w.score_layout()))
++    assert out["problem"] == "" and 0 < out["F1_pressure_rise"] < 0.2
++    close = {"inj": [[76, 141], [77, 141], [93, 131], [105, 93], [96, 85]], "prod": [[164, 176], [57, 53], [168, 60], [68, 151], [86, 139]]}
++    out = json.loads(asyncio.run(w.score_layout(json.dumps(close))))
++    assert "injectors 1 and 2" in out["problem"]
++    with pytest.raises(ValueError, match="valid JSON"):
++        asyncio.run(w.score_layout("{"))
++
++
++def test_the_streams_score_layouts_and_pick_the_front():
++    other = list(GOOD)
++    other[1] -= 8
++    items = [c.layout_json(GOOD), json.dumps(other), "[1, 2]"]
++    rows = collect(w.score_stream(aiter(items)))
++    assert [r[0] for r in rows] == [1, 2, 3] and math.isnan(rows[2][1]) and "needs 20" in rows[2][4]
++    out = json.loads(asyncio.run(w.front_of_layouts(aiter(items))))
++    assert out["read"] == 3 and out["scored"] == 2 and 1 <= len(out["front"]) <= 2
++
++
++def test_the_result_layouts_work_without_and_with_outputs():
++    from perdlit.results import Recorder, check_results
++
++    assert len(check_results(w.workflow)) == 2
++    rows = collect(w.optimize_layouts(population=8, generations=1, final_k=3))
++    layouts = [l for l in w.workflow.results if l.operation == "optimize_layouts"]
++    rec = Recorder(layouts, {})
++    for r in rows:
++        rec.push(r)
++    docs = rec.documents()
++    assert len(docs) == 1 and b"Final hypervolume" in docs[0][1]
+diff --git a/tools/to_json.py b/tools/to_json.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..efb124ccdf8d1501c82f207486f18558d5799b4f
+--- /dev/null
++++ b/tools/to_json.py
+@@ -0,0 +1,35 @@
++"""Turn a CSV file into the JSON that PERD's file manager takes.
++
++    python tools/to_json.py wells.csv            # writes wells.json
++    python tools/to_json.py wells.csv data.json
++
++The result is a list of records with the names of the columns. Numbers become JSON numbers, and empty cells become ``null``. The script needs Python alone.
++"""
++
++from __future__ import annotations
++
++import sys
++from pathlib import Path
++
++sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
++
++from user_files import json_text, records_of  # noqa: E402
++
++
++def main(arguments: list[str]) -> None:
++    if not 1 <= len(arguments) <= 2:
++        raise SystemExit(__doc__)
++    source = Path(arguments[0])
++    target = Path(arguments[1]) if len(arguments) > 1 else source.with_suffix(".json")
++    if target.resolve() == source.resolve():
++        raise SystemExit("The result needs another name than the source.")
++    try:
++        records = records_of(source.read_text(encoding="utf-8-sig", errors="replace"))
++    except ValueError as error:
++        raise SystemExit(f"{source}: {error}") from None
++    target.write_text(json_text(records), encoding="utf-8")
++    print(f"{target}: {len(records):,} records with the fields {', '.join(records[0]) if records else 'none'}")
++
++
++if __name__ == "__main__":
++    main(sys.argv[1:])
+diff --git a/user_files.py b/user_files.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..718dda8af274582a989eb3a9977d8a06dbc59de8
+--- /dev/null
++++ b/user_files.py
+@@ -0,0 +1,108 @@
++"""Tables from PERD's file manager.
++
++The file manager keeps a table as JSON, a list of records with the names of its columns, such as ``[{"depth": 2100.0, "rop": 18.2}, {"depth": 2100.5, "rop": 17.9}]``. This workflow uses the module in ``tools/to_json.py``, which turns a CSV table of layouts into such a JSON file. It comes from the PERD rework of DrillOpt-Engine.
++"""
++
++from __future__ import annotations
++
++import csv
++import io
++import json
++import math
++from collections.abc import Callable
++from typing import Any
++
++#: The most records read as one table. The checks of the workflow set lower limits of their own.
++MAX_RECORDS = 1_000_000
++
++HINT = "tools/to_json.py in this workflow's repository makes one from a CSV file."
++
++
++def csv_text(data: Any, max_records: int = MAX_RECORDS) -> str:
++    """The records of a file as CSV text, with one line per record.
++
++    ``data`` is the ``WorkflowData`` behind a file. The header names all columns that occur, and a missing value or ``null`` leaves its cell empty. A ``ValueError`` names the first problem of the file.
++    """
++    if not data.is_records:
++        raise ValueError(f"{data.name} is one JSON document, and the workflow needs a list of records with named columns. {HINT}")
++    if len(data) > max_records:
++        raise ValueError(f"{data.name} holds {len(data):,} records, and the workflow reads {max_records:,} at most.")
++    columns = list(data.columns)
++    out = io.StringIO()
++    writer = csv.DictWriter(out, fieldnames=columns, restval="", lineterminator="\n")
++    writer.writeheader()
++    for number, record in enumerate(data.records(), 1):
++        if not isinstance(record, dict):
++            raise ValueError(f"Record {number} of {data.name} is no object with named columns. {HINT}")
++        try:
++            writer.writerow(record)
++        except ValueError:
++            # A column that the file's index does not name: a very wide or uneven table.
++            extra = [name for name in record if name not in columns]
++            raise ValueError(f"Record {number} of {data.name} has the unexpected column {extra[0]!r}.") from None
++        for value in record.values():
++            if isinstance(value, (dict, list)):
++                raise ValueError(f"Record {number} of {data.name} holds a nested value. A table has one number or text per column.")
++    if not columns:
++        raise ValueError(f"{data.name} holds no records with named columns. {HINT}")
++    return out.getvalue()
++
++
++def value_of(cell: str | None) -> float | int | str | None:
++    """A cell of a CSV table as a JSON value."""
++    text = (cell or "").strip()
++    if not text or text.lower() in ("nan", "null", "none"):
++        return None
++    # A number with a leading zero, such as 007, is a name.
++    digits = text.lstrip("+-")
++    if len(digits) > 1 and digits[0] == "0" and digits[1].isdigit():
++        return text
++    try:
++        return int(text)
++    except ValueError:
++        pass
++    try:
++        number = float(text)
++    except ValueError:
++        return text
++    return number if math.isfinite(number) else None
++
++
++def records_of(table: str) -> list[dict]:
++    """The records of CSV text. The separator may be a comma, a semicolon or a tab."""
++    lines = table.lstrip("\ufeff").splitlines()
++    first = next((line for line in lines if line.strip()), "")
++    reader = csv.DictReader(lines, delimiter=max(",;\t", key=first.count), skipinitialspace=True)
++    if not reader.fieldnames:
++        raise ValueError("The table is empty.")
++    names = [str(name).strip() for name in reader.fieldnames]
++    if len(set(names)) < len(names) or "" in names:
++        raise ValueError("The first line must give each column a name of its own.")
++    return [{name: value_of(row.get(key)) for name, key in zip(names, reader.fieldnames)} for row in reader]
++
++
++def json_text(records: list) -> str:
++    """Records as a JSON list with one record per line, which the file manager reads piece by piece."""
++    return "[\n" + ",\n".join(json.dumps(r, ensure_ascii=False, allow_nan=False) for r in records) + "\n]\n"
++
++
++def read_once(state: Any, data: Any, read: Callable[[str], Any], key: str = "own file") -> tuple[Any, str | None]:
++    """``(what read makes of the file's table, None)``, or ``(None, the problem)`` for the file's owner.
++
++    A page runs again on all interactions, so ``state``, its session state, keeps the answer until another file is chosen. A file that cannot be reached for now is asked for again on the next run.
++    """
++    kept = state.get(key)
++    if kept is None or kept[0] is not data:
++        try:
++            kept = (data, read(csv_text(data)), None)
++        except ValueError as error:
++            kept = (data, None, str(error))
++        except RuntimeError as error:  # DataError, from the file manager
++            return None, str(error)
++        state[key] = kept
++    return kept[1], kept[2]
++
++
++def table_of(table: str, data: Any) -> str:
++    """The text of a call: that of the user's file if one came with it, else ``table``."""
++    return table if data is None else csv_text(data)
+diff --git a/workflow.py b/workflow.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..2267b2f648580210c5b143dfffcbd7dceebce716
+--- /dev/null
++++ b/workflow.py
+@@ -0,0 +1,546 @@
++"""CO2 Well Placement as a PERD workflow.
++
++The operations serve the surrogate-assisted well placement of Yanwen Xue for CO2 storage with brine extraction. ``evaluate_surrogate`` trains the reported 333-feature XGBoost surrogate on the public training table and scores it on held-out layouts beside simple benchmarks. ``optimize_layouts`` runs the hybrid NSGA-III search of the original on the surrogate and streams the Pareto front. ``score_layouts`` predicts the three objectives of bundled tables or of the user's own layouts, ``score_layout`` does so for one layout, ``score_stream`` for a live stream of layouts, and ``front_of_layouts`` picks the non-dominated layouts of a stream. The method lives in ``ccs_placement.py``.
++"""
++
++from __future__ import annotations
++
++import asyncio
++import json
++import math
++import threading
++from typing import Any, AsyncIterator, Iterator
++
++from perd_worker import WorkflowData, WorkflowStreamInput, WorkflowStreamOutput, workflow
++
++# (kind, label, target, a, b, c, d, note)
++EvalRow = WorkflowStreamOutput[str, str, str, float, float, float, float, str]
++# (kind, index, a, b, c, d, e, text)
++SearchRow = WorkflowStreamOutput[str, int, float, float, float, float, float, str]
++# (kind, label, F1, F2, F3, reference F1, reference F2, reference F3, note)
++ScoreRow = WorkflowStreamOutput[str, str, float, float, float, float, float, float, str]
++# One layout per item, as JSON text {"inj": [[i, j], ...], "prod": [[i, j], ...]} or a list of 20 grid indices.
++Layout = WorkflowStreamInput[str]
++
++SOURCES = ("pareto240", "layouts679")
++_lock = threading.Lock()
++_cache: dict[Any, Any] = {}
++
++
++def _check(name: str, value: Any, low: float, high: float, whole: bool = False) -> None:
++    ok = isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value) and low <= value <= high
++    if ok and whole:
++        ok = float(value) == int(value)
++    if not ok:
++        kind = "a whole number" if whole else "a number"
++        raise ValueError(f"{name} must be {kind} from {low} to {high}, not {value!r}.")
++
++
++def _num(value: Any) -> float:
++    try:
++        value = float(value)
++    except (TypeError, ValueError):
++        return math.nan
++    return value if math.isfinite(value) else math.nan
++
++
++async def _from_thread(items: Iterator[Any]) -> AsyncIterator[Any]:
++    """Run a blocking iterator in a thread, so the worker stays responsive. The thread stops at its next item after a cancel."""
++    loop = asyncio.get_running_loop()
++    queue: asyncio.Queue[Any] = asyncio.Queue()
++    cancelled = threading.Event()
++    finished = object()
++
++    def work() -> None:
++        try:
++            for item in items:
++                if cancelled.is_set():
++                    return
++                loop.call_soon_threadsafe(queue.put_nowait, item)
++        finally:
++            if not cancelled.is_set():
++                loop.call_soon_threadsafe(queue.put_nowait, finished)
++
++    task = asyncio.ensure_future(asyncio.to_thread(work))
++    try:
++        while (item := await queue.get()) is not finished:
++            yield item
++        await task
++    finally:
++        cancelled.set()
++
++
++def _design_features(progress: Any = None) -> Any:
++    """The 333 inputs of the 679 training layouts, computed once per worker."""
++    import numpy as np
++
++    import ccs_placement as c
++
++    with _lock:
++        if "Xf" in _cache:
++            return _cache["Xf"]
++    data = c.load_dataset()
++    parts = []
++    for done, part in c.features_in_chunks(data.X, 40):
++        parts.append(part)
++        if progress:
++            progress(done, len(data.X))
++    Xf = np.vstack(parts)
++    with _lock:
++        _cache["Xf"] = Xf
++    return Xf
++
++
++def _final_model(seed: int, progress: Any = None) -> Any:
++    """The surrogate fitted on all 679 layouts with the reported settings, kept per seed."""
++    import ccs_placement as c
++
++    key = ("model", int(seed))
++    with _lock:
++        if key in _cache:
++            return _cache[key]
++    model = c.train_final(int(seed), Xf=_design_features(progress))
++    with _lock:
++        _cache[key] = model
++    return model
++
++
++def _rows8(run: Any, kind: str) -> list:
++    """The outputs of one kind of a finished run, for the result layouts."""
++    return [r for r in (run.outputs or []) if isinstance(r, (list, tuple)) and len(r) == 8 and r[0] == kind]
++
++
++# ---------------------------------------------------------------- evaluate
++def _evaluate_rows(test_size: float, split_seed: int, first_seed: int, seeds: int, cv_folds: int, params: dict) -> Iterator[tuple]:
++    import numpy as np
++
++    import ccs_placement as c
++
++    data = c.load_dataset()
++    steps = 1 + seeds + 1 + (cv_folds if cv_folds else 0)
++    box: list[tuple] = []
++
++    def progress(done: int, total: int) -> None:
++        box.append(("status", "", "", done / total, float(steps), 0.0, 0.0, f"Computed the inputs of {done} of {total} layouts."))
++
++    yield "status", "", "", 0.0, float(steps), 0.0, 0.0, "Building the 333 inputs of the 679 layouts, about 20 s on the first run."
++    Xf = _design_features(progress)
++    yield from box
++    tr, te = c.split(len(Xf), test_size, split_seed)
++    yield "status", "", "", 1.0, float(steps), 0.0, 0.0, f"Split the layouts into {len(tr)} for training and {len(te)} held out."
++    r2 = {name: [] for name in c.OBJECTIVES}
++    first = None
++    for n, seed in enumerate(range(first_seed, first_seed + seeds), 1):
++        model = c.ComponentSurrogate(c.xgb_params(seed, **params)).fit(Xf[tr], data.y[tr], data.pressure_std[tr], data.pressure_mean[tr])
++        scores = c.metrics(data.y[te], model.predict(Xf[te]))
++        first = first or scores
++        for name, m in scores.items():
++            r2[name].append(m["r2"])
++            yield "holdout", "XGBoost surrogate", name, m["r2"], m["rmse"], m["mae"], m["mape"], f"seed {seed}"
++        yield "status", "", "", 1.0 + n, float(steps), 0.0, 0.0, f"Trained and scored the surrogate with seed {seed}."
++    for name in c.OBJECTIVES:
++        v = np.array(r2[name])
++        yield "range", "XGBoost surrogate", name, float(v.min()), float(v.max()), float(v.mean()), float(len(v)), f"{len(v)} seeds"
++    for label, pred in c.benchmarks(Xf[tr], data.y[tr], Xf[te]).items():
++        for name, m in c.metrics(data.y[te], pred).items():
++            yield "benchmark", label, name, m["r2"], m["rmse"], m["mae"], m["mape"], ""
++    yield "status", "", "", 2.0 + seeds, float(steps), 0.0, 0.0, "Scored the benchmarks."
++    published = params == {} and abs(test_size - 0.2) < 1e-12 and split_seed == 42 and first_seed == 42
++    if published:
++        for name in c.OBJECTIVES:
++            got = first[name]["r2"]
++            yield "published", "Published holdout R2", name, c.PUBLISHED_HOLDOUT_R2[name], got, got - c.PUBLISHED_HOLDOUT_R2[name], 0.0, "split seed 42, model seed 42"
++    if cv_folds:
++        from sklearn.model_selection import KFold
++
++        folds = []
++        for k, (a, b) in enumerate(KFold(n_splits=cv_folds, shuffle=True, random_state=split_seed).split(Xf), 1):
++            model = c.ComponentSurrogate(c.xgb_params(first_seed, **params)).fit(Xf[a], data.y[a], data.pressure_std[a], data.pressure_mean[a])
++            folds.append(c.metrics(data.y[b], model.predict(Xf[b])))
++            yield "status", "", "", 2.0 + seeds + k, float(steps), 0.0, 0.0, f"Cross-validation fold {k} of {cv_folds} done."
++        for name in c.OBJECTIVES:
++            v = np.array([f[name]["r2"] for f in folds])
++            rmse = float(np.mean([f[name]["rmse"] for f in folds]))
++            mae = float(np.mean([f[name]["mae"] for f in folds]))
++            yield "cv", "XGBoost surrogate", name, float(v.mean()), float(v.std()), rmse, mae, f"{cv_folds} folds over all 679 layouts"
++    yield "status", "", "", float(steps), float(steps), 0.0, 0.0, "Done."
++
++
++@workflow.output_stream
++async def evaluate_surrogate(
++    test_size: float = 0.2,
++    split_seed: int = 42,
++    first_seed: int = 42,
++    seeds: int = 3,
++    cv_folds: int = 0,
++    n_estimators: int = 800,
++    max_depth: int = 2,
++    learning_rate: float = 0.03,
++    subsample: float = 0.9,
++    colsample_bytree: float = 0.9,
++    reg_lambda: float = 5.0,
++    min_child_weight: float = 3.0,
++) -> EvalRow:
++    """Train the 333-feature surrogate on part of the 679 simulated layouts and score it on the rest.
++
++    The defaults repeat the published procedure, a shuffled split of 543 training and 136 held-out layouts with the XGBoost settings of the original. The surrogate is trained once per model seed from ``first_seed`` on, and three benchmarks are scored on the same held-out layouts. ``cv_folds`` above 1 adds the cross-validation of the original over all layouts.
++
++    The answers are rows of eight fields, and field 0 names their kind.
++
++    - ``("status", "", "", step, steps, 0, 0, message)``
++    - ``("holdout", "XGBoost surrogate", objective, R2, RMSE, MAE, MAPE, "seed N")``
++    - ``("range", "XGBoost surrogate", objective, lowest R2, highest R2, mean R2, seeds, note)``
++    - ``("benchmark", name, objective, R2, RMSE, MAE, MAPE, "")``
++    - ``("published", "Published holdout R2", objective, published R2, reproduced R2, difference, 0, note)``, only for the published settings
++    - ``("cv", "XGBoost surrogate", objective, mean R2, R2 standard deviation, mean RMSE, mean MAE, note)``
++
++    F1 is a fraction of the initial pressure, F2 is in km2 and F3 has no unit.
++    """
++    _check("test_size", test_size, 0.05, 0.5)
++    _check("split_seed", split_seed, 0, 2**32 - 1, whole=True)
++    _check("first_seed", first_seed, 0, 2**31 - 101, whole=True)
++    _check("seeds", seeds, 1, 20, whole=True)
++    if cv_folds not in (0, 1):
++        _check("cv_folds", cv_folds, 2, 20, whole=True)
++    _check("n_estimators", n_estimators, 10, 5000, whole=True)
++    _check("max_depth", max_depth, 1, 12, whole=True)
++    _check("learning_rate", learning_rate, 0.001, 1.0)
++    _check("subsample", subsample, 0.1, 1.0)
++    _check("colsample_bytree", colsample_bytree, 0.1, 1.0)
++    _check("reg_lambda", reg_lambda, 0.0, 1000.0)
++    _check("min_child_weight", min_child_weight, 0.0, 1000.0)
++    import ccs_placement as c
++
++    given = {
++        "n_estimators": int(n_estimators), "max_depth": int(max_depth), "learning_rate": float(learning_rate), "subsample": float(subsample),
++        "colsample_bytree": float(colsample_bytree), "reg_lambda": float(reg_lambda), "min_child_weight": float(min_child_weight),
++    }
++    params = {k: v for k, v in given.items() if v != c.PARAMS[k]}
++    folds = int(cv_folds) if cv_folds >= 2 else 0
++    async for row in _from_thread(_evaluate_rows(float(test_size), int(split_seed), int(first_seed), int(seeds), folds, params)):
++        yield row
++
++
++@workflow.result(evaluate_surrogate, title="Surrogate check on held-out layouts", columns=12)
++def evaluate_report(run: Any) -> None:
++    import perdlit as pl
++
++    rows = _rows8(run, "range")
++    bench = _rows8(run, "benchmark")
++    pub = _rows8(run, "published")
++    with pl.cell(1, 1, width=12, height=1):
++        pl.markdown("**Held-out R2 of the surrogate and of simple benchmarks.** F1 is the peak pressure rise, F2 the CO2 plume area and F3 the pressure-buildup heterogeneity.")
++    with pl.cell(1, 2, width=6, height=4):
++        table = [{"Model": "XGBoost surrogate (seed range)", "Objective": r[2], "R2": f"{r[3]:.3f} to {r[4]:.3f}"} for r in rows]
++        table += [{"Model": r[1], "Objective": r[2], "R2": f"{r[3]:.3f}"} for r in bench]
++        pl.table(table or [{"Model": "No results", "Objective": "", "R2": ""}])
++    with pl.cell(7, 2, width=6, height=4):
++        table = [{"Objective": r[2], "Published R2": f"{r[3]:.4f}", "Reproduced R2": f"{r[4]:.4f}"} for r in pub]
++        pl.table(table or [{"Objective": "The published comparison needs the default settings.", "Published R2": "", "Reproduced R2": ""}])
++
++
++# ---------------------------------------------------------------- optimize
++def _search_rows(settings: Any, model_seed: int) -> Iterator[tuple]:
++    import numpy as np
++
++    import ccs_placement as c
++
++    total = settings.generations
++    box: list[tuple] = []
++
++    def progress(done: int, n: int) -> None:
++        box.append(("status", 0, 0.0, float(total), 0.0, 0.0, 0.0, f"Training the surrogate, inputs of {done} of {n} layouts ready."))
++
++    yield "status", 0, 0.0, float(total), 0.0, 0.0, 0.0, "Training the surrogate on all 679 layouts, about 30 s on the first run."
++    model = _final_model(model_seed, progress)
++    yield from box
++    search = c.LayoutSearch(model, settings)
++    state = None
++    hv_random = math.nan
++    for state in search.iterate():
++        if state.gen == 0:
++            hv_random = state.hv
++        yield "gen", state.gen, state.hv, float(state.front_size), *(float(v) for v in state.best), ""
++        yield "status", state.gen, float(state.gen), float(total), 0.0, 0.0, 0.0, f"Generation {state.gen} of {total}, {state.front_size} layouts on the front."
++    front = c._nondominated_sort(state.objs)[0]
++    pop, objs = state.pop[front], state.objs[front]
++    order = np.argsort(objs[:, 0], kind="stable")
++    pop, objs = pop[order], objs[order]
++    design = model.surrogate.predict(_design_features())
++    hv_design = c.hypervolume(design[c.nondominated(design)], search.hv_ref)
++    yield "benchmark", 0, hv_random, hv_design, state.hv, float(len(front)), float(search.evaluations), (
++        "Hypervolume of the random first generation, of the 679 design layouts and of the final front, on the surrogate, with the reference point of the first generation."
++    )
++    for k, (x, o) in enumerate(zip(pop, objs), 1):
++        yield "pareto", k, float(o[0]), float(o[1]), float(o[2]), float(o[0] * 100), 0.0, c.layout_json(x)
++    for k, i in enumerate(search.representatives(objs, settings.final_k), 1):
++        yield "pick", k, float(objs[i, 0]), float(objs[i, 1]), float(objs[i, 2]), float(objs[i, 0] * 100), float(i + 1), c.layout_json(pop[i])
++    try:
++        saved = [
++            {"rank": k + 1, "F1_pressure_rise": float(o[0]), "F2_plume_area_km2": float(o[1]), "F3_pressure_cv": float(o[2]), **json.loads(c.layout_json(x))}
++            for k, (x, o) in enumerate(zip(pop, objs))
++        ]
++        workflow.save("pareto_layouts.json", saved)
++        yield "status", total, float(total), float(total), 0.0, 0.0, 0.0, "Saved pareto_layouts.json in the file manager."
++    except Exception as exc:  # A workspace without a disk cannot save. The front is in the stream.
++        yield "status", total, float(total), float(total), 0.0, 0.0, 0.0, f"The front was not saved as a file ({type(exc).__name__}). It is in the results."
++
++
++@workflow.output_stream
++async def optimize_layouts(
++    population: int = 240,
++    generations: int = 80,
++    ref_divisions: int = 12,
++    final_k: int = 16,
++    seed: int = 42,
++    use_de: bool = True,
++    align_wells: bool = True,
++    model_seed: int = 42,
++) -> SearchRow:
++    """Search for layouts of five CO2 injectors and five brine producers that minimize F1, F2 and F3 on the surrogate.
++
++    The defaults are the reported run, a population of 240 for 80 generations with 91 reference directions, JADE differential evolution and the alignment of wells before mutation. The surrogate is fitted on all 679 simulated layouts. The layouts keep 200 m between injectors, 200 m between producers, 300 m between an injector and a producer, and lie in the feasible area at least 20 cells from the edge.
++
++    - ``("status", generation, done, total, 0, 0, 0, message)``
++    - ``("gen", generation, hypervolume, front size, lowest F1, lowest F2, lowest F3, "")``
++    - ``("benchmark", 0, hypervolume of the random first generation, hypervolume of the 679 design layouts, final hypervolume, front size, surrogate calls, note)``
++    - ``("pareto", rank, F1, F2 km2, F3, F1 in %, 0, layout JSON)``, sorted by F1
++    - ``("pick", rank, F1, F2 km2, F3, F1 in %, rank on the front, layout JSON)``, the representative layouts of the original
++
++    A layout JSON holds ``inj`` and ``prod``, five zero-based ``[i, j]`` grid cells each. The values are surrogate predictions and were not checked with a reservoir simulator.
++    """
++    _check("population", population, 4, 1000, whole=True)
++    _check("generations", generations, 0, 500, whole=True)
++    _check("ref_divisions", ref_divisions, 2, 30, whole=True)
++    _check("final_k", final_k, 1, 200, whole=True)
++    _check("seed", seed, 0, 2**32 - 1, whole=True)
++    _check("model_seed", model_seed, 0, 2**31 - 1, whole=True)
++    import ccs_placement as c
++
++    settings = c.SearchSettings(
++        population=int(population), generations=int(generations), ref_divisions=int(ref_divisions), final_k=int(final_k),
++        seed=int(seed), use_de=bool(use_de), align=bool(align_wells),
++    )
++    settings.check()
++    async for row in _from_thread(_search_rows(settings, int(model_seed))):
++        yield row
++
++
++@workflow.result(optimize_layouts, title="Pareto search of well layouts", columns=12)
++def optimize_report(run: Any) -> None:
++    import perdlit as pl
++
++    bench = _rows8(run, "benchmark")
++    with pl.cell(1, 1, width=8, height=5):
++        pl.line_chart(run, x=1, y=2, where=(0, "gen"), labels=["Generation", "Hypervolume"])
++    with pl.cell(9, 1, width=4, height=2):
++        pl.metric("Final hypervolume", f"{bench[-1][4]:.3f}" if bench else "None")
++    with pl.cell(9, 3, width=4, height=3):
++        if bench:
++            b = bench[-1]
++            pl.markdown(f"Benchmarks on the same scale: random first generation {b[2]:.3f}, the 679 design layouts {b[3]:.3f}. The values are surrogate predictions.")
++        else:
++            pl.markdown("The benchmark appears at the end of a run.")
++    with pl.cell(1, 6, width=12, height=6):
++        picks = [
++            {"Rank": r[1], "F1 (%)": round(r[5], 2), "F2 (km2)": round(r[3], 3), "F3": round(r[4], 3), "Layout": r[7]}
++            for r in _rows8(run, "pick")
++        ]
++        pl.table(picks or [{"Rank": "", "F1 (%)": "", "F2 (km2)": "", "F3": "", "Layout": "No layouts yet."}])
++
++
++# ------------------------------------------------------------------ scoring
++def _records_of(data: WorkflowData) -> Iterator[tuple[str, Any, list[float], str]]:
++    """Layouts of the user's file, with reference values when the records have F1, F2 and F3."""
++    import ccs_placement as c
++
++    n = 0
++    for batch in data.batches(256):
++        for record in batch:
++            n += 1
++            if not isinstance(record, dict):
++                yield str(n), None, [math.nan] * 3, "the record is not an object with named fields"
++                continue
++            x, problem = c.layout_from_record([record.get(k) for k in c.COLUMNS])
++            ref = [_num(record.get(k)) for k in ("F1", "F2", "F3")]
++            if "F1_pressure_peak_increase_pct" in record:  # the column names of the published tables, F1 in percent
++                ref = [
++                    _num(record.get("F1_pressure_peak_increase_pct")) / 100.0,
++                    _num(record.get("F2_mobile_CO2_projected_area_30y_km2")),
++                    _num(record.get("F3_normalized_pressure_buildup_heterogeneity_30y")),
++                ]
++            label = str(record.get("layout_id", record.get("pareto_id", record.get("name", n))))
++            yield label, x, ref, problem
++    if n == 0:
++        raise ValueError("The file has no records. It needs a list of objects with the fields inj_1_i to prod_5_j.")
++
++
++def _table_records(source: str) -> Iterator[tuple[str, Any, list[float], str]]:
++    import ccs_placement as c
++
++    path = c.PARETO_240 if source == "pareto240" else c.LAYOUTS_679
++    X, y, labels = c.read_table(path)
++    for k, x in enumerate(X):
++        yield labels[k], x, list(y[k]) if y is not None else [math.nan] * 3, ""
++
++
++def _score_rows(records: Iterator[tuple], model_seed: int, what: str) -> Iterator[tuple]:
++    import numpy as np
++
++    import ccs_placement as c
++
++    yield "status", "", 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, "Training the surrogate on all 679 layouts, about 30 s on the first run."
++    model = _final_model(model_seed)
++    grid = c.load_grid()
++    pairs, bad = [], 0
++    batch: list[tuple] = []
++
++    def flush() -> Iterator[tuple]:
++        if not batch:
++            return
++        X = np.array([b[1] for b in batch])
++        pred = model.predict(X)
++        for (label, _, ref, problem), p in zip(batch, pred):
++            pairs.append((p, ref))
++            yield "layout", label, float(p[0]), float(p[1]), float(p[2]), *(float(r) for r in ref), problem
++        batch.clear()
++
++    for label, x, ref, problem in records:
++        if x is None:
++            bad += 1
++            yield "layout", label, math.nan, math.nan, math.nan, *(float(r) for r in ref), f"Not scored, {problem}."
++            continue
++        problem = c.layout_problem(x, grid)
++        batch.append((label, x, ref, f"Outside the search rules, {problem}." if problem else ""))
++        if len(batch) == 64:
++            yield from flush()
++    yield from flush()
++    if not pairs:
++        raise ValueError(f"No layout of the {what} could be scored. The records need the 20 whole-number fields inj_1_i to prod_5_j.")
++    P = np.array([p for p, _ in pairs])
++    R = np.array([r for _, r in pairs], dtype=float)
++    for k, name in enumerate(c.OBJECTIVES):
++        have = np.isfinite(R[:, k])
++        if have.sum() >= 3:
++            t, p = R[have, k], P[have, k]
++            r2 = 1 - np.sum((t - p) ** 2) / max(np.sum((t - t.mean()) ** 2), 1e-300)
++            yield "summary", name, float(r2), float(np.mean(np.abs(t - p))), float(np.corrcoef(t, p)[0, 1]), float(have.sum()), float(t.mean()), float(p.mean()), "R2, MAE, correlation, count, reference mean, predicted mean"
++    yield "status", "", float(len(pairs)), float(bad), 0.0, 0.0, 0.0, 0.0, f"Scored {len(pairs)} layouts of the {what}, {bad} records were unusable."
++
++
++@workflow.output_stream
++async def score_layouts(source: str = "pareto240", model_seed: int = 42, data: WorkflowData = None) -> ScoreRow:
++    """Predict F1, F2 and F3 for a table of layouts with the surrogate fitted on all 679 simulated layouts.
++
++    ``source`` is ``pareto240``, the 240 published Pareto layouts with the predictions of the authors' archived surrogate as reference, or ``layouts679``, the 679 simulated layouts with their simulated responses as reference. Most of these were used in training, so this second table shows the fit and not a held-out score. ``data`` is the user's file from PERD's file manager and takes the place of ``source``. Its records have the zero-based grid cells ``inj_1_i``, ``inj_1_j`` to ``prod_5_j`` and, if known, reference values ``F1`` (fraction), ``F2`` (km2) and ``F3``.
++
++    - ``("status", "", scored, unusable, 0, 0, 0, 0, message)``
++    - ``("layout", label, F1, F2, F3, reference F1, reference F2, reference F3, note)``, with NaN for a missing value
++    - ``("summary", objective, R2, MAE, correlation, count, reference mean, predicted mean, note)``, when there are reference values
++    """
++    _check("model_seed", model_seed, 0, 2**31 - 1, whole=True)
++    if data is None and source not in SOURCES:
++        raise ValueError(f"source must be one of {', '.join(SOURCES)}, not {source!r}. Pass a file as data for your own layouts.")
++    records = _records_of(data) if data is not None else _table_records(source)
++    what = "file" if data is not None else ("published Pareto table" if source == "pareto240" else "simulated layouts")
++    async for row in _from_thread(_score_rows(records, int(model_seed), what)):
++        yield row
++
++
++@workflow.unary
++async def score_layout(layout: str = "", model_seed: int = 42) -> str:
++    """Predict F1, F2 and F3 of one layout, given as JSON text ``{"inj": [[i, j], ...], "prod": [[i, j], ...]}`` with zero-based grid cells.
++
++    The result is JSON text with the three objectives, F1 also in percent, and the first broken layout rule, empty for a feasible layout. Empty ``layout`` stands for the first layout of the published Pareto table.
++    """
++    _check("model_seed", model_seed, 0, 2**31 - 1, whole=True)
++
++    def work() -> str:
++        import ccs_placement as c
++
++        if layout.strip():
++            x = c.layout_from_json(layout)
++        else:
++            X, _, _ = c.read_table(c.PARETO_240)
++            x = X[0]
++        p = _final_model(int(model_seed)).predict(x[None, :])[0]
++        return json.dumps({
++            "F1_pressure_rise": float(p[0]), "F1_percent": float(p[0] * 100), "F2_plume_area_km2": float(p[1]), "F3_pressure_cv": float(p[2]),
++            "problem": c.layout_problem(x), "layout": json.loads(c.layout_json(x)),
++        })
++
++    return await asyncio.to_thread(work)
++
++
++def _layout_of(item: Any) -> tuple[Any, str]:
++    """A layout vector from a stream item, or None and the reason it is unusable."""
++    import ccs_placement as c
++
++    text = item[0] if isinstance(item, (list, tuple)) and len(item) == 1 else item
++    if not isinstance(text, str):
++        return None, "the item is no JSON text of a layout"
++    try:
++        return c.layout_from_json(text), ""
++    except ValueError as exc:
++        return None, str(exc).rstrip(".")
++
++
++@workflow.bi_di
++async def score_stream(layouts: Layout, model_seed: int = 42) -> WorkflowStreamOutput[int, float, float, float, str]:
++    """Predict F1, F2 and F3 for a live stream of layouts, each JSON text ``{"inj": [[i, j], ...], "prod": [[i, j], ...]}`` with zero-based grid cells, or a JSON list of 20 grid indices.
++
++    The answers are ``(number, F1, F2 km2, F3, note)``, with NaN and the reason for an unusable layout, and the broken layout rule as the note of an infeasible one.
++    """
++    _check("model_seed", model_seed, 0, 2**31 - 1, whole=True)
++    import ccs_placement as c
++
++    model = await asyncio.to_thread(_final_model, int(model_seed))
++    n = 0
++    async for item in layouts:
++        n += 1
++        x, problem = _layout_of(item)
++        if x is None:
++            yield n, math.nan, math.nan, math.nan, f"Not scored, {problem}."
++            continue
++        p = await asyncio.to_thread(model.predict, x[None, :])
++        yield n, float(p[0, 0]), float(p[0, 1]), float(p[0, 2]), c.layout_problem(x)
++
++
++@workflow.input_stream
++async def front_of_layouts(layouts: Layout, model_seed: int = 42, feasible_only: bool = True) -> str:
++    """The non-dominated layouts of a stream of layouts by the surrogate's F1, F2 and F3. The items are JSON texts of layouts as for ``score_stream``.
++
++    The result is JSON text with the number of layouts read, scored and skipped, and the layouts of the front with their predictions, sorted by F1. ``feasible_only`` leaves out the layouts that break the spacing or boundary rules.
++    """
++    _check("model_seed", model_seed, 0, 2**31 - 1, whole=True)
++    import ccs_placement as c
++
++    rows, skipped, read = [], [], 0
++    async for item in layouts:
++        read += 1
++        x, problem = _layout_of(item)
++        if x is None:
++            skipped.append({"number": read, "reason": problem})
++            continue
++        if feasible_only and (problem := c.layout_problem(x)):
++            skipped.append({"number": read, "reason": problem})
++            continue
++        rows.append((read, x))
++    if not rows:
++        raise ValueError(f"None of the {read} layouts could be scored. Send JSON layouts with five injector and five producer cells inside the feasible area.")
++
++    def work() -> str:
++        import numpy as np
++
++        X = np.array([x for _, x in rows])
++        P = _final_model(int(model_seed)).predict(X)
++        front = sorted(c.nondominated(P), key=lambda i: P[i, 0])
++        return json.dumps({
++            "read": read, "scored": len(rows), "skipped": skipped[:100],
++            "front": [
++                {"number": rows[i][0], "F1_pressure_rise": float(P[i, 0]), "F2_plume_area_km2": float(P[i, 1]), "F3_pressure_cv": float(P[i, 2]), **json.loads(c.layout_json(X[i]))}
++                for i in front
++            ],
++        })
++
++    return await asyncio.to_thread(work)
