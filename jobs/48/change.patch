@@ -1,0 +1,3537 @@
+diff --git a/.gitignore b/.gitignore
+new file mode 100644
+index 0000000000000000000000000000000000000000..6c56ff1bd9054f9e9a0147f85233c996b06536d7
+--- /dev/null
++++ b/.gitignore
+@@ -0,0 +1,2 @@
++__pycache__/
++.pytest_cache/
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..4aed75199288bf99994e5cdf836b1ee65b98affc
+--- /dev/null
++++ b/CHANGELOG.md
+@@ -0,0 +1,8 @@
++# Changelog
++
++## 0.1.0
++
++- First version as a PERD workflow, ported from the DC-GCP model of Jitao Cai.
++- The ensemble, the run without assimilation and a synthetic truth advance as one batch on Taichi's CPU backend, without interactive plots.
++- A forecast before each analysis, held-out sensors, a whole-field score and two benchmarks, the run without assimilation and the last reading, stand beside the published analysis.
++- Sensor readings can come from the twin experiment, from the published `LBMDA/matrix.txt` or from a JSON file of the user's.
+diff --git a/README.md b/README.md
+index 5910a7091c7a59661d790eba99f292a6f8d047ae..c527303c798ca204024e35de789b5cbd1d13e65b 100644
+--- a/README.md
++++ b/README.md
+@@ -1 +1,67 @@
+-A soure code for the data-calibrated gas concentration prediction (DC-GCP) model
++# Gas Concentration Forecast
++
++A forecast of a methane leak in a ventilated roadway. A lattice Boltzmann model moves the gas through a two-dimensional roadway, 5 m long and 0.5 m high, and an ensemble Kalman filter estimates the unknown leak rate from the readings of ten sensors. The workflow ports the data-calibrated gas concentration prediction (DC-GCP) model of Jitao Cai, [caijt961117/DC-GCP-model](https://github.com/caijt961117/DC-GCP-model), released under the MIT licence. The original README is kept in `docs/UPSTREAM_README.md`.
++
++## The model
++
++Air enters on the left at the ventilation speed and leaves on the right. The floor and the roof are walls. Methane enters through the floor between 1.0 and 1.05 m with an injection velocity that stands for the leak rate. The air follows a D2Q9 lattice Boltzmann scheme with a Smagorinsky closure and buoyancy, and the methane mass fraction follows a D2Q5 scheme. The code is in `gas_dispersion.py`, which runs without PERD on the CPU backend of [Taichi](https://www.taichi-lang.org/).
++
++The filter holds an ensemble of 20 simulations with different source velocities. At intervals of 2.78 s of leak time, it compares the predicted readings with the measured ones and corrects the source velocities and the field with
++
++$$X^a = X^f + A_X A_Y^\top \left(A_Y A_Y^\top + E E^\top\right)^{+} \left(y + E - Y^f\right)$$
++
++where:
++
++- $X^f$ is the forecast state, the methane field of the members together with their source velocities,
++- $A_X$ and $A_Y$ are the deviations of the state and of the predicted readings from their ensemble means,
++- $E$ is a random perturbation of the readings,
++- $y$ holds the readings and $Y^f$ the predicted readings.
++
++The source velocities then evolve by a first-order autoregressive step until the next analysis.
++
++## Operations
++
++- `assimilate` runs the ensemble with the filter and, beside it, one run with the prior source and no assimilation. It streams the scores of all cycles, the readings and forecasts of all sensors, pictures of the final methane field and averages at the end.
++- `simulate` runs one leak forward without readings and samples it at the ten sensors.
++
++The readings come from one of three places.
++
++- **Twin experiment.** A truth with its own source and ventilation speed runs inside the job. Its readings at the ten sensors of the original feed the filter, and ten more sensors at 0.1 m height and the whole field score the filter on data that it never sees.
++- **Published readings.** `LBMDA/matrix.txt` of the original, ten sensors at 0.2 m height by 30 analyses.
++- **A file of the user's.** PERD's file manager holds JSON. The file is a list of flat records with `time_s` (seconds since the leak began), `x_m` and `y_m` (sensor position in metres from the inlet and from the floor) and `mass_fraction` (methane, 0 to 1), such as `[{"time_s": 2.78, "x_m": 1.25, "y_m": 0.2, "mass_fraction": 0.0029}]`. All times need the same sensors, and the times must be evenly spaced from the first. `tools/to_json.py` makes such a file from a CSV table with these columns or from a matrix in the format of `LBMDA/matrix.txt`. `examples/published_readings.json` holds the published readings in this format.
++
++The default run uses 10 cells per 0.1 m and takes about 70 s on four cores. The original uses 20 cells per 0.1 m, which takes about 12 minutes there. A coarser grid scales the time step, the lattice velocities and the gravity, so that the physical problem stays the same.
++
++## Results
++
++The scores are root mean square errors (RMSE) of the methane mass fraction, averaged over the cycles. A forecast is made before the readings of its cycle enter the filter, so it is scored on readings that it has not seen. The analysis is scored after the readings have entered, as in the original.
++
++**Reproduction.** The original publishes `probe.txt`, the analysed field at the sensors, and `source_term.txt`, the source velocities of the members, from a run with the readings of `LBMDA/matrix.txt`. Rerun with the same seed at the original resolution, the port gives the same probes within $8 \times 10^{-5}$ and the same final source velocity, 0.1097 in lattice units (0.0987 m/s). The analysis RMSE is 0.01536 in the published files and 0.01537 in the rerun. The readings themselves come from a truth with a ventilation speed of 0.015 m/s and a source of 0.1 m/s, which the port reproduces within $2 \times 10^{-5}$. The filter thus finds the true source within 1.3 %.
++
++**Benchmarks.** Two simple methods stand beside the filter. The run without assimilation keeps the prior source of 0.045 m/s. The last reading of a sensor serves as its forecast for the next cycle.
++
++| Readings and grid | Filter forecast | Without assimilation | Last reading | Filter, last 10 cycles | Last reading, last 10 cycles |
++| --- | --- | --- | --- | --- | --- |
++| Published, 20 cells per 0.1 m, seed 0 | 0.0222 | 0.0776 | 0.0115 | 0.0089 | 0.0050 |
++| Published, 10 cells per 0.1 m, seeds 0 to 2 | 0.037 to 0.038 | 0.0788 | 0.0115 | 0.030 to 0.032 | 0.0050 |
++| Twin, 10 cells per 0.1 m, seeds 0 to 2 | 0.016 to 0.023 | 0.0909 | 0.0148 | 0.0047 to 0.0110 | 0.0063 |
++
++**Held-out data.** In the twin experiment, at the ten held-out sensors, the filter forecast scores 0.012 to 0.018 over all cycles and 0.0025 to 0.0073 over the last ten, against 0.086 and 0.100 without assimilation. Over the whole field the filter scores 0.009 to 0.012, against 0.045 without assimilation. The estimated source lies between 0.0979 and 0.0996 m/s for a true 0.1 m/s.
++
++The filter is far better than the run without assimilation everywhere. At the sensors themselves, the last reading is as good or better, above all once the plume has settled, because the readings change slowly. The last reading gives no forecast between the sensors, where the filter keeps its advantage. With the published readings on the coarser grid, the filter underestimates the source by 11 to 16 %, because those readings come from the finer grid of the original.
++
++## Differences from the original
++
++- The original runs one Taichi object per member on a GPU. The port advances the ensemble, the run without assimilation and the twin truth as one batch on the CPU, with the arithmetic of a cell unchanged in 32-bit floats.
++- The interactive plots and the files written during a run are gone. The operations stream their results instead.
++- The original writes the analysed field into a Python attribute that its compiled kernels no longer read, so only the source velocities reach the model. The port keeps this behaviour and reports the analysed field at the sensors.
++- `LBMDA/main_true.py` in its published form collects no readings and runs without the turbulence closure, which makes it unstable. The truth of the twin experiment uses the closure and the parameters that reproduce `LBMDA/matrix.txt`.
++- The forecast before each analysis, held-out sensors, a whole-field score and two benchmarks are new.
++
++## Data
++
++The readings in `LBMDA/matrix.txt` and the files `probe.txt`, `source_term.txt` and `source_term_prior.txt` are synthetic, made by the code of the original repository, and come under its MIT licence. The twin experiment makes its own synthetic data.
++
++## Credits
++
++Model and code by Jitao Cai, Copyright (c) 2024, MIT licence, see `LICENSE`. Ported to PERD with Taichi on the CPU.
+diff --git a/docs/UPSTREAM_README.md b/docs/UPSTREAM_README.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..5910a7091c7a59661d790eba99f292a6f8d047ae
+--- /dev/null
++++ b/docs/UPSTREAM_README.md
+@@ -0,0 +1 @@
++A soure code for the data-calibrated gas concentration prediction (DC-GCP) model
+diff --git a/examples/published_readings.json b/examples/published_readings.json
+new file mode 100644
+index 0000000000000000000000000000000000000000..f6c94683409ec53d26502d84f7d5260059c0d24b
+--- /dev/null
++++ b/examples/published_readings.json
+@@ -0,0 +1,1802 @@
++[
++ {
++  "time_s": 2.777778,
++  "x_m": 1.0,
++  "y_m": 0.2,
++  "mass_fraction": 0.002814
++ },
++ {
++  "time_s": 2.777778,
++  "x_m": 1.25,
++  "y_m": 0.2,
++  "mass_fraction": 2e-07
++ },
++ {
++  "time_s": 2.777778,
++  "x_m": 1.5,
++  "y_m": 0.2,
++  "mass_fraction": 0.0
++ },
++ {
++  "time_s": 2.777778,
++  "x_m": 1.75,
++  "y_m": 0.2,
++  "mass_fraction": 0.0
++ },
++ {
++  "time_s": 2.777778,
++  "x_m": 2.0,
++  "y_m": 0.2,
++  "mass_fraction": 0.0
++ },
++ {
++  "time_s": 2.777778,
++  "x_m": 2.25,
++  "y_m": 0.2,
++  "mass_fraction": 0.0
++ },
++ {
++  "time_s": 2.777778,
++  "x_m": 2.5,
++  "y_m": 0.2,
++  "mass_fraction": 0.0
++ },
++ {
++  "time_s": 2.777778,
++  "x_m": 2.75,
++  "y_m": 0.2,
++  "mass_fraction": 0.0
++ },
++ {
++  "time_s": 2.777778,
++  "x_m": 3.0,
++  "y_m": 0.2,
++  "mass_fraction": 0.0
++ },
++ {
++  "time_s": 2.777778,
++  "x_m": 3.25,
++  "y_m": 0.2,
++  "mass_fraction": 0.0
++ },
++ {
++  "time_s": 5.555556,
++  "x_m": 1.0,
++  "y_m": 0.2,
++  "mass_fraction": 0.0402984
++ },
++ {
++  "time_s": 5.555556,
++  "x_m": 1.25,
++  "y_m": 0.2,
++  "mass_fraction": 0.0028659
++ },
++ {
++  "time_s": 5.555556,
++  "x_m": 1.5,
++  "y_m": 0.2,
++  "mass_fraction": 0.0
++ },
++ {
++  "time_s": 5.555556,
++  "x_m": 1.75,
++  "y_m": 0.2,
++  "mass_fraction": 0.0
++ },
++ {
++  "time_s": 5.555556,
++  "x_m": 2.0,
++  "y_m": 0.2,
++  "mass_fraction": 0.0
++ },
++ {
++  "time_s": 5.555556,
++  "x_m": 2.25,
++  "y_m": 0.2,
++  "mass_fraction": 0.0
++ },
++ {
++  "time_s": 5.555556,
++  "x_m": 2.5,
++  "y_m": 0.2,
++  "mass_fraction": 0.0
++ },
++ {
++  "time_s": 5.555556,
++  "x_m": 2.75,
++  "y_m": 0.2,
++  "mass_fraction": 0.0
++ },
++ {
++  "time_s": 5.555556,
++  "x_m": 3.0,
++  "y_m": 0.2,
++  "mass_fraction": 0.0
++ },
++ {
++  "time_s": 5.555556,
++  "x_m": 3.25,
++  "y_m": 0.2,
++  "mass_fraction": 0.0
++ },
++ {
++  "time_s": 8.333333,
++  "x_m": 1.0,
++  "y_m": 0.2,
++  "mass_fraction": 0.0710555
++ },
++ {
++  "time_s": 8.333333,
++  "x_m": 1.25,
++  "y_m": 0.2,
++  "mass_fraction": 0.0541558
++ },
++ {
++  "time_s": 8.333333,
++  "x_m": 1.5,
++  "y_m": 0.2,
++  "mass_fraction": 8.3e-06
++ },
++ {
++  "time_s": 8.333333,
++  "x_m": 1.75,
++  "y_m": 0.2,
++  "mass_fraction": 0.0
++ },
++ {
++  "time_s": 8.333333,
++  "x_m": 2.0,
++  "y_m": 0.2,
++  "mass_fraction": 0.0
++ },
++ {
++  "time_s": 8.333333,
++  "x_m": 2.25,
++  "y_m": 0.2,
++  "mass_fraction": 0.0
++ },
++ {
++  "time_s": 8.333333,
++  "x_m": 2.5,
++  "y_m": 0.2,
++  "mass_fraction": 0.0
++ },
++ {
++  "time_s": 8.333333,
++  "x_m": 2.75,
++  "y_m": 0.2,
++  "mass_fraction": 0.0
++ },
++ {
++  "time_s": 8.333333,
++  "x_m": 3.0,
++  "y_m": 0.2,
++  "mass_fraction": 0.0
++ },
++ {
++  "time_s": 8.333333,
++  "x_m": 3.25,
++  "y_m": 0.2,
++  "mass_fraction": 0.0
++ },
++ {
++  "time_s": 11.111111,
++  "x_m": 1.0,
++  "y_m": 0.2,
++  "mass_fraction": 0.0822682
++ },
++ {
++  "time_s": 11.111111,
++  "x_m": 1.25,
++  "y_m": 0.2,
++  "mass_fraction": 0.1682226
++ },
++ {
++  "time_s": 11.111111,
++  "x_m": 1.5,
++  "y_m": 0.2,
++  "mass_fraction": 0.0008614
++ },
++ {
++  "time_s": 11.111111,
++  "x_m": 1.75,
++  "y_m": 0.2,
++  "mass_fraction": 0.0
++ },
++ {
++  "time_s": 11.111111,
++  "x_m": 2.0,
++  "y_m": 0.2,
++  "mass_fraction": 0.0
++ },
++ {
++  "time_s": 11.111111,
++  "x_m": 2.25,
++  "y_m": 0.2,
++  "mass_fraction": 0.0
++ },
++ {
++  "time_s": 11.111111,
++  "x_m": 2.5,
++  "y_m": 0.2,
++  "mass_fraction": 0.0
++ },
++ {
++  "time_s": 11.111111,
++  "x_m": 2.75,
++  "y_m": 0.2,
++  "mass_fraction": 0.0
++ },
++ {
++  "time_s": 11.111111,
++  "x_m": 3.0,
++  "y_m": 0.2,
++  "mass_fraction": 0.0
++ },
++ {
++  "time_s": 11.111111,
++  "x_m": 3.25,
++  "y_m": 0.2,
++  "mass_fraction": 0.0
++ },
++ {
++  "time_s": 13.888889,
++  "x_m": 1.0,
++  "y_m": 0.2,
++  "mass_fraction": 0.0828481
++ },
++ {
++  "time_s": 13.888889,
++  "x_m": 1.25,
++  "y_m": 0.2,
++  "mass_fraction": 0.2720353
++ },
++ {
++  "time_s": 13.888889,
++  "x_m": 1.5,
++  "y_m": 0.2,
++  "mass_fraction": 0.0103172
++ },
++ {
++  "time_s": 13.888889,
++  "x_m": 1.75,
++  "y_m": 0.2,
++  "mass_fraction": 4e-06
++ },
++ {
++  "time_s": 13.888889,
++  "x_m": 2.0,
++  "y_m": 0.2,
++  "mass_fraction": 0.0
++ },
++ {
++  "time_s": 13.888889,
++  "x_m": 2.25,
++  "y_m": 0.2,
++  "mass_fraction": 0.0
++ },
++ {
++  "time_s": 13.888889,
++  "x_m": 2.5,
++  "y_m": 0.2,
++  "mass_fraction": 0.0
++ },
++ {
++  "time_s": 13.888889,
++  "x_m": 2.75,
++  "y_m": 0.2,
++  "mass_fraction": 0.0
++ },
++ {
++  "time_s": 13.888889,
++  "x_m": 3.0,
++  "y_m": 0.2,
++  "mass_fraction": 0.0
++ },
++ {
++  "time_s": 13.888889,
++  "x_m": 3.25,
++  "y_m": 0.2,
++  "mass_fraction": 0.0
++ },
++ {
++  "time_s": 16.666667,
++  "x_m": 1.0,
++  "y_m": 0.2,
++  "mass_fraction": 0.079161
++ },
++ {
++  "time_s": 16.666667,
++  "x_m": 1.25,
++  "y_m": 0.2,
++  "mass_fraction": 0.3332792
++ },
++ {
++  "time_s": 16.666667,
++  "x_m": 1.5,
++  "y_m": 0.2,
++  "mass_fraction": 0.0430782
++ },
++ {
++  "time_s": 16.666667,
++  "x_m": 1.75,
++  "y_m": 0.2,
++  "mass_fraction": 0.0001728
++ },
++ {
++  "time_s": 16.666667,
++  "x_m": 2.0,
++  "y_m": 0.2,
++  "mass_fraction": 0.0
++ },
++ {
++  "time_s": 16.666667,
++  "x_m": 2.25,
++  "y_m": 0.2,
++  "mass_fraction": 0.0
++ },
++ {
++  "time_s": 16.666667,
++  "x_m": 2.5,
++  "y_m": 0.2,
++  "mass_fraction": 0.0
++ },
++ {
++  "time_s": 16.666667,
++  "x_m": 2.75,
++  "y_m": 0.2,
++  "mass_fraction": 0.0
++ },
++ {
++  "time_s": 16.666667,
++  "x_m": 3.0,
++  "y_m": 0.2,
++  "mass_fraction": 0.0
++ },
++ {
++  "time_s": 16.666667,
++  "x_m": 3.25,
++  "y_m": 0.2,
++  "mass_fraction": 0.0
++ },
++ {
++  "time_s": 19.444444,
++  "x_m": 1.0,
++  "y_m": 0.2,
++  "mass_fraction": 0.0714444
++ },
++ {
++  "time_s": 19.444444,
++  "x_m": 1.25,
++  "y_m": 0.2,
++  "mass_fraction": 0.3584982
++ },
++ {
++  "time_s": 19.444444,
++  "x_m": 1.5,
++  "y_m": 0.2,
++  "mass_fraction": 0.1029001
++ },
++ {
++  "time_s": 19.444444,
++  "x_m": 1.75,
++  "y_m": 0.2,
++  "mass_fraction": 0.0021394
++ },
++ {
++  "time_s": 19.444444,
++  "x_m": 2.0,
++  "y_m": 0.2,
++  "mass_fraction": 1.5e-06
++ },
++ {
++  "time_s": 19.444444,
++  "x_m": 2.25,
++  "y_m": 0.2,
++  "mass_fraction": 0.0
++ },
++ {
++  "time_s": 19.444444,
++  "x_m": 2.5,
++  "y_m": 0.2,
++  "mass_fraction": 0.0
++ },
++ {
++  "time_s": 19.444444,
++  "x_m": 2.75,
++  "y_m": 0.2,
++  "mass_fraction": 0.0
++ },
++ {
++  "time_s": 19.444444,
++  "x_m": 3.0,
++  "y_m": 0.2,
++  "mass_fraction": 0.0
++ },
++ {
++  "time_s": 19.444444,
++  "x_m": 3.25,
++  "y_m": 0.2,
++  "mass_fraction": 0.0
++ },
++ {
++  "time_s": 22.222222,
++  "x_m": 1.0,
++  "y_m": 0.2,
++  "mass_fraction": 0.0626619
++ },
++ {
++  "time_s": 22.222222,
++  "x_m": 1.25,
++  "y_m": 0.2,
++  "mass_fraction": 0.3606744
++ },
++ {
++  "time_s": 22.222222,
++  "x_m": 1.5,
++  "y_m": 0.2,
++  "mass_fraction": 0.172083
++ },
++ {
++  "time_s": 22.222222,
++  "x_m": 1.75,
++  "y_m": 0.2,
++  "mass_fraction": 0.0114623
++ },
++ {
++  "time_s": 22.222222,
++  "x_m": 2.0,
++  "y_m": 0.2,
++  "mass_fraction": 4.86e-05
++ },
++ {
++  "time_s": 22.222222,
++  "x_m": 2.25,
++  "y_m": 0.2,
++  "mass_fraction": 0.0
++ },
++ {
++  "time_s": 22.222222,
++  "x_m": 2.5,
++  "y_m": 0.2,
++  "mass_fraction": 0.0
++ },
++ {
++  "time_s": 22.222222,
++  "x_m": 2.75,
++  "y_m": 0.2,
++  "mass_fraction": 0.0
++ },
++ {
++  "time_s": 22.222222,
++  "x_m": 3.0,
++  "y_m": 0.2,
++  "mass_fraction": 0.0
++ },
++ {
++  "time_s": 22.222222,
++  "x_m": 3.25,
++  "y_m": 0.2,
++  "mass_fraction": 0.0
++ },
++ {
++  "time_s": 25.0,
++  "x_m": 1.0,
++  "y_m": 0.2,
++  "mass_fraction": 0.0609372
++ },
++ {
++  "time_s": 25.0,
++  "x_m": 1.25,
++  "y_m": 0.2,
++  "mass_fraction": 0.3501666
++ },
++ {
++  "time_s": 25.0,
++  "x_m": 1.5,
++  "y_m": 0.2,
++  "mass_fraction": 0.2261661
++ },
++ {
++  "time_s": 25.0,
++  "x_m": 1.75,
++  "y_m": 0.2,
++  "mass_fraction": 0.0339263
++ },
++ {
++  "time_s": 25.0,
++  "x_m": 2.0,
++  "y_m": 0.2,
++  "mass_fraction": 0.000539
++ },
++ {
++  "time_s": 25.0,
++  "x_m": 2.25,
++  "y_m": 0.2,
++  "mass_fraction": 6e-07
++ },
++ {
++  "time_s": 25.0,
++  "x_m": 2.5,
++  "y_m": 0.2,
++  "mass_fraction": 0.0
++ },
++ {
++  "time_s": 25.0,
++  "x_m": 2.75,
++  "y_m": 0.2,
++  "mass_fraction": 0.0
++ },
++ {
++  "time_s": 25.0,
++  "x_m": 3.0,
++  "y_m": 0.2,
++  "mass_fraction": 0.0
++ },
++ {
++  "time_s": 25.0,
++  "x_m": 3.25,
++  "y_m": 0.2,
++  "mass_fraction": 0.0
++ },
++ {
++  "time_s": 27.777778,
++  "x_m": 1.0,
++  "y_m": 0.2,
++  "mass_fraction": 0.0636047
++ },
++ {
++  "time_s": 27.777778,
++  "x_m": 1.25,
++  "y_m": 0.2,
++  "mass_fraction": 0.3384626
++ },
++ {
++  "time_s": 27.777778,
++  "x_m": 1.5,
++  "y_m": 0.2,
++  "mass_fraction": 0.2587295
++ },
++ {
++  "time_s": 27.777778,
++  "x_m": 1.75,
++  "y_m": 0.2,
++  "mass_fraction": 0.0678178
++ },
++ {
++  "time_s": 27.777778,
++  "x_m": 2.0,
++  "y_m": 0.2,
++  "mass_fraction": 0.0028604
++ },
++ {
++  "time_s": 27.777778,
++  "x_m": 2.25,
++  "y_m": 0.2,
++  "mass_fraction": 1.15e-05
++ },
++ {
++  "time_s": 27.777778,
++  "x_m": 2.5,
++  "y_m": 0.2,
++  "mass_fraction": 0.0
++ },
++ {
++  "time_s": 27.777778,
++  "x_m": 2.75,
++  "y_m": 0.2,
++  "mass_fraction": 0.0
++ },
++ {
++  "time_s": 27.777778,
++  "x_m": 3.0,
++  "y_m": 0.2,
++  "mass_fraction": 0.0
++ },
++ {
++  "time_s": 27.777778,
++  "x_m": 3.25,
++  "y_m": 0.2,
++  "mass_fraction": 0.0
++ },
++ {
++  "time_s": 30.555556,
++  "x_m": 1.0,
++  "y_m": 0.2,
++  "mass_fraction": 0.06618
++ },
++ {
++  "time_s": 30.555556,
++  "x_m": 1.25,
++  "y_m": 0.2,
++  "mass_fraction": 0.3324171
++ },
++ {
++  "time_s": 30.555556,
++  "x_m": 1.5,
++  "y_m": 0.2,
++  "mass_fraction": 0.2744079
++ },
++ {
++  "time_s": 30.555556,
++  "x_m": 1.75,
++  "y_m": 0.2,
++  "mass_fraction": 0.1066889
++ },
++ {
++  "time_s": 30.555556,
++  "x_m": 2.0,
++  "y_m": 0.2,
++  "mass_fraction": 0.0094514
++ },
++ {
++  "time_s": 30.555556,
++  "x_m": 2.25,
++  "y_m": 0.2,
++  "mass_fraction": 0.0001093
++ },
++ {
++  "time_s": 30.555556,
++  "x_m": 2.5,
++  "y_m": 0.2,
++  "mass_fraction": 1e-07
++ },
++ {
++  "time_s": 30.555556,
++  "x_m": 2.75,
++  "y_m": 0.2,
++  "mass_fraction": 0.0
++ },
++ {
++  "time_s": 30.555556,
++  "x_m": 3.0,
++  "y_m": 0.2,
++  "mass_fraction": 0.0
++ },
++ {
++  "time_s": 30.555556,
++  "x_m": 3.25,
++  "y_m": 0.2,
++  "mass_fraction": 0.0
++ },
++ {
++  "time_s": 33.333333,
++  "x_m": 1.0,
++  "y_m": 0.2,
++  "mass_fraction": 0.067635
++ },
++ {
++  "time_s": 33.333333,
++  "x_m": 1.25,
++  "y_m": 0.2,
++  "mass_fraction": 0.3324928
++ },
++ {
++  "time_s": 33.333333,
++  "x_m": 1.5,
++  "y_m": 0.2,
++  "mass_fraction": 0.2786373
++ },
++ {
++  "time_s": 33.333333,
++  "x_m": 1.75,
++  "y_m": 0.2,
++  "mass_fraction": 0.143421
++ },
++ {
++  "time_s": 33.333333,
++  "x_m": 2.0,
++  "y_m": 0.2,
++  "mass_fraction": 0.0225879
++ },
++ {
++  "time_s": 33.333333,
++  "x_m": 2.25,
++  "y_m": 0.2,
++  "mass_fraction": 0.0006145
++ },
++ {
++  "time_s": 33.333333,
++  "x_m": 2.5,
++  "y_m": 0.2,
++  "mass_fraction": 2.1e-06
++ },
++ {
++  "time_s": 33.333333,
++  "x_m": 2.75,
++  "y_m": 0.2,
++  "mass_fraction": 0.0
++ },
++ {
++  "time_s": 33.333333,
++  "x_m": 3.0,
++  "y_m": 0.2,
++  "mass_fraction": 0.0
++ },
++ {
++  "time_s": 33.333333,
++  "x_m": 3.25,
++  "y_m": 0.2,
++  "mass_fraction": 0.0
++ },
++ {
++  "time_s": 36.111111,
++  "x_m": 1.0,
++  "y_m": 0.2,
++  "mass_fraction": 0.0682125
++ },
++ {
++  "time_s": 36.111111,
++  "x_m": 1.25,
++  "y_m": 0.2,
++  "mass_fraction": 0.3352415
++ },
++ {
++  "time_s": 36.111111,
++  "x_m": 1.5,
++  "y_m": 0.2,
++  "mass_fraction": 0.2771114
++ },
++ {
++  "time_s": 36.111111,
++  "x_m": 1.75,
++  "y_m": 0.2,
++  "mass_fraction": 0.1730235
++ },
++ {
++  "time_s": 36.111111,
++  "x_m": 2.0,
++  "y_m": 0.2,
++  "mass_fraction": 0.042662
++ },
++ {
++  "time_s": 36.111111,
++  "x_m": 2.25,
++  "y_m": 0.2,
++  "mass_fraction": 0.0023339
++ },
++ {
++  "time_s": 36.111111,
++  "x_m": 2.5,
++  "y_m": 0.2,
++  "mass_fraction": 1.98e-05
++ },
++ {
++  "time_s": 36.111111,
++  "x_m": 2.75,
++  "y_m": 0.2,
++  "mass_fraction": 0.0
++ },
++ {
++  "time_s": 36.111111,
++  "x_m": 3.0,
++  "y_m": 0.2,
++  "mass_fraction": 0.0
++ },
++ {
++  "time_s": 36.111111,
++  "x_m": 3.25,
++  "y_m": 0.2,
++  "mass_fraction": 0.0
++ },
++ {
++  "time_s": 38.888889,
++  "x_m": 1.0,
++  "y_m": 0.2,
++  "mass_fraction": 0.0684187
++ },
++ {
++  "time_s": 38.888889,
++  "x_m": 1.25,
++  "y_m": 0.2,
++  "mass_fraction": 0.338124
++ },
++ {
++  "time_s": 38.888889,
++  "x_m": 1.5,
++  "y_m": 0.2,
++  "mass_fraction": 0.2746571
++ },
++ {
++  "time_s": 38.888889,
++  "x_m": 1.75,
++  "y_m": 0.2,
++  "mass_fraction": 0.1934582
++ },
++ {
++  "time_s": 38.888889,
++  "x_m": 2.0,
++  "y_m": 0.2,
++  "mass_fraction": 0.0675456
++ },
++ {
++  "time_s": 38.888889,
++  "x_m": 2.25,
++  "y_m": 0.2,
++  "mass_fraction": 0.0065574
++ },
++ {
++  "time_s": 38.888889,
++  "x_m": 2.5,
++  "y_m": 0.2,
++  "mass_fraction": 0.0001202
++ },
++ {
++  "time_s": 38.888889,
++  "x_m": 2.75,
++  "y_m": 0.2,
++  "mass_fraction": 3e-07
++ },
++ {
++  "time_s": 38.888889,
++  "x_m": 3.0,
++  "y_m": 0.2,
++  "mass_fraction": 0.0
++ },
++ {
++  "time_s": 38.888889,
++  "x_m": 3.25,
++  "y_m": 0.2,
++  "mass_fraction": 0.0
++ },
++ {
++  "time_s": 41.666667,
++  "x_m": 1.0,
++  "y_m": 0.2,
++  "mass_fraction": 0.0685867
++ },
++ {
++  "time_s": 41.666667,
++  "x_m": 1.25,
++  "y_m": 0.2,
++  "mass_fraction": 0.3402544
++ },
++ {
++  "time_s": 41.666667,
++  "x_m": 1.5,
++  "y_m": 0.2,
++  "mass_fraction": 0.2736611
++ },
++ {
++  "time_s": 41.666667,
++  "x_m": 1.75,
++  "y_m": 0.2,
++  "mass_fraction": 0.20537
++ },
++ {
++  "time_s": 41.666667,
++  "x_m": 2.0,
++  "y_m": 0.2,
++  "mass_fraction": 0.0937379
++ },
++ {
++  "time_s": 41.666667,
++  "x_m": 2.25,
++  "y_m": 0.2,
++  "mass_fraction": 0.0146009
++ },
++ {
++  "time_s": 41.666667,
++  "x_m": 2.5,
++  "y_m": 0.2,
++  "mass_fraction": 0.0005146
++ },
++ {
++  "time_s": 41.666667,
++  "x_m": 2.75,
++  "y_m": 0.2,
++  "mass_fraction": 3.3e-06
++ },
++ {
++  "time_s": 41.666667,
++  "x_m": 3.0,
++  "y_m": 0.2,
++  "mass_fraction": 0.0
++ },
++ {
++  "time_s": 41.666667,
++  "x_m": 3.25,
++  "y_m": 0.2,
++  "mass_fraction": 0.0
++ },
++ {
++  "time_s": 44.444444,
++  "x_m": 1.0,
++  "y_m": 0.2,
++  "mass_fraction": 0.0683724
++ },
++ {
++  "time_s": 44.444444,
++  "x_m": 1.25,
++  "y_m": 0.2,
++  "mass_fraction": 0.3417323
++ },
++ {
++  "time_s": 44.444444,
++  "x_m": 1.5,
++  "y_m": 0.2,
++  "mass_fraction": 0.2743825
++ },
++ {
++  "time_s": 44.444444,
++  "x_m": 1.75,
++  "y_m": 0.2,
++  "mass_fraction": 0.211126
++ },
++ {
++  "time_s": 44.444444,
++  "x_m": 2.0,
++  "y_m": 0.2,
++  "mass_fraction": 0.1178996
++ },
++ {
++  "time_s": 44.444444,
++  "x_m": 2.25,
++  "y_m": 0.2,
++  "mass_fraction": 0.0271112
++ },
++ {
++  "time_s": 44.444444,
++  "x_m": 2.5,
++  "y_m": 0.2,
++  "mass_fraction": 0.0016709
++ },
++ {
++  "time_s": 44.444444,
++  "x_m": 2.75,
++  "y_m": 0.2,
++  "mass_fraction": 2.16e-05
++ },
++ {
++  "time_s": 44.444444,
++  "x_m": 3.0,
++  "y_m": 0.2,
++  "mass_fraction": 1e-07
++ },
++ {
++  "time_s": 44.444444,
++  "x_m": 3.25,
++  "y_m": 0.2,
++  "mass_fraction": 0.0
++ },
++ {
++  "time_s": 47.222222,
++  "x_m": 1.0,
++  "y_m": 0.2,
++  "mass_fraction": 0.067714
++ },
++ {
++  "time_s": 47.222222,
++  "x_m": 1.25,
++  "y_m": 0.2,
++  "mass_fraction": 0.3427277
++ },
++ {
++  "time_s": 47.222222,
++  "x_m": 1.5,
++  "y_m": 0.2,
++  "mass_fraction": 0.2760818
++ },
++ {
++  "time_s": 47.222222,
++  "x_m": 1.75,
++  "y_m": 0.2,
++  "mass_fraction": 0.2134857
++ },
++ {
++  "time_s": 47.222222,
++  "x_m": 2.0,
++  "y_m": 0.2,
++  "mass_fraction": 0.1377366
++ },
++ {
++  "time_s": 47.222222,
++  "x_m": 2.25,
++  "y_m": 0.2,
++  "mass_fraction": 0.0436018
++ },
++ {
++  "time_s": 47.222222,
++  "x_m": 2.5,
++  "y_m": 0.2,
++  "mass_fraction": 0.0043413
++ },
++ {
++  "time_s": 47.222222,
++  "x_m": 2.75,
++  "y_m": 0.2,
++  "mass_fraction": 0.0001036
++ },
++ {
++  "time_s": 47.222222,
++  "x_m": 3.0,
++  "y_m": 0.2,
++  "mass_fraction": 5e-07
++ },
++ {
++  "time_s": 47.222222,
++  "x_m": 3.25,
++  "y_m": 0.2,
++  "mass_fraction": 0.0
++ },
++ {
++  "time_s": 50.0,
++  "x_m": 1.0,
++  "y_m": 0.2,
++  "mass_fraction": 0.0669787
++ },
++ {
++  "time_s": 50.0,
++  "x_m": 1.25,
++  "y_m": 0.2,
++  "mass_fraction": 0.3431446
++ },
++ {
++  "time_s": 50.0,
++  "x_m": 1.5,
++  "y_m": 0.2,
++  "mass_fraction": 0.2779903
++ },
++ {
++  "time_s": 50.0,
++  "x_m": 1.75,
++  "y_m": 0.2,
++  "mass_fraction": 0.2146111
++ },
++ {
++  "time_s": 50.0,
++  "x_m": 2.0,
++  "y_m": 0.2,
++  "mass_fraction": 0.1522691
++ },
++ {
++  "time_s": 50.0,
++  "x_m": 2.25,
++  "y_m": 0.2,
++  "mass_fraction": 0.0624694
++ },
++ {
++  "time_s": 50.0,
++  "x_m": 2.5,
++  "y_m": 0.2,
++  "mass_fraction": 0.0093869
++ },
++ {
++  "time_s": 50.0,
++  "x_m": 2.75,
++  "y_m": 0.2,
++  "mass_fraction": 0.0003835
++ },
++ {
++  "time_s": 50.0,
++  "x_m": 3.0,
++  "y_m": 0.2,
++  "mass_fraction": 3.7e-06
++ },
++ {
++  "time_s": 50.0,
++  "x_m": 3.25,
++  "y_m": 0.2,
++  "mass_fraction": 0.0
++ },
++ {
++  "time_s": 52.777778,
++  "x_m": 1.0,
++  "y_m": 0.2,
++  "mass_fraction": 0.0663865
++ },
++ {
++  "time_s": 52.777778,
++  "x_m": 1.25,
++  "y_m": 0.2,
++  "mass_fraction": 0.3430163
++ },
++ {
++  "time_s": 52.777778,
++  "x_m": 1.5,
++  "y_m": 0.2,
++  "mass_fraction": 0.2797086
++ },
++ {
++  "time_s": 52.777778,
++  "x_m": 1.75,
++  "y_m": 0.2,
++  "mass_fraction": 0.2156811
++ },
++ {
++  "time_s": 52.777778,
++  "x_m": 2.0,
++  "y_m": 0.2,
++  "mass_fraction": 0.161827
++ },
++ {
++  "time_s": 52.777778,
++  "x_m": 2.25,
++  "y_m": 0.2,
++  "mass_fraction": 0.0815465
++ },
++ {
++  "time_s": 52.777778,
++  "x_m": 2.5,
++  "y_m": 0.2,
++  "mass_fraction": 0.0174101
++ },
++ {
++  "time_s": 52.777778,
++  "x_m": 2.75,
++  "y_m": 0.2,
++  "mass_fraction": 0.0011409
++ },
++ {
++  "time_s": 52.777778,
++  "x_m": 3.0,
++  "y_m": 0.2,
++  "mass_fraction": 1.93e-05
++ },
++ {
++  "time_s": 52.777778,
++  "x_m": 3.25,
++  "y_m": 0.2,
++  "mass_fraction": 1e-07
++ },
++ {
++  "time_s": 55.555556,
++  "x_m": 1.0,
++  "y_m": 0.2,
++  "mass_fraction": 0.0659437
++ },
++ {
++  "time_s": 55.555556,
++  "x_m": 1.25,
++  "y_m": 0.2,
++  "mass_fraction": 0.3426417
++ },
++ {
++  "time_s": 55.555556,
++  "x_m": 1.5,
++  "y_m": 0.2,
++  "mass_fraction": 0.2810782
++ },
++ {
++  "time_s": 55.555556,
++  "x_m": 1.75,
++  "y_m": 0.2,
++  "mass_fraction": 0.217032
++ },
++ {
++  "time_s": 55.555556,
++  "x_m": 2.0,
++  "y_m": 0.2,
++  "mass_fraction": 0.1676162
++ },
++ {
++  "time_s": 55.555556,
++  "x_m": 2.25,
++  "y_m": 0.2,
++  "mass_fraction": 0.0988733
++ },
++ {
++  "time_s": 55.555556,
++  "x_m": 2.5,
++  "y_m": 0.2,
++  "mass_fraction": 0.0284188
++ },
++ {
++  "time_s": 55.555556,
++  "x_m": 2.75,
++  "y_m": 0.2,
++  "mass_fraction": 0.0028212
++ },
++ {
++  "time_s": 55.555556,
++  "x_m": 3.0,
++  "y_m": 0.2,
++  "mass_fraction": 7.96e-05
++ },
++ {
++  "time_s": 55.555556,
++  "x_m": 3.25,
++  "y_m": 0.2,
++  "mass_fraction": 6e-07
++ },
++ {
++  "time_s": 58.333333,
++  "x_m": 1.0,
++  "y_m": 0.2,
++  "mass_fraction": 0.0656004
++ },
++ {
++  "time_s": 58.333333,
++  "x_m": 1.25,
++  "y_m": 0.2,
++  "mass_fraction": 0.3423377
++ },
++ {
++  "time_s": 58.333333,
++  "x_m": 1.5,
++  "y_m": 0.2,
++  "mass_fraction": 0.2820309
++ },
++ {
++  "time_s": 58.333333,
++  "x_m": 1.75,
++  "y_m": 0.2,
++  "mass_fraction": 0.2185667
++ },
++ {
++  "time_s": 58.333333,
++  "x_m": 2.0,
++  "y_m": 0.2,
++  "mass_fraction": 0.1710555
++ },
++ {
++  "time_s": 58.333333,
++  "x_m": 2.25,
++  "y_m": 0.2,
++  "mass_fraction": 0.1131936
++ },
++ {
++  "time_s": 58.333333,
++  "x_m": 2.5,
++  "y_m": 0.2,
++  "mass_fraction": 0.0417318
++ },
++ {
++  "time_s": 58.333333,
++  "x_m": 2.75,
++  "y_m": 0.2,
++  "mass_fraction": 0.0059643
++ },
++ {
++  "time_s": 58.333333,
++  "x_m": 3.0,
++  "y_m": 0.2,
++  "mass_fraction": 0.0002656
++ },
++ {
++  "time_s": 58.333333,
++  "x_m": 3.25,
++  "y_m": 0.2,
++  "mass_fraction": 3.3e-06
++ },
++ {
++  "time_s": 61.111111,
++  "x_m": 1.0,
++  "y_m": 0.2,
++  "mass_fraction": 0.0652993
++ },
++ {
++  "time_s": 61.111111,
++  "x_m": 1.25,
++  "y_m": 0.2,
++  "mass_fraction": 0.3422326
++ },
++ {
++  "time_s": 61.111111,
++  "x_m": 1.5,
++  "y_m": 0.2,
++  "mass_fraction": 0.2825906
++ },
++ {
++  "time_s": 61.111111,
++  "x_m": 1.75,
++  "y_m": 0.2,
++  "mass_fraction": 0.2200934
++ },
++ {
++  "time_s": 61.111111,
++  "x_m": 2.0,
++  "y_m": 0.2,
++  "mass_fraction": 0.1732975
++ },
++ {
++  "time_s": 61.111111,
++  "x_m": 2.25,
++  "y_m": 0.2,
++  "mass_fraction": 0.124093
++ },
++ {
++  "time_s": 61.111111,
++  "x_m": 2.5,
++  "y_m": 0.2,
++  "mass_fraction": 0.0561651
++ },
++ {
++  "time_s": 61.111111,
++  "x_m": 2.75,
++  "y_m": 0.2,
++  "mass_fraction": 0.0110386
++ },
++ {
++  "time_s": 61.111111,
++  "x_m": 3.0,
++  "y_m": 0.2,
++  "mass_fraction": 0.0007396
++ },
++ {
++  "time_s": 61.111111,
++  "x_m": 3.25,
++  "y_m": 0.2,
++  "mass_fraction": 1.49e-05
++ },
++ {
++  "time_s": 63.888889,
++  "x_m": 1.0,
++  "y_m": 0.2,
++  "mass_fraction": 0.0650322
++ },
++ {
++  "time_s": 63.888889,
++  "x_m": 1.25,
++  "y_m": 0.2,
++  "mass_fraction": 0.3423214
++ },
++ {
++  "time_s": 63.888889,
++  "x_m": 1.5,
++  "y_m": 0.2,
++  "mass_fraction": 0.2828846
++ },
++ {
++  "time_s": 63.888889,
++  "x_m": 1.75,
++  "y_m": 0.2,
++  "mass_fraction": 0.2214504
++ },
++ {
++  "time_s": 63.888889,
++  "x_m": 2.0,
++  "y_m": 0.2,
++  "mass_fraction": 0.1750383
++ },
++ {
++  "time_s": 63.888889,
++  "x_m": 2.25,
++  "y_m": 0.2,
++  "mass_fraction": 0.1318465
++ },
++ {
++  "time_s": 63.888889,
++  "x_m": 2.5,
++  "y_m": 0.2,
++  "mass_fraction": 0.0703871
++ },
++ {
++  "time_s": 63.888889,
++  "x_m": 2.75,
++  "y_m": 0.2,
++  "mass_fraction": 0.0182458
++ },
++ {
++  "time_s": 63.888889,
++  "x_m": 3.0,
++  "y_m": 0.2,
++  "mass_fraction": 0.0017621
++ },
++ {
++  "time_s": 63.888889,
++  "x_m": 3.25,
++  "y_m": 0.2,
++  "mass_fraction": 5.49e-05
++ },
++ {
++  "time_s": 66.666667,
++  "x_m": 1.0,
++  "y_m": 0.2,
++  "mass_fraction": 0.0648036
++ },
++ {
++  "time_s": 66.666667,
++  "x_m": 1.25,
++  "y_m": 0.2,
++  "mass_fraction": 0.3425447
++ },
++ {
++  "time_s": 66.666667,
++  "x_m": 1.5,
++  "y_m": 0.2,
++  "mass_fraction": 0.2830782
++ },
++ {
++  "time_s": 66.666667,
++  "x_m": 1.75,
++  "y_m": 0.2,
++  "mass_fraction": 0.222541
++ },
++ {
++  "time_s": 66.666667,
++  "x_m": 2.0,
++  "y_m": 0.2,
++  "mass_fraction": 0.1765886
++ },
++ {
++  "time_s": 66.666667,
++  "x_m": 2.25,
++  "y_m": 0.2,
++  "mass_fraction": 0.1371311
++ },
++ {
++  "time_s": 66.666667,
++  "x_m": 2.5,
++  "y_m": 0.2,
++  "mass_fraction": 0.0832765
++ },
++ {
++  "time_s": 66.666667,
++  "x_m": 2.75,
++  "y_m": 0.2,
++  "mass_fraction": 0.0273996
++ },
++ {
++  "time_s": 66.666667,
++  "x_m": 3.0,
++  "y_m": 0.2,
++  "mass_fraction": 0.0036692
++ },
++ {
++  "time_s": 66.666667,
++  "x_m": 3.25,
++  "y_m": 0.2,
++  "mass_fraction": 0.00017
++ },
++ {
++  "time_s": 69.444444,
++  "x_m": 1.0,
++  "y_m": 0.2,
++  "mass_fraction": 0.0645901
++ },
++ {
++  "time_s": 69.444444,
++  "x_m": 1.25,
++  "y_m": 0.2,
++  "mass_fraction": 0.3428628
++ },
++ {
++  "time_s": 69.444444,
++  "x_m": 1.5,
++  "y_m": 0.2,
++  "mass_fraction": 0.2833019
++ },
++ {
++  "time_s": 69.444444,
++  "x_m": 1.75,
++  "y_m": 0.2,
++  "mass_fraction": 0.2233463
++ },
++ {
++  "time_s": 69.444444,
++  "x_m": 2.0,
++  "y_m": 0.2,
++  "mass_fraction": 0.1780269
++ },
++ {
++  "time_s": 69.444444,
++  "x_m": 2.25,
++  "y_m": 0.2,
++  "mass_fraction": 0.1407176
++ },
++ {
++  "time_s": 69.444444,
++  "x_m": 2.5,
++  "y_m": 0.2,
++  "mass_fraction": 0.0941379
++ },
++ {
++  "time_s": 69.444444,
++  "x_m": 2.75,
++  "y_m": 0.2,
++  "mass_fraction": 0.0379382
++ },
++ {
++  "time_s": 69.444444,
++  "x_m": 3.0,
++  "y_m": 0.2,
++  "mass_fraction": 0.0068004
++ },
++ {
++  "time_s": 69.444444,
++  "x_m": 3.25,
++  "y_m": 0.2,
++  "mass_fraction": 0.0004516
++ },
++ {
++  "time_s": 72.222222,
++  "x_m": 1.0,
++  "y_m": 0.2,
++  "mass_fraction": 0.0643667
++ },
++ {
++  "time_s": 72.222222,
++  "x_m": 1.25,
++  "y_m": 0.2,
++  "mass_fraction": 0.3432469
++ },
++ {
++  "time_s": 72.222222,
++  "x_m": 1.5,
++  "y_m": 0.2,
++  "mass_fraction": 0.283617
++ },
++ {
++  "time_s": 72.222222,
++  "x_m": 1.75,
++  "y_m": 0.2,
++  "mass_fraction": 0.223918
++ },
++ {
++  "time_s": 72.222222,
++  "x_m": 2.0,
++  "y_m": 0.2,
++  "mass_fraction": 0.1793309
++ },
++ {
++  "time_s": 72.222222,
++  "x_m": 2.25,
++  "y_m": 0.2,
++  "mass_fraction": 0.143259
++ },
++ {
++  "time_s": 72.222222,
++  "x_m": 2.5,
++  "y_m": 0.2,
++  "mass_fraction": 0.1027467
++ },
++ {
++  "time_s": 72.222222,
++  "x_m": 2.75,
++  "y_m": 0.2,
++  "mass_fraction": 0.0490679
++ },
++ {
++  "time_s": 72.222222,
++  "x_m": 3.0,
++  "y_m": 0.2,
++  "mass_fraction": 0.0113946
++ },
++ {
++  "time_s": 72.222222,
++  "x_m": 3.25,
++  "y_m": 0.2,
++  "mass_fraction": 0.0010497
++ },
++ {
++  "time_s": 75.0,
++  "x_m": 1.0,
++  "y_m": 0.2,
++  "mass_fraction": 0.064126
++ },
++ {
++  "time_s": 75.0,
++  "x_m": 1.25,
++  "y_m": 0.2,
++  "mass_fraction": 0.343662
++ },
++ {
++  "time_s": 75.0,
++  "x_m": 1.5,
++  "y_m": 0.2,
++  "mass_fraction": 0.2840331
++ },
++ {
++  "time_s": 75.0,
++  "x_m": 1.75,
++  "y_m": 0.2,
++  "mass_fraction": 0.2243466
++ },
++ {
++  "time_s": 75.0,
++  "x_m": 2.0,
++  "y_m": 0.2,
++  "mass_fraction": 0.1804552
++ },
++ {
++  "time_s": 75.0,
++  "x_m": 2.25,
++  "y_m": 0.2,
++  "mass_fraction": 0.1452017
++ },
++ {
++  "time_s": 75.0,
++  "x_m": 2.5,
++  "y_m": 0.2,
++  "mass_fraction": 0.109254
++ },
++ {
++  "time_s": 75.0,
++  "x_m": 2.75,
++  "y_m": 0.2,
++  "mass_fraction": 0.0599601
++ },
++ {
++  "time_s": 75.0,
++  "x_m": 3.0,
++  "y_m": 0.2,
++  "mass_fraction": 0.0174961
++ },
++ {
++  "time_s": 75.0,
++  "x_m": 3.25,
++  "y_m": 0.2,
++  "mass_fraction": 0.0021697
++ },
++ {
++  "time_s": 77.777778,
++  "x_m": 1.0,
++  "y_m": 0.2,
++  "mass_fraction": 0.0638707
++ },
++ {
++  "time_s": 77.777778,
++  "x_m": 1.25,
++  "y_m": 0.2,
++  "mass_fraction": 0.3440716
++ },
++ {
++  "time_s": 77.777778,
++  "x_m": 1.5,
++  "y_m": 0.2,
++  "mass_fraction": 0.2845374
++ },
++ {
++  "time_s": 77.777778,
++  "x_m": 1.75,
++  "y_m": 0.2,
++  "mass_fraction": 0.224724
++ },
++ {
++  "time_s": 77.777778,
++  "x_m": 2.0,
++  "y_m": 0.2,
++  "mass_fraction": 0.1813755
++ },
++ {
++  "time_s": 77.777778,
++  "x_m": 2.25,
++  "y_m": 0.2,
++  "mass_fraction": 0.1467988
++ },
++ {
++  "time_s": 77.777778,
++  "x_m": 2.5,
++  "y_m": 0.2,
++  "mass_fraction": 0.1140303
++ },
++ {
++  "time_s": 77.777778,
++  "x_m": 2.75,
++  "y_m": 0.2,
++  "mass_fraction": 0.0699285
++ },
++ {
++  "time_s": 77.777778,
++  "x_m": 3.0,
++  "y_m": 0.2,
++  "mass_fraction": 0.0249115
++ },
++ {
++  "time_s": 77.777778,
++  "x_m": 3.25,
++  "y_m": 0.2,
++  "mass_fraction": 0.0040446
++ },
++ {
++  "time_s": 80.555556,
++  "x_m": 1.0,
++  "y_m": 0.2,
++  "mass_fraction": 0.0636073
++ },
++ {
++  "time_s": 80.555556,
++  "x_m": 1.25,
++  "y_m": 0.2,
++  "mass_fraction": 0.3444554
++ },
++ {
++  "time_s": 80.555556,
++  "x_m": 1.5,
++  "y_m": 0.2,
++  "mass_fraction": 0.2851084
++ },
++ {
++  "time_s": 80.555556,
++  "x_m": 1.75,
++  "y_m": 0.2,
++  "mass_fraction": 0.2251159
++ },
++ {
++  "time_s": 80.555556,
++  "x_m": 2.0,
++  "y_m": 0.2,
++  "mass_fraction": 0.1821037
++ },
++ {
++  "time_s": 80.555556,
++  "x_m": 2.25,
++  "y_m": 0.2,
++  "mass_fraction": 0.1481664
++ },
++ {
++  "time_s": 80.555556,
++  "x_m": 2.5,
++  "y_m": 0.2,
++  "mass_fraction": 0.1175134
++ },
++ {
++  "time_s": 80.555556,
++  "x_m": 2.75,
++  "y_m": 0.2,
++  "mass_fraction": 0.0785356
++ },
++ {
++  "time_s": 80.555556,
++  "x_m": 3.0,
++  "y_m": 0.2,
++  "mass_fraction": 0.033236
++ },
++ {
++  "time_s": 80.555556,
++  "x_m": 3.25,
++  "y_m": 0.2,
++  "mass_fraction": 0.0068837
++ },
++ {
++  "time_s": 83.333333,
++  "x_m": 1.0,
++  "y_m": 0.2,
++  "mass_fraction": 0.0633401
++ },
++ {
++  "time_s": 83.333333,
++  "x_m": 1.25,
++  "y_m": 0.2,
++  "mass_fraction": 0.3448108
++ },
++ {
++  "time_s": 83.333333,
++  "x_m": 1.5,
++  "y_m": 0.2,
++  "mass_fraction": 0.285721
++ },
++ {
++  "time_s": 83.333333,
++  "x_m": 1.75,
++  "y_m": 0.2,
++  "mass_fraction": 0.2255571
++ },
++ {
++  "time_s": 83.333333,
++  "x_m": 2.0,
++  "y_m": 0.2,
++  "mass_fraction": 0.182683
++ },
++ {
++  "time_s": 83.333333,
++  "x_m": 2.25,
++  "y_m": 0.2,
++  "mass_fraction": 0.1493441
++ },
++ {
++  "time_s": 83.333333,
++  "x_m": 2.5,
++  "y_m": 0.2,
++  "mass_fraction": 0.1200998
++ },
++ {
++  "time_s": 83.333333,
++  "x_m": 2.75,
++  "y_m": 0.2,
++  "mass_fraction": 0.0856134
++ },
++ {
++  "time_s": 83.333333,
++  "x_m": 3.0,
++  "y_m": 0.2,
++  "mass_fraction": 0.0419417
++ },
++ {
++  "time_s": 83.333333,
++  "x_m": 3.25,
++  "y_m": 0.2,
++  "mass_fraction": 0.0108123
++ }
++]
+\ No newline at end of file
+diff --git a/gas_dispersion.py b/gas_dispersion.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..fc9f1517ee1bae89eec42a6155c41c15cc789db5
+--- /dev/null
++++ b/gas_dispersion.py
+@@ -0,0 +1,695 @@
++"""Methane dispersion in a ventilated roadway, with ensemble data assimilation.
++
++This module ports the data-calibrated gas concentration prediction (DC-GCP)
++model of Jitao Cai (https://github.com/caijt961117/DC-GCP-model, MIT licence)
++and runs without PERD. A lattice Boltzmann solver (D2Q9 for the air, D2Q5 for
++the methane mass fraction, Smagorinsky closure and buoyancy) moves a leak
++through a two-dimensional roadway. An ensemble Kalman filter then estimates
++the leak rate, the injection velocity of the source, from sensor readings.
++
++The solver in ``LBMDA/lbmSolver.py`` holds one simulation per object. Here a
++batch of members shares one set of Taichi fields, so that the ensemble, the
++run without assimilation and the synthetic truth advance in one kernel call.
++The arithmetic of a cell is the same as in the original, in 32-bit floats.
++
++The original stops at one resolution, 20 cells per 0.1 m. Coarser grids are
++allowed here, with the time step, the velocities and the gravity scaled so
++that the physical problem stays the same.
++"""
++
++
++import base64
++import concurrent.futures
++import math
++import struct
++import threading
++import zlib
++from dataclasses import dataclass, field, replace
++from typing import Iterator, Sequence
++
++import numpy as np
++
++# ----------------------------------------------------------------- physics
++TAU = 0.51  # relaxation time of the air, lattice units
++CHARACTERISTIC_LENGTH = 0.1  # m
++KINEMATIC_VISCOSITY = 1.5e-5  # m2/s
++DIFFUSION_COEFFICIENT = 2.2e-5  # m2/s
++REFERENCE_RESOLUTION = 20  # cells per 0.1 m in the original
++REFERENCE_GRAVITY = 0.001  # lattice gravity of the original at its resolution
++METHANE_RATIO = 0.71  # density of methane relative to air
++
++# Source and sensors of the original, in metres.
++SOURCE_BOX = (1.0, 1.05, 0.005, 0.025)  # left, right, bottom, top
++SENSOR_X = tuple(1.0 + 0.25 * k for k in range(10))  # 1.00 to 3.25 m
++SENSOR_Y = 0.2
++# Extra sensors that the filter never sees, for held-out scoring.
++HELD_OUT_X = tuple(1.125 + 0.25 * k for k in range(10))
++HELD_OUT_Y = 0.1
++
++
++@dataclass(frozen=True)
++class Grid:
++    """The lattice of a roadway, from the unit conversion of ``LBMDA/convertor.py``.
++
++    :math:`\\Delta x = L_c / r` and :math:`\\Delta t = (\\tau - 1/2)\\,\\Delta x^2 / (3\\nu)`, where :math:`L_c` is the characteristic length of 0.1 m, :math:`r` the resolution, :math:`\\tau` the relaxation time and :math:`\\nu` the kinematic viscosity of air.
++    """
++
++    length: float = 5.0  # m
++    height: float = 0.5  # m
++    resolution: int = REFERENCE_RESOLUTION
++
++    @property
++    def dx(self) -> float:
++        return CHARACTERISTIC_LENGTH / self.resolution
++
++    @property
++    def dt(self) -> float:
++        return (TAU - 0.5) / 3 * self.dx * self.dx / KINEMATIC_VISCOSITY
++
++    @property
++    def velocity_unit(self) -> float:
++        return self.dx / self.dt
++
++    @property
++    def nx(self) -> int:
++        return round(self.length / self.dx)
++
++    @property
++    def ny(self) -> int:
++        return round(self.height / self.dx)
++
++    @property
++    def niu(self) -> float:
++        return KINEMATIC_VISCOSITY / (self.dx * self.dx / self.dt)
++
++    @property
++    def diffusion(self) -> float:
++        return DIFFUSION_COEFFICIENT / (self.dx * self.dx / self.dt)
++
++    @property
++    def gravity(self) -> float:
++        """Lattice gravity, scaled from the original so that the physical buoyancy stays fixed."""
++        reference = Grid(self.length, self.height, REFERENCE_RESOLUTION)
++        return REFERENCE_GRAVITY * (self.dt / reference.dt) ** 2 * reference.dx / self.dx
++
++    def lattice_velocity(self, metres_per_second: float) -> float:
++        return metres_per_second / self.velocity_unit
++
++    def cell(self, x: float, y: float) -> tuple[int, int]:
++        return round(x / self.dx), round(y / self.dx)
++
++    def source(self) -> tuple[int, int, int, int]:
++        left, right, bottom, top = SOURCE_BOX
++        return round(left / self.dx), round(right / self.dx), max(1, round(bottom / self.dx)), max(1, round(top / self.dx))
++
++    def check(self) -> None:
++        if not 5 <= self.resolution <= 40:
++            raise ValueError(f"resolution must lie between 5 and 40 cells per 0.1 m, not {self.resolution}.")
++        if not 1.5 <= self.length <= 20:
++            raise ValueError(f"length must lie between 1.5 and 20 m, not {self.length}.")
++        if not 0.1 <= self.height <= 2:
++            raise ValueError(f"height must lie between 0.1 and 2 m, not {self.height}.")
++
++
++# ----------------------------------------------------------------- Taichi
++_TI_LOCK = threading.Lock()
++_TI_READY = False
++#: Taichi compiles only on the thread that started it, so all Taichi work runs on this one thread.
++EXECUTOR = concurrent.futures.ThreadPoolExecutor(max_workers=1, thread_name_prefix="taichi")
++
++
++def on_taichi_thread(fn, *args, **kwargs):
++    """Call ``fn`` on the Taichi thread and return its result."""
++    return EXECUTOR.submit(fn, *args, **kwargs).result()
++
++
++def _taichi():
++    """Import Taichi and start its CPU backend once per process."""
++    global _TI_READY
++    import taichi as ti
++
++    if not _TI_READY:
++        ti.init(arch=ti.cpu, default_fp=ti.f32, offline_cache=False, log_level=ti.WARN)
++        _TI_READY = True
++    return ti
++
++
++def _build_kernels(ti):
++    """The kernels of ``LBMDA/lbmSolver.py``, with a member index in front of the cell."""
++    tm = ti.math
++    W9 = ti.types.vector(9, ti.f32)(4, 1, 1, 1, 1, 1 / 4, 1 / 4, 1 / 4, 1 / 4) / 9.0
++    E9 = ti.types.matrix(9, 2, ti.i32)([0, 0], [1, 0], [0, 1], [-1, 0], [0, -1], [1, 1], [-1, 1], [-1, -1], [1, -1])
++    W5 = ti.types.vector(5, ti.f32)(2, 1, 1, 1, 1) / 6.0
++    E5 = ti.types.matrix(5, 2, ti.i32)([0, 0], [1, 0], [0, 1], [-1, 0], [0, -1])
++
++    @ti.func
++    def f_eq(s: ti.template(), m, i, j):
++        eu = E9 @ s.vel[m, i, j]
++        uv = tm.dot(s.vel[m, i, j], s.vel[m, i, j])
++        return W9 * s.rho[m, i, j] * (1 + 3 * eu + 4.5 * eu * eu - 1.5 * uv)
++
++    @ti.func
++    def f_eq_scalar(s: ti.template(), m, i, j):
++        eu = E5 @ s.vel[m, i, j]
++        return W5 * s.Y[m, i, j] * (1 + 3 * eu)
++
++    @ti.kernel
++    def init(s: ti.template()):
++        for m, i, j in s.rho:
++            s.vel[m, i, j] = [0.0, 0.0]
++            s.rho[m, i, j] = 1.0
++            s.Y[m, i, j] = 0.0
++            s.F[m, i, j] = ti.Vector([0.0] * 9)
++        for m, i, j in s.rho:
++            s.f_old[m, i, j] = f_eq(s, m, i, j)
++            s.f_new[m, i, j] = s.f_old[m, i, j]
++            s.fs_old[m, i, j] = f_eq_scalar(s, m, i, j)
++            s.fs_new[m, i, j] = s.fs_old[m, i, j]
++            s.inv_tau_eff[m, i, j] = s.inv_tau
++            s.inv_tau_eff_s[m, i, j] = s.inv_tau_scalar
++
++    @ti.kernel
++    def buoyancy(s: ti.template()):
++        g = tm.vec2(0.0, -s.gravity)
++        for m, i, j in ti.ndrange(s.members, (1, s.nx - 1), (1, s.ny - 1)):
++            for k in ti.static(range(9)):
++                e_k = tm.vec2([E9[k, 0], E9[k, 1]])
++                product = e_k * s.vel[m, i, j]
++                force = (1 - 0.5 * s.inv_tau_eff[m, i, j]) * W9[k] * (3 * (e_k - s.vel[m, i, j]) + 9 * product * e_k) * (
++                    (s.Y[m, i, j] * METHANE_RATIO + (1 - s.Y[m, i, j]) * 1) - 1
++                ) * g
++                s.F[m, i, j][k] = tm.dot(force, g)
++
++    @ti.kernel
++    def turbulence(s: ti.template()):
++        """Smagorinsky closure of the original, kept with its constants."""
++        for m, i, j in ti.ndrange(s.members, (1, s.nx - 1), (1, s.ny - 1)):
++            p0 = 0.0
++            p1 = 0.0
++            p2 = 0.0
++            for q in ti.static(range(9)):
++                p0 += E9[q, 0] * E9[q, 0] * s.f_old[m, i, j][q]
++            p0 -= s.rho[m, i, j] * s.vel[m, i, j][0] * s.vel[m, i, j][0]
++            p0 -= 1.0 / 3 * (s.rho[m, i, j] - 1)
++            for q in ti.static(range(9)):
++                p1 += E9[q, 0] * E9[q, 1] * s.f_old[m, i, j][q]
++            p1 -= s.rho[m, i, j] * s.vel[m, i, j][0] * s.vel[m, i, j][1]
++            for q in ti.static(range(9)):
++                p2 += E9[q, 1] * E9[q, 1] * s.f_old[m, i, j][q]
++            p2 -= s.rho[m, i, j] * s.vel[m, i, j][1] * s.vel[m, i, j][1]
++            p2 -= 1.0 / 3 * (s.rho[m, i, j] - 1)
++            norm = ti.sqrt(p0 * p0 + 2.0 * p1 * p1 + p2 * p2)
++            pre = 0.16 * 0.16 * 3 * 3 * 2 * 1
++            tau_mol = 1 / s.tau
++            nu_t = 1 / 6 * (ti.sqrt(tau_mol * tau_mol + pre / s.rho[m, i, j] * norm) - tau_mol)
++            s.inv_tau_eff[m, i, j] = 1 / (tau_mol + 3 * nu_t)
++            s.inv_tau_eff_s[m, i, j] = 1 / (s.tau_scalar + nu_t / 0.1 * 3)
++
++    @ti.kernel
++    def collide_and_stream(s: ti.template()):
++        for m, i, j in ti.ndrange(s.members, (1, s.nx - 1), (1, s.ny - 1)):
++            for k in ti.static(range(9)):
++                ip = i - E9[k, 0]
++                jp = j - E9[k, 1]
++                feq = f_eq(s, m, ip, jp)
++                w = s.inv_tau_eff[m, i, j]
++                s.f_new[m, i, j][k] = (1 - w) * s.f_old[m, ip, jp][k] + feq[k] * w + s.F[m, ip, jp][k]
++
++    @ti.kernel
++    def update_macro(s: ti.template()):
++        g = tm.vec2(0.0, -s.gravity)
++        for m, i, j in ti.ndrange(s.members, (1, s.nx - 1), (1, s.ny - 1)):
++            rho = 0.0
++            vel = tm.vec2(0.0, 0.0)
++            for k in ti.static(range(9)):
++                s.f_old[m, i, j][k] = s.f_new[m, i, j][k]
++                rho += s.f_new[m, i, j][k]
++                vel += tm.vec2(E9[k, 0], E9[k, 1]) * s.f_new[m, i, j][k]
++            vel += 0.5 * ((s.Y[m, i, j] * METHANE_RATIO + (1 - s.Y[m, i, j]) * 1) - 1) * g
++            s.rho[m, i, j] = rho
++            s.vel[m, i, j] = vel / rho
++
++    @ti.kernel
++    def collide_and_stream_scalar(s: ti.template()):
++        for m, i, j in ti.ndrange(s.members, (1, s.nx - 1), (1, s.ny - 1)):
++            for k in ti.static(range(5)):
++                ip = i - E5[k, 0]
++                jp = j - E5[k, 1]
++                feq = f_eq_scalar(s, m, ip, jp)
++                w = s.inv_tau_eff_s[m, i, j]
++                s.fs_new[m, i, j][k] = (1 - w) * s.fs_old[m, ip, jp][k] + feq[k] * w
++
++    @ti.kernel
++    def update_macro_scalar(s: ti.template()):
++        for m, i, j in ti.ndrange(s.members, (1, s.nx - 1), (1, s.ny - 1)):
++            y = 0.0
++            for k in ti.static(range(5)):
++                s.fs_old[m, i, j][k] = s.fs_new[m, i, j][k]
++                y += s.fs_new[m, i, j][k]
++            s.Y[m, i, j] = y
++
++    @ti.func
++    def bc_core(s: ti.template(), m, kind, value, ibc, jbc, inb, jnb):
++        if kind == 0:  # Dirichlet
++            s.vel[m, ibc, jbc] = value
++            s.Y[m, ibc, jbc] = 0.0
++        else:  # Neumann
++            s.vel[m, ibc, jbc] = s.vel[m, inb, jnb]
++            s.Y[m, ibc, jbc] = s.Y[m, inb, jnb]
++        s.rho[m, ibc, jbc] = s.rho[m, inb, jnb]
++        s.f_old[m, ibc, jbc] = f_eq(s, m, ibc, jbc) - f_eq(s, m, inb, jnb) + s.f_old[m, inb, jnb]
++
++    @ti.kernel
++    def apply_bc(s: ti.template()):
++        # The original: [left, top, right, bottom] = [inlet, wall, outlet, wall].
++        for m, j in ti.ndrange(s.members, (1, s.ny - 1)):
++            bc_core(s, m, 0, tm.vec2(s.inlet[m], 0.0), 0, j, 1, j)
++            bc_core(s, m, 1, tm.vec2(0.0, 0.0), s.nx - 1, j, s.nx - 2, j)
++        for m, i in ti.ndrange(s.members, s.nx):
++            bc_core(s, m, 0, tm.vec2(0.0, 0.0), i, s.ny - 1, i, s.ny - 2)
++            bc_core(s, m, 0, tm.vec2(0.0, 0.0), i, 0, i, 1)
++
++    @ti.kernel
++    def apply_source(s: ti.template(), left: ti.i32, right: ti.i32, bottom: ti.i32, top: ti.i32):
++        for m, i in ti.ndrange(s.members, (left, right + 1)):
++            s.vel[m, i, 0] = tm.vec2(0.0, s.source[m])
++        for m, i, j in ti.ndrange(s.members, (left, right + 1), (bottom, top + 1)):
++            s.Y[m, i, j] = 1.0
++
++    return init, buoyancy, turbulence, collide_and_stream, update_macro, collide_and_stream_scalar, update_macro_scalar, apply_bc, apply_source
++
++
++_KERNELS = None
++
++
++class Batch:
++    """A batch of roadway simulations that advance together.
++
++    ``inlet`` and ``source`` hold the inlet velocity and the source velocity of
++    the members, in lattice units. The fields hold the state of the original
++    solver, with the member index first.
++    """
++
++    def __init__(self, grid: Grid, inlet: Sequence[float], source: Sequence[float], turbulence: bool = True):
++        global _KERNELS
++        ti = _taichi()
++        if _KERNELS is None:
++            _KERNELS = _build_kernels(ti)
++        self.ti, self.grid, self.use_turbulence = ti, grid, turbulence
++        self.members, self.nx, self.ny = len(inlet), grid.nx, grid.ny
++        self.tau = 3.0 * grid.niu + 0.5
++        self.inv_tau = 1.0 / self.tau
++        self.tau_scalar = 3.0 * grid.diffusion + 0.5
++        self.inv_tau_scalar = 1.0 / self.tau_scalar
++        self.gravity = grid.gravity
++        shape = (self.members, self.nx, self.ny)
++        self._builder = ti.FieldsBuilder()
++        b = self._builder
++        self.rho, self.Y = ti.field(ti.f32), ti.field(ti.f32)
++        self.inv_tau_eff, self.inv_tau_eff_s = ti.field(ti.f32), ti.field(ti.f32)
++        self.vel = ti.Vector.field(2, ti.f32)
++        self.F, self.f_old, self.f_new = (ti.Vector.field(9, ti.f32) for _ in range(3))
++        self.fs_old, self.fs_new = (ti.Vector.field(5, ti.f32) for _ in range(2))
++        for f in (self.rho, self.Y, self.inv_tau_eff, self.inv_tau_eff_s, self.vel, self.F, self.f_old, self.f_new, self.fs_old, self.fs_new):
++            b.dense(ti.ijk, shape).place(f)
++        self.inlet, self.source = ti.field(ti.f32), ti.field(ti.f32)
++        b.dense(ti.i, self.members).place(self.inlet, self.source)
++        self._tree = b.finalize()
++        self.inlet.from_numpy(np.asarray(inlet, dtype=np.float32))
++        self.set_source(source)
++        self.box = grid.source()
++        k = _KERNELS
++        k[0](self)
++        k[8](self, *self.box)
++        self.steps = 0
++
++    def set_source(self, source: Sequence[float]) -> None:
++        self.source.from_numpy(np.asarray(source, dtype=np.float32))
++
++    def step(self, count: int = 1) -> None:
++        """Advance all members, in the order of the time loop of ``LBMDA/main.py``."""
++        init, buoy, turb, cs, um, css, ums, bc, src = _KERNELS
++        for _ in range(count):
++            buoy(self)
++            if self.use_turbulence:
++                turb(self)
++            cs(self)
++            um(self)
++            css(self)
++            ums(self)
++            bc(self)
++            src(self, *self.box)
++        self.steps += count
++
++    def concentration(self) -> np.ndarray:
++        """The methane mass fraction, shaped (members, nx, ny)."""
++        return self.Y.to_numpy()
++
++    def close(self) -> None:
++        if self._tree is not None:
++            self._tree.destroy()
++            self._tree = None
++
++
++# ----------------------------------------------------------- assimilation
++def regularized_pinv(a: np.ndarray, lambda_reg: float = 1e-8) -> np.ndarray:
++    """The regularized pseudo-inverse of ``LBMDA/main.py``."""
++    return np.linalg.inv(a.T @ a + lambda_reg * np.eye(a.shape[1])) @ a.T
++
++
++@dataclass
++class Analysis:
++    """The result of one analysis of the ensemble Kalman filter."""
++
++    field_mean: np.ndarray  # analysed mass fraction, mean of the members, (nx, ny)
++    source_history: np.ndarray  # analysed source velocities, (cycles + 1, members)
++
++
++def enkf_update(
++    states: np.ndarray,
++    source_history: np.ndarray,
++    cycle: int,
++    cells: Sequence[int],
++    observed: np.ndarray,
++    rng: np.random.RandomState,
++    inflation: float = 1.05,
++    alpha: float = 0.8,
++    da_interval: int = 500,
++) -> tuple[np.ndarray, np.ndarray]:
++    """One analysis of ``LBMDA/main.py``, with its order of random draws.
++
++    ``states`` is the forecast, shaped (cells, members), ``source_history`` the source velocities of all cycles, shaped (cycles + 1, members), and ``cells`` the flat indices of the sensors. The filter augments the state with the source history and updates both with
++
++    .. math:: X^a = X^f + A_X A_Y^\\top \\left(A_Y A_Y^\\top + E E^\\top\\right)^{+} (y + E - Y^f)
++
++    where:
++
++    - :math:`X^f` is the forecast of the augmented state,
++    - :math:`A_X` and :math:`A_Y` are the deviations of the state and of the predicted readings from their means,
++    - :math:`E` is the perturbation of the readings, uniform between 0 and :math:`\\sqrt{0.002\\,\\bar y}`,
++    - :math:`y` holds the readings and :math:`Y^f` the predicted readings.
++
++    It returns the analysed states and the source history with the next cycle drawn from an AR(1) model with coefficient ``alpha``.
++    """
++    members = states.shape[1]
++    cells = np.asarray(cells)
++    observed = np.asarray(observed, dtype=float)
++    mean = states.mean(axis=1, keepdims=True)
++    states = mean + inflation * (states - mean)
++    st_mean = source_history.mean(axis=1, keepdims=True)
++    source_history = st_mean + inflation * (source_history - st_mean)
++    xf = np.vstack((states, source_history))
++    xf_dev = xf - xf.mean(axis=1, keepdims=True)
++    yf = states[cells, :]
++    yf_dev = yf - yf.mean(axis=1, keepdims=True)
++    size = len(cells)
++    ov = np.sum(observed) / size * 0.002
++    y0_error = np.sqrt(max(ov, 0.0)) * rng.rand(size, members)
++    y = observed[:, None] + y0_error
++    gain = xf_dev @ yf_dev.T @ regularized_pinv(yf_dev @ yf_dev.T + y0_error @ y0_error.T)
++    xa = xf + gain @ (y - yf)
++    n_cells = states.shape[0]
++    source = xa[n_cells:, :]
++    xa = xa[:n_cells, :]
++    for n in range(members):
++        idd = np.where(source[:, n] < 0)[0]
++        rate_negative = -np.sum(source[idd, n])
++        source[idd, n] = 1e-17
++        idd = np.where(xa[:, n] < 0)[0]
++        negative = -np.sum(xa[idd, n]) / da_interval - rate_negative
++        source[:, n] += source[:, n] / np.sum(source[:, n]) * negative
++        xa[idd, n] = 0
++    current = source[cycle, :]
++    centre = np.mean(current)
++    spread = max(math.sqrt(np.sum((current - centre) ** 2) / members), 0.0)
++    if cycle + 1 < source.shape[0]:
++        source[cycle + 1, :] = centre + alpha * (current - centre) + math.sqrt(1 - alpha**2) * rng.randn(1, members) * spread
++    return xa, source
++
++
++# --------------------------------------------------------------- the run
++@dataclass
++class Settings:
++    """A run of the filter. Velocities are in m/s and times in seconds."""
++
++    grid: Grid = field(default_factory=Grid)
++    members: int = 20
++    cycles: int = 30
++    interval_s: float = 500 * Grid().dt  # 2.78 s, 500 steps of the original
++    inlet_velocity: float = 0.015  # m/s, the model's belief
++    prior_source: float = 0.05 * Grid().velocity_unit  # 0.045 m/s, the prior mean of the original
++    prior_spread: float = 0.002 * Grid().velocity_unit  # 0.0018 m/s
++    true_inlet_velocity: float = 0.015  # m/s, the truth behind LBMDA/matrix.txt
++    true_source: float = 0.1  # m/s, the truth behind LBMDA/matrix.txt
++    inflation: float = 1.05
++    alpha: float = 0.8
++    seed: int = 0
++    turbulence: bool = True
++
++    @property
++    def interval_steps(self) -> int:
++        return max(1, round(self.interval_s / self.grid.dt))
++
++    def check(self) -> None:
++        self.grid.check()
++        checks = [
++            ("members", self.members, 3, 100),
++            ("cycles", self.cycles, 1, 200),
++            ("interval_s", self.interval_s, 0.05, 60),
++            ("inlet_velocity", self.inlet_velocity, 0.001, 0.1),
++            ("prior_source", self.prior_source, 0.001, 0.2),
++            ("prior_spread", self.prior_spread, 0.0, 0.1),
++            ("true_inlet_velocity", self.true_inlet_velocity, 0.001, 0.1),
++            ("true_source", self.true_source, 0.001, 0.2),
++            ("inflation", self.inflation, 1.0, 2.0),
++            ("alpha", self.alpha, 0.0, 1.0),
++            ("seed", self.seed, 0, 2**31 - 1),
++        ]
++        for name, value, low, high in checks:
++            if not (math.isfinite(value) and low <= value <= high):
++                raise ValueError(f"{name} must lie between {low} and {high}, not {value}.")
++        g = self.grid
++        fastest = max(self.inlet_velocity, self.true_inlet_velocity, self.prior_source + 3 * self.prior_spread, self.true_source)
++        if g.lattice_velocity(fastest) > 0.25:
++            raise ValueError(f"The velocity of {fastest} m/s is too fast for a resolution of {g.resolution}. Raise the resolution or lower the velocity.")
++
++
++@dataclass
++class Observations:
++    """Sensor readings for the filter: one set of readings per cycle.
++
++    ``points`` holds (x, y) in metres, and ``values`` the mass fractions, shaped (cycles, points).
++    """
++
++    points: list[tuple[float, float]]
++    values: np.ndarray
++
++
++FIELDS = ("time_s", "x_m", "y_m", "mass_fraction")
++
++
++def observations_of(records) -> tuple[Observations, float]:
++    """Readings from flat records with ``time_s``, ``x_m``, ``y_m`` and ``mass_fraction``.
++
++    The sensors must be the same at all times, and the times evenly spaced from the first, as in ``LBMDA/matrix.txt``. It returns the readings and the interval between them, in seconds.
++    """
++    readings: dict[float, dict[tuple[float, float], float]] = {}
++    for number, record in enumerate(records, 1):
++        if not isinstance(record, dict):
++            raise ValueError(f"Record {number} is not an object with the fields {', '.join(FIELDS)}.")
++        values = []
++        for name in FIELDS:
++            value = record.get(name)
++            if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
++                raise ValueError(f"Record {number} needs a number for {name}, not {value!r}.")
++            values.append(float(value))
++        t, x, y, v = values
++        if t <= 0:
++            raise ValueError(f"Record {number} has time_s = {t}. Times count in seconds from the start of the leak and must be positive.")
++        if not 0 <= v <= 1:
++            raise ValueError(f"Record {number} has mass_fraction = {v}. A mass fraction lies between 0 and 1.")
++        point = (round(x, 6), round(y, 6))
++        if point in readings.setdefault(t, {}):
++            raise ValueError(f"Record {number} repeats the sensor at x = {x} m, y = {y} m for time_s = {t}.")
++        readings[t][point] = v
++    if not readings:
++        raise ValueError("The file has no records. It needs a list of objects with the fields " + ", ".join(FIELDS) + ".")
++    times = sorted(readings)
++    points = sorted(readings[times[0]])
++    interval = times[0]
++    for k, t in enumerate(times, 1):
++        if sorted(readings[t]) != points:
++            raise ValueError(f"The sensors at time_s = {t} differ from those at time_s = {times[0]}. All times need the same sensors.")
++        if abs(t - k * interval) > 0.01 * interval:
++            raise ValueError(f"time_s = {t} breaks the even spacing of {interval} s set by the first time. The readings must come at {interval}, {2 * interval}, {3 * interval} s and so on.")
++    values = np.array([[readings[t][p] for p in points] for t in times])
++    return Observations([(float(x), float(y)) for x, y in points], values), interval
++
++
++def records_of(observations: Observations, interval_s: float) -> list[dict]:
++    """Flat records of readings, the inverse of :func:`observations_of`."""
++    return [
++        {"time_s": round((k + 1) * interval_s, 6), "x_m": x, "y_m": y, "mass_fraction": float(v)}
++        for k, row in enumerate(observations.values)
++        for (x, y), v in zip(observations.points, row)
++    ]
++
++
++def published_observations(path) -> Observations:
++    """The readings of ``LBMDA/matrix.txt``, ten sensors by 30 cycles."""
++    table = np.loadtxt(path)
++    return Observations([(x, SENSOR_Y) for x in SENSOR_X], table.T)
++
++
++@dataclass
++class Cycle:
++    """The scores of one cycle. RMSE values are mass fractions."""
++
++    cycle: int
++    time_s: float
++    source_mean: float  # m/s, after the analysis
++    source_spread: float
++    forecast_rmse: float  # ensemble mean before the analysis, at the sensors
++    analysis_rmse: float  # after the analysis, at the sensors
++    open_loop_rmse: float  # run without assimilation, at the sensors
++    persistence_rmse: float  # previous readings, at the sensors
++    held_out_da_rmse: float = float("nan")  # twin experiment only
++    held_out_open_rmse: float = float("nan")
++    field_da_rmse: float = float("nan")
++    field_open_rmse: float = float("nan")
++    readings: list = field(default_factory=list)  # (point, reading, forecast, analysis, open loop)
++
++
++@dataclass
++class Snapshot:
++    """Fields at the end of a run, shaped (nx, ny)."""
++
++    forecast: np.ndarray
++    open_loop: np.ndarray
++    truth: np.ndarray | None
++
++
++def rmse(a: np.ndarray, b: np.ndarray) -> float:
++    return float(np.sqrt(np.mean((np.asarray(a, float) - np.asarray(b, float)) ** 2)))
++
++
++def run_filter(settings: Settings, observations: Observations | None = None, assimilate: bool = True) -> Iterator[Cycle | Snapshot]:
++    """Run the ensemble, the run without assimilation and, without ``observations``, a synthetic truth.
++
++    Without ``observations`` the run is a twin experiment, in which a truth with the true inlet and source velocities provides the readings at the ten sensors of the original. The filter never sees the ten held-out sensors at 0.1 m height or the rest of the field, which score it on unseen data. It yields one :class:`Cycle` per analysis and a :class:`Snapshot` at the end.
++    """
++    settings.check()
++    g = settings.grid
++    twin = observations is None
++    if twin:
++        if max(SENSOR_X) >= g.length - g.dx:
++            raise ValueError(f"The sensors of the twin experiment reach {max(SENSOR_X)} m, so length must exceed {max(SENSOR_X) + 0.1} m.")
++        observations = Observations([(x, SENSOR_Y) for x in SENSOR_X], np.zeros((settings.cycles, len(SENSOR_X))))
++    cycles = min(settings.cycles, len(observations.values))
++    for x, y in observations.points:
++        if not (g.dx <= x <= g.length - g.dx and g.dx <= y <= g.height - g.dx):
++            raise ValueError(f"The sensor at x = {x} m, y = {y} m lies outside the roadway of {g.length} m by {g.height} m.")
++    cells = [i * g.ny + j for i, j in (g.cell(x, y) for x, y in observations.points)]
++    held = [i * g.ny + j for i, j in (g.cell(x, HELD_OUT_Y) for x in HELD_OUT_X if x < g.length - g.dx)]
++    rng = np.random.RandomState(settings.seed)
++    n = settings.members
++    source_history = np.zeros((cycles + 1, n))
++    for m in range(n):  # error_initialize of the original, in lattice units
++        source_history[0, m] = g.lattice_velocity(settings.prior_source) + g.lattice_velocity(settings.prior_spread) * (rng.randn() - 0.5)
++    inlet = [g.lattice_velocity(settings.inlet_velocity)] * (n + 1)
++    source = list(source_history[0]) + [g.lattice_velocity(settings.prior_source)]
++    if twin:
++        inlet.append(g.lattice_velocity(settings.true_inlet_velocity))
++        source.append(g.lattice_velocity(settings.true_source))
++    with _TI_LOCK:
++        batch = Batch(g, inlet, source, settings.turbulence)
++        try:
++            previous = None
++            for k in range(cycles):
++                batch.step(settings.interval_steps)
++                fields = batch.concentration().reshape(len(inlet), -1)
++                states = fields[:n].T.astype(np.float64)
++                open_loop = fields[n]
++                truth = fields[n + 1] if twin else None
++                reading = truth[cells].astype(float) if twin else observations.values[k]
++                forecast_mean = states.mean(axis=1)
++                if assimilate:
++                    xa, source_history = enkf_update(states, source_history, k, cells, reading, rng, settings.inflation, settings.alpha, settings.interval_steps)
++                    batch.set_source(list(source_history[k + 1]) + source[n:])
++                    analysis_mean = xa.mean(axis=1)
++                else:
++                    source_history[k + 1] = source_history[k]
++                    analysis_mean = forecast_mean
++                current = source_history[k + 1] * g.velocity_unit
++                c = Cycle(
++                    cycle=k + 1,
++                    time_s=(k + 1) * settings.interval_steps * g.dt,
++                    source_mean=float(current.mean()),
++                    source_spread=float(current.std()),
++                    forecast_rmse=rmse(forecast_mean[cells], reading),
++                    analysis_rmse=rmse(analysis_mean[cells], reading),
++                    open_loop_rmse=rmse(open_loop[cells], reading),
++                    persistence_rmse=rmse(previous if previous is not None else np.zeros(len(cells)), reading),
++                    readings=[(p, float(reading[p]), float(forecast_mean[c_]), float(analysis_mean[c_]), float(open_loop[c_])) for p, c_ in enumerate(cells)],
++                )
++                if twin:
++                    c.held_out_da_rmse = rmse(forecast_mean[held], truth[held])
++                    c.held_out_open_rmse = rmse(open_loop[held], truth[held])
++                    c.field_da_rmse = rmse(forecast_mean, truth)
++                    c.field_open_rmse = rmse(open_loop, truth)
++                previous = np.asarray(reading, float)
++                yield c
++            shape = (g.nx, g.ny)
++            yield Snapshot(forecast_mean.reshape(shape), open_loop.reshape(shape), truth.reshape(shape) if twin else None)
++        finally:
++            batch.close()
++
++
++def summarize(cycles: Sequence[Cycle], skip: int = 0) -> dict:
++    """Mean RMSE values over the cycles after the first ``skip``."""
++    used = [c for c in cycles if c.cycle > skip] or list(cycles)
++    keys = ["forecast_rmse", "analysis_rmse", "open_loop_rmse", "persistence_rmse", "held_out_da_rmse", "held_out_open_rmse", "field_da_rmse", "field_open_rmse"]
++    out = {key: float(np.mean([getattr(c, key) for c in used])) for key in keys}
++    out["source_mean"] = used[-1].source_mean
++    out["source_spread"] = used[-1].source_spread
++    return out
++
++
++# ------------------------------------------------------------------ images
++_VIRIDIS = np.array(
++    [[68, 1, 84], [72, 40, 120], [62, 74, 137], [49, 104, 142], [38, 130, 142], [31, 158, 137], [53, 183, 121], [109, 205, 89], [180, 222, 44], [253, 231, 37]],
++    dtype=float,
++)
++
++
++def png_of(values: np.ndarray, vmax: float | None = None, scale: int = 1) -> bytes:
++    """A PNG picture of a field shaped (nx, ny), with x to the right and y upward."""
++    v = np.asarray(values, float).T[::-1]
++    top = vmax if vmax and vmax > 0 else max(float(np.nanmax(v)), 1e-12)
++    t = np.clip(np.nan_to_num(v) / top, 0, 1) * (len(_VIRIDIS) - 1)
++    lo = np.floor(t).astype(int)
++    hi = np.minimum(lo + 1, len(_VIRIDIS) - 1)
++    frac = (t - lo)[..., None]
++    rgb = (_VIRIDIS[lo] * (1 - frac) + _VIRIDIS[hi] * frac).astype(np.uint8)
++    if scale > 1:
++        rgb = rgb.repeat(scale, axis=0).repeat(scale, axis=1)
++    h, w, _ = rgb.shape
++    raw = b"".join(b"\x00" + rgb[r].tobytes() for r in range(h))
++
++    def chunk(tag: bytes, data: bytes) -> bytes:
++        return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data) & 0xFFFFFFFF)
++
++    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(raw, 9)) + chunk(b"IEND", b"")
++
++
++def data_uri(png: bytes) -> str:
++    return "data:image/png;base64," + base64.b64encode(png).decode()
++
++
++def thin(values: np.ndarray, width: int = 500) -> np.ndarray:
++    """A field thinned to one cell in n, so that its picture is at most ``width`` cells wide."""
++    step = max(1, math.ceil(values.shape[0] / width))
++    return values[::step, ::step]
++
++
++__all__ = ["Grid", "Batch", "Settings", "Observations", "Cycle", "Snapshot", "run_filter", "enkf_update", "published_observations", "observations_of", "records_of", "summarize", "png_of", "data_uri", "replace"]
+diff --git a/page.py b/page.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..1979eaae5d080175c990b7be01db420d7b06bde9
+--- /dev/null
++++ b/page.py
+@@ -0,0 +1,163 @@
++"""The page of the gas concentration forecast, with the readings and settings on the left.
++
++The Leak estimate tab runs ``assimilate`` and compares the filter with a run without assimilation and with the last reading. The Forward run tab runs ``simulate`` for one leak without readings.
++"""
++
++import perdlit as pl
++
++import gas_dispersion as gd
++from workflow import DEFAULT_INTERVAL, assimilate, simulate
++
++state = pl.session_state
++
++
++def run_line(run: pl.Run, idle: str) -> None:
++    """The state of a run in words."""
++    if run.state == "running":
++        pl.caption("Running. The charts fill in as the cycles finish.")
++    elif run.state == "error":
++        pl.markdown(f"**The run failed.** `{run.error}`")
++    elif run.state == "done" and run.started_at and run.finished_at:
++        pl.caption(f"Finished in {run.finished_at - run.started_at:.0f} s.")
++    elif run.state == "detached":
++        pl.caption("The page restarted during this run. Run it again for its results.")
++    else:
++        pl.caption(idle)
++
++
++def check_file(data) -> tuple[str | None, int]:
++    """The problem of a file of readings, or None, and its number of times."""
++    key = f"checked:{data.name}:{data.version}"
++    if key not in state:
++        try:
++            readings, interval = gd.observations_of(data.records())
++            state[key] = (None, len(readings.values), interval, len(readings.points))
++        except ValueError as error:
++            state[key] = (str(error), 0, 0.0, 0)
++    return state[key]
++
++
++# --------------------------------------------------------------------- sidebar
++data, problem = None, None
++with pl.sidebar:
++    pl.header("Sensor readings")
++    source = pl.radio("Readings", ["Twin experiment", "Published readings", "My file"], key="source", help="The twin experiment simulates a true leak inside the run and scores the filter also where no sensor stands. The published readings are LBMDA/matrix.txt of the original.")
++    if source == "My file":
++        data = pl.get_data(
++            "Sensor readings",
++            type="json",
++            key="readings",
++            help="A list of records with time_s (seconds since the leak began), x_m and y_m (sensor position in metres from the inlet and the floor) and mass_fraction (methane, 0 to 1). The same sensors at all times, evenly spaced in time. tools/to_json.py in the workflow's repository makes such a file from a CSV table.",
++        )
++        if data is not None:
++            problem, times, interval, sensors = check_file(data)
++            if problem is None:
++                pl.caption(f"{sensors} sensors at {times} times, {interval:g} s apart.")
++
++    pl.header("Model")
++    resolution = pl.number_input("Resolution (cells per 0.1 m)", 5, 40, 10, 1, key="resolution", help="The original uses 20. A resolution of 10 runs about eight times faster.")
++    inlet = pl.number_input("Ventilation speed (m/s)", 0.001, 0.1, 0.015, 0.001, key="inlet")
++    prior = pl.number_input("Prior source velocity (m/s)", 0.001, 0.2, 0.045, 0.001, key="prior", help="The first guess of the leak's injection velocity. The original starts at 0.045 m/s.")
++    spread = pl.number_input("Prior spread (m/s)", 0.0, 0.1, 0.0018, 0.0001, key="spread")
++
++    pl.header("Filter")
++    members = pl.number_input("Ensemble members", 3, 100, 20, 1, key="members")
++    cycles = pl.number_input("Cycles", 1, 200, 30, 1, key="cycles", help=f"One analysis every {DEFAULT_INTERVAL:.2f} s of leak time, as in the original.")
++    seed = pl.number_input("Random seed", 0, 2**31 - 1, 0, 1, key="seed")
++    use_filter = pl.checkbox("Assimilate the readings", True, key="use_filter")
++    true_source, true_inlet = 0.1, 0.015
++    if source == "Twin experiment":
++        with pl.expander("Synthetic truth"):
++            true_source = pl.number_input("True source velocity (m/s)", 0.001, 0.2, 0.1, 0.001, key="true_source", help="0.1 m/s reproduces LBMDA/matrix.txt.")
++            true_inlet = pl.number_input("True ventilation speed (m/s)", 0.001, 0.1, 0.015, 0.001, key="true_inlet")
++
++# ------------------------------------------------------------------------ page
++pl.title("Gas concentration forecast")
++pl.markdown(
++    "A methane leak on the floor of a ventilated roadway, 5 m long and 0.5 m high, simulated with a lattice Boltzmann model. "
++    "An ensemble Kalman filter corrects the unknown leak rate with readings of ten sensors, following the DC-GCP model of Jitao Cai."
++)
++if problem:
++    pl.markdown(f"**The file cannot be used.** {problem}")
++elif source == "My file" and data is None:
++    pl.caption("Choose a file with Sensor readings in the sidebar to begin.")
++
++estimate_tab, forward_tab = pl.tabs(["Leak estimate", "Forward run"], key="tabs")
++
++with estimate_tab:
++    kwargs = {
++        "observations": "published" if source == "Published readings" else "twin",
++        "resolution": resolution,
++        "members": members,
++        "cycles": cycles,
++        "inlet_velocity": inlet,
++        "prior_source": prior,
++        "prior_spread": spread,
++        "true_inlet_velocity": true_inlet,
++        "true_source": true_source,
++        "seed": seed,
++        "assimilate": use_filter,
++    }
++    if data is not None:
++        kwargs["data"] = data
++    run = pl.button(
++        "Estimate the leak",
++        callable=assimilate,
++        kwargs=kwargs,
++        key="assimilate",
++        deadline_s=3600,
++        disabled=(source == "My file" and (data is None or problem is not None)),
++    )
++    run_line(run, "The default run takes about 70 s on four cores and two to three minutes on the small machine. A resolution of 20 takes about 12 minutes on four cores.")
++    pl.progress(run, total=cycles, field=1, where=(0, "cycle"))
++
++    a, b, c, d = pl.columns(4)
++    a.metric("Estimated source (m/s)", run, field=3, fmt=".4f", where=(0, "cycle"))
++    b.metric("Filter forecast RMSE", run, field=5, fmt=".4f", where=[(0, "summary"), (1, 0)])
++    c.metric("Without assimilation RMSE", run, field=7, fmt=".4f", where=[(0, "summary"), (1, 0)])
++    d.metric("Last reading RMSE", run, field=8, fmt=".4f", where=[(0, "summary"), (1, 0)])
++    pl.caption(
++        "Root mean square errors of the methane mass fraction at the sensors, averaged over the cycles. The forecast is made before the readings of a cycle are used. "
++        "The benchmarks are the run without assimilation and the last reading of the same sensor. In the tests of this workflow, the filter beat the run without assimilation by a factor of three to ten, "
++        "but the last reading was as good or better at the sensors once the plume had settled. Only the filter gives a forecast between the sensors."
++    )
++
++    pl.subheader("Errors at the sensors")
++    pl.line_chart(run, x=2, y=[5, 7, 8], where=(0, "cycle"), labels=["Time (s)", "RMSE (mass fraction)"], legend=["Filter forecast", "Without assimilation", "Last reading"], key="errors")
++    if source == "Twin experiment":
++        pl.subheader("Errors where no sensor stands")
++        pl.line_chart(run, x=2, y=[9, 10, 11, 12], where=(0, "cycle"), labels=["Time (s)", "RMSE (mass fraction)"], legend=["Filter, held-out sensors", "Without, held-out sensors", "Filter, whole field", "Without, whole field"], key="held_out")
++        pl.caption("Ten held-out sensors at 0.1 m height and the whole field of the synthetic truth. The filter never sees them.")
++    pl.subheader("Source velocity")
++    pl.line_chart(run, x=2, y=3, where=(0, "cycle"), labels=["Time (s)", "Source velocity (m/s)"], x_marks=None, key="source_velocity")
++    pl.caption("The mean of the ensemble after each analysis. The readings of the original come from a leak of 0.1 m/s.")
++
++    pl.subheader("Methane at the end of the run")
++    for index, title in ((1, "Filter forecast"), (2, "Without assimilation"), (3, "Truth")):
++        if index == 3 and source != "Twin experiment":
++            continue
++        pl.image(run, field=13, where=[(0, "picture"), (1, index)], caption=title)
++    pl.caption("Mass fraction from 0 (dark) to the top of the scale (yellow), with the inlet on the left and the floor at the bottom.")
++
++    pl.subheader("Readings")
++    sensor = pl.selectbox("Sensor", [f"{x:g} m" for x in gd.SENSOR_X], key="sensor") if source != "My file" else None
++    if sensor:
++        pl.line_chart(run, x=2, y=[5, 6, 8], where=[(0, "sensor"), (13, sensor)], labels=["Time (s)", "Mass fraction"], legend=["Reading", "Filter forecast", "Without assimilation"], key="sensor_chart")
++    pl.feed(run, fields=[1, 13, 5, 6, 7, 8], labels=["Cycle", "Sensor", "Reading", "Forecast", "Analysis", "Without"], where=(0, "sensor"), height=220, newest_first=True, key="readings_feed")
++    pl.feed(run, fields=[1, 2, 5, 6, 7, 8, 9, 10], labels=["Skipped cycles", "Cycles", "Forecast", "Analysis", "Without", "Last reading", "Held-out filter", "Held-out without"], where=(0, "summary"), height=120, key="summary_feed", empty="The averages appear at the end. -1 marks a score that needs a truth.")
++
++with forward_tab:
++    pl.markdown("One leak without readings, sampled at the ten sensors of the original at 0.2 m height.")
++    f1, f2 = pl.columns(2)
++    leak = f1.number_input("Source velocity (m/s)", 0.001, 0.2, 0.1, 0.001, key="leak")
++    samples = f2.number_input("Samples", 1, 200, 30, 1, key="samples", help=f"One sample every {DEFAULT_INTERVAL:.2f} s.")
++    forward = pl.button("Run the leak", callable=simulate, kwargs={"source": leak, "inlet_velocity": inlet, "resolution": resolution, "samples": samples}, key="simulate")
++    run_line(forward, "The default run takes about 10 s.")
++    pl.line_chart(forward, x=2, y=5, where=[(0, "sensor"), (3, 1.25)], labels=["Time (s)", "Mass fraction at 1.25 m"], key="forward_chart")
++    pl.image(forward, field=6, where=(0, "picture"), caption="Methane at the end of the run")
++    g1, g2, g3 = pl.columns(3)
++    g1.metric("Largest mass fraction", forward, field=3, fmt=".3f", where=(0, "picture"))
++    g2.metric("Mean mass fraction", forward, field=4, fmt=".4f", where=(0, "picture"))
++    g3.metric("Share of cells above 5 %", forward, field=5, fmt=".1%", where=(0, "picture"))
++
++pl.caption("Model and data of Jitao Cai, https://github.com/caijt961117/DC-GCP-model, MIT licence. The readings are synthetic.")
+diff --git a/perd.toml b/perd.toml
+new file mode 100644
+index 0000000000000000000000000000000000000000..91e51b6c0b9a7cf28f83268602214fd8958b1268
+--- /dev/null
++++ b/perd.toml
+@@ -0,0 +1,17 @@
++# PERD's build and Store settings for this workflow.
++# Guide: https://perd.app/docs/workflows/publishing/#compute-class-perdtoml
++
++[compute]
++# small is 2 vCPU and 8 GiB. Measured on four cores, the default assimilate
++# run (resolution 10, 20 members, 30 cycles, twin experiment) takes 66 to 72 s
++# and the process peaks at 300 MB. The resolution of the original, 20, takes
++# about 12 minutes there (27 s per cycle) and peaks at 620 MB, so small fits
++# both, with about twice the run time on its two cores.
++class = "small"
++
++[workflow]
++summary = "Forecast of a methane leak in a ventilated roadway with a lattice Boltzmann model, whose leak rate an ensemble Kalman filter estimates from sensor readings, compared with a run without assimilation."
++tags = ["gas-leak", "methane", "lattice-boltzmann", "data-assimilation", "kalman-filter", "safety", "taichi"]
++category = "HSE"
++license = "MIT"
++homepage = "https://github.com/caijt961117/DC-GCP-model"
+diff --git a/requirements.txt b/requirements.txt
+new file mode 100644
+index 0000000000000000000000000000000000000000..0899848d85e9e7f5cf91c4cf17c0a2d11362f78b
+--- /dev/null
++++ b/requirements.txt
+@@ -0,0 +1,4 @@
++# The workflow's own Python dependencies. The build installs perd-worker
++# itself, so it is not listed here. Taichi runs on its CPU backend.
++numpy==2.4.1
++taichi==1.7.4
+diff --git a/tests/conftest.py b/tests/conftest.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..8982b6e723c8f9c8eb6cfa4a95bdec6838e8abcf
+--- /dev/null
++++ b/tests/conftest.py
+@@ -0,0 +1,5 @@
++import sys
++from pathlib import Path
++
++# The workflow and the page import as top-level modules, as on PERD.
++sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+diff --git a/tests/test_gas_dispersion.py b/tests/test_gas_dispersion.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..b59c1e611ff54f2bfcbf7220d0cecf47bf6e6e7c
+--- /dev/null
++++ b/tests/test_gas_dispersion.py
+@@ -0,0 +1,164 @@
++"""Tests of the method, without PERD."""
++
++import json
++import subprocess
++import sys
++from pathlib import Path
++
++import numpy as np
++import pytest
++
++import gas_dispersion as gd
++
++ROOT = Path(__file__).resolve().parents[1]
++
++
++def test_the_grid_matches_the_unit_conversion_of_the_original():
++    g = gd.Grid()
++    assert (g.nx, g.ny) == (1000, 100)
++    assert g.niu == pytest.approx(0.0033333, rel=1e-4)
++    assert g.diffusion == pytest.approx(0.0048889, rel=1e-4)
++    assert g.gravity == pytest.approx(0.001)
++    assert g.lattice_velocity(0.015) == pytest.approx(0.0166667, rel=1e-4)
++    assert g.source() == (200, 210, 1, 5)
++    assert [g.cell(x, gd.SENSOR_Y) for x in gd.SENSOR_X][::3] == [(200, 40), (350, 40), (500, 40), (650, 40)]
++
++
++def test_a_coarser_grid_keeps_the_physical_problem():
++    fine, coarse = gd.Grid(resolution=20), gd.Grid(resolution=10)
++    assert coarse.dt == pytest.approx(4 * fine.dt)
++    assert coarse.lattice_velocity(0.1) == pytest.approx(2 * fine.lattice_velocity(0.1))
++    # Physical gravity g dx / dt^2 is the same.
++    assert coarse.gravity * coarse.dx / coarse.dt**2 == pytest.approx(fine.gravity * fine.dx / fine.dt**2)
++    assert coarse.niu == pytest.approx(fine.niu)
++
++
++def test_the_port_matches_the_original_solver():
++    """Runs LBMDA/lbmSolver.py and the batched port side by side, in a fresh process."""
++    script = f"""
++import sys
++sys.path[:0] = [{str(ROOT / 'LBMDA')!r}, {str(ROOT)!r}]
++import lbmSolver as lbm
++import numpy as np
++import gas_dispersion as gd
++gd._TI_READY = True
++g = gd.Grid(length=1.5, height=0.15)
++s = lbm.lbm_solver(g.nx, g.ny, g.niu, g.diffusion, [0, 0, 1, 0], [[g.lattice_velocity(0.015), 0], [0, 0], [0, 0], [0, 0]], [[0, 0], [0, 0], [0, 0], [0, 0.11]])
++s.init(); s.apply_ST(200, 210, 1, 5)
++b = gd.Batch(g, [g.lattice_velocity(0.03), g.lattice_velocity(0.015)], [0.05, 0.11])
++for i in range(200):
++    s.apply_buoyancy(); s.pi.fill(0); s.compute_stress(); s.compute_PiNeqNormSqr(); s.compute_tauEff()
++    s.collide_and_stream(); s.update_macro_var(); s.collide_and_stream_scalar(); s.update_macro_var_scalar(); s.apply_bc(); s.apply_ST(200, 210, 1, 5)
++b.step(200)
++print(float(np.abs(b.concentration()[1] - s.Y.to_numpy()).max()), float(np.abs(b.vel.to_numpy()[1] - s.vel.to_numpy()).max()), float(s.Y.to_numpy()[200:260, 5:].max()))
++"""
++    done = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True, timeout=300)
++    assert done.returncode == 0, done.stderr[-2000:]
++    y_diff, vel_diff, plume = map(float, done.stdout.split()[-3:])
++    assert plume > 0.01  # the plume has left the source
++    assert y_diff < 1e-5 and vel_diff < 1e-5
++
++
++def test_the_truth_run_reproduces_the_published_readings():
++    """Inlet 0.015 m/s and source 0.1 m/s give LBMDA/matrix.txt, here its first two columns."""
++    g = gd.Grid()
++    published = gd.published_observations(ROOT / "LBMDA" / "matrix.txt")
++    cells = [g.cell(x, y) for x, y in published.points]
++
++    def run():
++        b = gd.Batch(g, [g.lattice_velocity(0.015)], [g.lattice_velocity(0.1)])
++        out = []
++        try:
++            for _ in range(2):
++                b.step(500)
++                y = b.concentration()[0]
++                out.append([y[i, j] for i, j in cells])
++        finally:
++            b.close()
++        return np.array(out)
++
++    readings = gd.on_taichi_thread(run)
++    assert np.abs(readings - published.values[:2]).max() < 2e-5
++    assert published.values[1, 0] > 0.04
++
++
++def test_the_filter_moves_the_source_toward_a_linear_truth():
++    rng = np.random.RandomState(1)
++    members, cells = 20, 50
++    pattern = np.linspace(0.1, 1.0, cells)
++    source = np.zeros((3, members))
++    source[0] = 0.05 + 0.005 * rng.randn(members)
++    states = pattern[:, None] * source[0][None, :]
++    observed = pattern[[10, 30, 45]] * 0.1
++    xa, updated = gd.enkf_update(states, source, 0, [10, 30, 45], observed, np.random.RandomState(0))
++    assert abs(updated[0].mean() - 0.1) < abs(source[0].mean() - 0.1)
++    assert xa.shape == (cells, members) and (xa >= 0).all()
++    assert updated[1].mean() == pytest.approx(updated[0].mean(), rel=0.05)
++    again = gd.enkf_update(states, source, 0, [10, 30, 45], observed, np.random.RandomState(0))
++    assert np.array_equal(again[1], updated)
++
++
++def test_the_regularized_inverse_inverts():
++    a = np.array([[2.0, 0.5], [0.5, 1.0]])
++    assert gd.regularized_pinv(a) @ a == pytest.approx(np.eye(2), abs=1e-6)
++
++
++def test_readings_survive_a_round_trip_through_records():
++    published = gd.published_observations(ROOT / "LBMDA" / "matrix.txt")
++    assert published.values.shape == (30, 10)
++    records = gd.records_of(published, 2.777778)
++    back, interval = gd.observations_of(records)
++    assert interval == pytest.approx(2.777778)
++    assert back.points == published.points
++    assert np.allclose(back.values, published.values)
++    bundled = json.loads((ROOT / "examples" / "published_readings.json").read_text())
++    assert gd.observations_of(bundled)[0].values == pytest.approx(published.values, abs=1e-7)
++
++
++@pytest.mark.parametrize(
++    "records, words",
++    [
++        ([], "no records"),
++        ([{"time_s": 1, "x_m": 1, "y_m": 0.2}], "mass_fraction"),
++        ([{"time_s": 1, "x_m": 1, "y_m": 0.2, "mass_fraction": None}], "mass_fraction"),
++        ([{"time_s": 1, "x_m": 1, "y_m": 0.2, "mass_fraction": 2}], "between 0 and 1"),
++        ([{"time_s": -1, "x_m": 1, "y_m": 0.2, "mass_fraction": 0.1}], "positive"),
++        ([{"time_s": 1, "x_m": 1, "y_m": 0.2, "mass_fraction": 0.1}, {"time_s": 2.5, "x_m": 1, "y_m": 0.2, "mass_fraction": 0.1}], "even spacing"),
++        ([{"time_s": 1, "x_m": 1, "y_m": 0.2, "mass_fraction": 0.1}, {"time_s": 2, "x_m": 2, "y_m": 0.2, "mass_fraction": 0.1}], "same sensors"),
++        ([{"time_s": 1, "x_m": 1, "y_m": 0.2, "mass_fraction": 0.1}] * 2, "repeats"),
++        (["text"], "not an object"),
++    ],
++)
++def test_wrong_readings_name_the_problem(records, words):
++    with pytest.raises(ValueError, match=words):
++        gd.observations_of(records)
++
++
++def test_settings_refuse_wrong_values():
++    with pytest.raises(ValueError, match="members"):
++        gd.Settings(members=1).check()
++    with pytest.raises(ValueError, match="resolution"):
++        gd.Settings(grid=gd.Grid(resolution=2)).check()
++    with pytest.raises(ValueError, match="too fast"):
++        gd.Settings(grid=gd.Grid(resolution=5), true_source=0.2).check()
++
++
++def test_the_twin_experiment_scores_the_filter():
++    s = gd.Settings(grid=gd.Grid(resolution=10), members=5, cycles=4)
++    items = gd.on_taichi_thread(lambda: list(gd.run_filter(s)))
++    cycles = [c for c in items if isinstance(c, gd.Cycle)]
++    assert [c.cycle for c in cycles] == [1, 2, 3, 4]
++    assert all(np.isfinite(c.field_da_rmse) and np.isfinite(c.held_out_da_rmse) for c in cycles)
++    snapshot = items[-1]
++    assert isinstance(snapshot, gd.Snapshot) and snapshot.truth.shape == (500, 50)
++    # The truth leaks faster than the prior, so the filter raises the source.
++    assert cycles[-1].source_mean > 0.046
++    assert len(cycles[0].readings) == 10
++
++
++def test_the_picture_is_a_png():
++    png = gd.png_of(np.random.RandomState(0).rand(40, 8), scale=2)
++    assert png[:8] == b"\x89PNG\r\n\x1a\n"
++    width, height = int.from_bytes(png[16:20], "big"), int.from_bytes(png[20:24], "big")
++    assert (width, height) == (80, 16)
++    assert gd.data_uri(png).startswith("data:image/png;base64,")
+diff --git a/tests/test_perd_checks.py b/tests/test_perd_checks.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..7d76b5e4b00b1a2a0d9e74994c8056f10ee14892
+--- /dev/null
++++ b/tests/test_perd_checks.py
+@@ -0,0 +1,44 @@
++"""PERD's pre-publish checks, run locally. Copy this file unchanged."""
++
++import tomllib
++from pathlib import Path
++
++from perd_worker.compiler import compile_contract
++
++import workflow
++
++ROOT = Path(__file__).resolve().parents[1]
++
++
++def test_the_operations_compile_as_on_perd():
++    assert workflow.workflow.ops
++    assert compile_contract("rework", workflow.workflow) is not None
++
++
++def test_perd_toml_passes_the_build_schema():
++    data = tomllib.loads((ROOT / "perd.toml").read_text())
++    assert set(data) <= {"compute", "workflow"}
++    assert set(data["compute"]) <= {"class", "disk"}
++    assert data["compute"]["class"] in {"small", "medium", "large", "gpu_t4"}
++    meta = data["workflow"]
++    assert set(meta) <= {"summary", "tags", "category", "license", "homepage"}
++    assert 0 < len(meta["summary"]) <= 500
++    assert len(meta["tags"]) <= 12 and all(len(tag) <= 32 for tag in meta["tags"])
++    assert all(len(meta.get(key, "")) <= 200 for key in ("category", "license", "homepage"))
++
++
++def test_the_requirements_leave_perd_worker_to_the_build():
++    lines = (ROOT / "requirements.txt").read_text().splitlines()
++    assert not any(line.strip().lower().startswith(("perd-worker", "perd_worker")) for line in lines)
++
++
++def test_the_icon_is_within_the_limit():
++    icon = ROOT / "favicon.ico"
++    assert not icon.exists() or icon.stat().st_size <= 256 * 1024
++
++
++def test_the_page_renders_and_runs_an_operation():
++    from perdlit._script import check_page
++
++    summary = check_page("page", "workflow")
++    assert summary["buttons"]
+diff --git a/tests/test_tools.py b/tests/test_tools.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..e84aeb1cbe72aca13efbf56b875c9625bb84725c
+--- /dev/null
++++ b/tests/test_tools.py
+@@ -0,0 +1,34 @@
++"""Tests of tools/to_json.py."""
++
++import json
++import sys
++from pathlib import Path
++
++import pytest
++
++ROOT = Path(__file__).resolve().parents[1]
++sys.path.insert(0, str(ROOT / "tools"))
++
++import to_json  # noqa: E402
++
++import gas_dispersion as gd  # noqa: E402
++
++
++def test_a_csv_table_becomes_records(tmp_path):
++    source = tmp_path / "r.csv"
++    source.write_text("time_s,x_m,y_m,mass_fraction\n2,1.0,0.2,0.01\n2,1.5,0.2,0.0\n4,1.0,0.2,0.02\n4,1.5,0.2,0.001\n")
++    target = tmp_path / "r.json"
++    assert to_json.main([str(source), str(target)]) == 0
++    readings, interval = gd.observations_of(json.loads(target.read_text()))
++    assert interval == 2 and readings.values.tolist() == [[0.01, 0.0], [0.02, 0.001]]
++
++
++def test_the_matrix_of_the_original_becomes_records(tmp_path):
++    target = tmp_path / "m.json"
++    to_json.main(["--matrix", str(ROOT / "LBMDA" / "matrix.txt"), str(target)])
++    assert len(json.loads(target.read_text())) == 300
++
++
++def test_a_table_without_columns_is_refused():
++    with pytest.raises(ValueError, match="mass_fraction"):
++        to_json.records_from_csv("time_s,x_m,y_m\n1,2,3\n")
+diff --git a/tests/test_workflow.py b/tests/test_workflow.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..d567ece99c2b9bb15d966bfbf37d502e9b4852b1
+--- /dev/null
++++ b/tests/test_workflow.py
+@@ -0,0 +1,117 @@
++"""Tests of the operations and the result."""
++
++import asyncio
++import json
++from pathlib import Path
++
++import pytest
++from perd_worker import WorkflowData
++from perd_worker.compiler import compile_contract
++from perdlit._runs import Run
++from perdlit.results import check_results, render
++
++import gas_dispersion as gd
++import workflow
++
++ROOT = Path(__file__).resolve().parents[1]
++SMALL = dict(members=4, cycles=2, resolution=10)
++
++
++def collect(stream):
++    async def run():
++        return [item async for item in stream]
++
++    return asyncio.run(run())
++
++
++def test_the_operations_compile_as_on_perd():
++    assert compile_contract("gas_concentration_forecast", workflow.workflow) is not None
++    assert sorted(workflow.workflow.ops) == ["assimilate", "simulate"]
++
++
++def check_types(rows, name):
++    types = workflow.workflow.ops[name].output_item_types
++    assert all(tuple(type(v) for v in row) == types for row in rows)
++
++
++def test_the_twin_experiment_streams_cycles_sensors_pictures_and_summaries():
++    rows = collect(workflow.assimilate(**SMALL))
++    check_types(rows, "assimilate")
++    kinds = [row[0] for row in rows]
++    assert kinds.count("cycle") == 2 and kinds.count("sensor") == 20 and kinds.count("summary") == 2
++    assert sorted(row[1] for row in rows if row[0] == "picture") == [1, 2, 3]
++    cycle = next(row for row in rows if row[0] == "cycle")
++    assert cycle[13] == "twin" and all(value >= 0 for value in cycle[5:13])
++
++
++def test_the_published_readings_need_no_truth():
++    rows = collect(workflow.assimilate(observations="published", **SMALL))
++    check_types(rows, "assimilate")
++    cycles = [row for row in rows if row[0] == "cycle"]
++    assert [row[9] for row in cycles] == [-1.0, -1.0]
++    sensor = next(row for row in rows if row[0] == "sensor")
++    assert sensor[5] == pytest.approx(0.002814, abs=1e-6)
++    assert sorted(row[1] for row in rows if row[0] == "picture") == [1, 2]
++
++
++def test_a_file_of_readings_takes_the_place_of_the_others():
++    records = json.loads((ROOT / "examples" / "published_readings.json").read_text())[:30]
++    rows = collect(workflow.assimilate(**{**SMALL, "cycles": 30}, data=WorkflowData.from_records(records)))
++    cycles = [row for row in rows if row[0] == "cycle"]
++    assert len(cycles) == 3 and cycles[0][13] == "file"
++    assert cycles[0][2] == pytest.approx(2.777778, rel=1e-4)
++
++
++def test_without_assimilation_the_source_stays_at_the_prior():
++    rows = collect(workflow.assimilate(**SMALL, assimilate=False))
++    cycles = [row for row in rows if row[0] == "cycle"]
++    assert cycles[0][3] == pytest.approx(cycles[1][3])
++    assert cycles[0][5] == pytest.approx(cycles[0][6])
++
++
++def test_one_seed_repeats_itself():
++    assert collect(workflow.assimilate(**SMALL, seed=3)) == collect(workflow.assimilate(**SMALL, seed=3))
++
++
++@pytest.mark.parametrize(
++    "kwargs, words",
++    [
++        ({"observations": "sensors"}, "observations"),
++        ({"members": 1}, "members"),
++        ({"resolution": 100}, "resolution"),
++        ({"inflation": 0.5}, "inflation"),
++        ({"data": WorkflowData.from_records([{"time_s": 1}])}, "x_m"),
++    ],
++)
++def test_wrong_arguments_name_the_problem(kwargs, words):
++    with pytest.raises(ValueError, match=words):
++        collect(workflow.assimilate(**{**SMALL, **kwargs}))
++
++
++def test_simulate_samples_the_sensors():
++    rows = collect(workflow.simulate(samples=3))
++    check_types(rows, "simulate")
++    sensors = [row for row in rows if row[0] == "sensor"]
++    assert len(sensors) == 30 and {row[3] for row in sensors} >= {1.0, 1.25, 3.25}
++    picture = rows[-1]
++    assert picture[0] == "picture" and picture[6].startswith("data:image/png;base64,")
++    assert 0 < picture[4] < picture[3] <= 1.0
++    with pytest.raises(ValueError, match="source"):
++        collect(workflow.simulate(source=5.0))
++
++
++def test_the_result_lays_out_with_and_without_outputs():
++    assert check_results(workflow.workflow) == ["Leak estimate"]
++    rows = collect(workflow.assimilate(**SMALL))
++    layout = workflow.workflow.results[0]
++    run = Run(id="r", button_id="r", label="assimilate", state="done", outputs=rows)
++    assert render(layout, run)
++
++
++def test_importing_the_workflow_leaves_taichi_alone():
++    import subprocess
++    import sys
++
++    code = "import sys; sys.path.insert(0, %r); import workflow, gas_dispersion; print('taichi' in sys.modules)" % str(ROOT)
++    done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=120)
++    assert done.stdout.strip().splitlines()[-1] == "False", done.stderr[-1000:]
+diff --git a/tools/to_json.py b/tools/to_json.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..1cc2e5ad37f88361b3e03cda63b0950af960a3e7
+--- /dev/null
++++ b/tools/to_json.py
+@@ -0,0 +1,62 @@
++"""Make a file of sensor readings for PERD's file manager from a CSV table or a matrix of the original.
++
++Usage:
++
++    python tools/to_json.py readings.csv readings.json
++    python tools/to_json.py --matrix LBMDA/matrix.txt readings.json
++
++A CSV table needs the columns time_s, x_m, y_m and mass_fraction, one row per sensor and time. A matrix in the format of ``LBMDA/matrix.txt`` has one row per sensor of the original (x from 1.00 to 3.25 m at 0.2 m height) and one column per analysis, 2.78 s apart.
++"""
++
++import argparse
++import csv
++import json
++import sys
++from pathlib import Path
++
++COLUMNS = ("time_s", "x_m", "y_m", "mass_fraction")
++INTERVAL_S = 500 * (0.51 - 0.5) / 3 * 0.005**2 / 1.5e-5
++SENSOR_X = [1.0 + 0.25 * k for k in range(10)]
++SENSOR_Y = 0.2
++
++
++def records_from_csv(text: str) -> list[dict]:
++    reader = csv.DictReader(text.splitlines())
++    missing = [c for c in COLUMNS if c not in (reader.fieldnames or [])]
++    if missing:
++        raise ValueError(f"The table lacks the columns {', '.join(missing)}.")
++    out = []
++    for line, row in enumerate(reader, 2):
++        try:
++            out.append({c: float(row[c]) for c in COLUMNS})
++        except (TypeError, ValueError):
++            raise ValueError(f"Line {line} needs numbers in the columns {', '.join(COLUMNS)}.") from None
++    return out
++
++
++def records_from_matrix(text: str) -> list[dict]:
++    rows = [[float(v) for v in line.split()] for line in text.splitlines() if line.strip()]
++    if len(rows) != len(SENSOR_X) or len({len(r) for r in rows}) != 1:
++        raise ValueError(f"A matrix needs {len(SENSOR_X)} rows of equal length, one per sensor.")
++    return [
++        {"time_s": round((k + 1) * INTERVAL_S, 6), "x_m": x, "y_m": SENSOR_Y, "mass_fraction": row[k]}
++        for k in range(len(rows[0]))
++        for x, row in zip(SENSOR_X, rows)
++    ]
++
++
++def main(argv: list[str] | None = None) -> int:
++    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
++    parser.add_argument("source", type=Path)
++    parser.add_argument("target", type=Path)
++    parser.add_argument("--matrix", action="store_true", help="read a matrix in the format of LBMDA/matrix.txt")
++    args = parser.parse_args(argv)
++    text = args.source.read_text()
++    records = records_from_matrix(text) if args.matrix else records_from_csv(text)
++    args.target.write_text(json.dumps(records, indent=1))
++    print(f"{len(records)} records written to {args.target}.")
++    return 0
++
++
++if __name__ == "__main__":
++    sys.exit(main())
+diff --git a/workflow.py b/workflow.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..1c34c857aa76bc13db195c3fe41f517d3f529dfa
+--- /dev/null
++++ b/workflow.py
+@@ -0,0 +1,255 @@
++"""Gas concentration forecast as a PERD workflow.
++
++Two operations serve the DC-GCP model of Jitao Cai. ``assimilate`` runs the
++lattice Boltzmann ensemble with the ensemble Kalman filter of the original,
++next to a run without assimilation, and scores both against sensor readings.
++``simulate`` runs one leak forward without any readings. The method lives in
++``gas_dispersion.py``, and Taichi is imported only when an operation runs.
++"""
++
++import asyncio
++import math
++import threading
++from pathlib import Path
++from typing import Any, AsyncIterator, Iterator
++
++from perd_worker import WorkflowData, WorkflowStreamOutput, workflow
++
++ROOT = Path(__file__).resolve().parent
++PUBLISHED = ROOT / "LBMDA" / "matrix.txt"
++REFERENCE_DT = (0.51 - 0.5) / 3 * 0.005**2 / 1.5e-5  # time step of the original, s
++DEFAULT_INTERVAL = 500 * REFERENCE_DT  # 2.78 s between analyses, as in the original
++MODES = ("twin", "published")
++PICTURES = {1: "Filter forecast", 2: "Without assimilation", 3: "Truth"}
++
++
++def _check(name: str, value: float, low: float, high: float) -> None:
++    if not (isinstance(value, (int, float)) and math.isfinite(value) and low <= value <= high):
++        raise ValueError(f"{name} must lie between {low} and {high}, not {value}.")
++
++
++def _number(value: float) -> float:
++    """A finite float, with -1 standing for a score that needs a truth."""
++    return float(value) if math.isfinite(value) else -1.0
++
++
++async def _from_thread(items: Iterator[Any]) -> AsyncIterator[Any]:
++    """Run a blocking iterator on the Taichi thread, so the worker stays responsive.
++
++    Taichi compiles only on the thread that started it, so the runs of all jobs share one thread and wait for each other. The thread stops at its next item after the caller cancels the job.
++    """
++    loop = asyncio.get_running_loop()
++    queue: asyncio.Queue[Any] = asyncio.Queue()
++    cancelled = threading.Event()
++    finished = object()
++
++    def work() -> None:
++        try:
++            for item in items:
++                if cancelled.is_set():
++                    return
++                loop.call_soon_threadsafe(queue.put_nowait, item)
++        finally:
++            close = getattr(items, "close", None)
++            if close is not None:
++                close()
++            if not cancelled.is_set():
++                loop.call_soon_threadsafe(queue.put_nowait, finished)
++
++    import gas_dispersion as gd
++
++    task = asyncio.ensure_future(loop.run_in_executor(gd.EXECUTOR, work))
++    try:
++        while (item := await queue.get()) is not finished:
++            yield item
++        await task  # raises the error of the thread, if any
++    finally:
++        cancelled.set()
++
++
++def _pictures(snapshot, grid) -> Iterator[tuple]:
++    import numpy as np
++
++    import gas_dispersion as gd
++
++    fields = {1: snapshot.forecast, 2: snapshot.open_loop, 3: snapshot.truth}
++    shown = [f for f in fields.values() if f is not None]
++    top = float(np.percentile(np.concatenate([f.ravel() for f in shown]), 99.5)) or 1.0
++    for index, values in fields.items():
++        if values is None:
++            continue
++        small = gd.thin(values)
++        scale = max(1, 1000 // small.shape[0])
++        uri = gd.data_uri(gd.png_of(small, vmax=top, scale=scale))
++        yield ("picture", index, top, grid.length, grid.height, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, uri)
++
++
++def _assimilate_rows(settings, observations, assimilate: bool, mode: str) -> Iterator[tuple]:
++    import gas_dispersion as gd
++
++    cycles = []
++    for item in gd.run_filter(settings, observations, assimilate):
++        if isinstance(item, gd.Cycle):
++            cycles.append(item)
++            yield (
++                "cycle", item.cycle, item.time_s, item.source_mean, item.source_spread,
++                item.forecast_rmse, item.analysis_rmse, item.open_loop_rmse, item.persistence_rmse,
++                _number(item.held_out_da_rmse), _number(item.held_out_open_rmse),
++                _number(item.field_da_rmse), _number(item.field_open_rmse), mode,
++            )
++            points = observations.points if observations is not None else [(x, gd.SENSOR_Y) for x in gd.SENSOR_X]
++            for p, reading, forecast, analysis, open_loop in item.readings:
++                x, y = points[p]
++                yield ("sensor", item.cycle, item.time_s, float(x), float(y), reading, forecast, analysis, open_loop, 0.0, 0.0, 0.0, 0.0, f"{x:g} m")
++        else:
++            yield from _pictures(item, settings.grid)
++    for skip in (0, len(cycles) * 2 // 3):
++        s = gd.summarize(cycles, skip)
++        yield (
++            "summary", skip, float(len(cycles)), s["source_mean"], s["source_spread"],
++            s["forecast_rmse"], s["analysis_rmse"], s["open_loop_rmse"], s["persistence_rmse"],
++            _number(s["held_out_da_rmse"]), _number(s["held_out_open_rmse"]),
++            _number(s["field_da_rmse"]), _number(s["field_open_rmse"]), mode,
++        )
++
++
++@workflow.output_stream
++async def assimilate(
++    observations: str = "twin",
++    resolution: int = 10,
++    members: int = 20,
++    cycles: int = 30,
++    interval_s: float = DEFAULT_INTERVAL,
++    inlet_velocity: float = 0.015,
++    prior_source: float = 0.045,
++    prior_spread: float = 0.0018,
++    true_inlet_velocity: float = 0.015,
++    true_source: float = 0.1,
++    inflation: float = 1.05,
++    alpha: float = 0.8,
++    seed: int = 0,
++    assimilate: bool = True,
++    length: float = 5.0,
++    height: float = 0.5,
++    data: WorkflowData = None,
++) -> WorkflowStreamOutput[str, int, float, float, float, float, float, float, float, float, float, float, float, str]:
++    """Estimate the rate of a methane leak in a ventilated roadway from sensor readings.
++
++    An ensemble of ``members`` lattice Boltzmann simulations starts from a prior source velocity of ``prior_source`` m/s with a spread of ``prior_spread``. After each ``interval_s`` seconds, the ensemble Kalman filter of the original corrects the source velocities with the readings. A run with the prior source and no assimilation stands beside it. ``resolution`` counts the cells per 0.1 m, and the original uses 20.
++
++    ``observations`` picks the readings. ``"twin"`` simulates a truth with ``true_inlet_velocity`` and ``true_source`` inside the run, reads it at the ten sensors of the original and scores the filter also at ten held-out sensors and over the whole field. ``"published"`` takes ``LBMDA/matrix.txt`` of the original. ``data`` is a JSON file of records with ``time_s``, ``x_m``, ``y_m`` and ``mass_fraction`` and takes the place of both. With ``assimilate`` false the filter is off.
++
++    The answers are rows of 14 fields, and field 0 names their kind. RMSE values are mass fractions, and -1 marks a score that needs a truth.
++
++    - ``("cycle", cycle, time s, source mean m/s, source spread, forecast RMSE, analysis RMSE, open-loop RMSE, persistence RMSE, held-out filter RMSE, held-out open-loop RMSE, field filter RMSE, field open-loop RMSE, mode)``
++    - ``("sensor", cycle, time s, x m, y m, reading, forecast, analysis, open loop, 0, 0, 0, 0, label)``
++    - ``("picture", 1 filter forecast | 2 without assimilation | 3 truth, colour scale top, length, height, 0, ..., data URI)``
++    - ``("summary", skipped cycles, cycles, then the scores of a cycle row averaged, mode)``
++    """
++    import gas_dispersion as gd
++
++    if observations not in MODES:
++        raise ValueError(f"observations must be 'twin' or 'published', not {observations!r}.")
++    _check("resolution", resolution, 5, 40)
++    _check("members", members, 3, 100)
++    _check("cycles", cycles, 1, 200)
++    settings = gd.Settings(
++        grid=gd.Grid(length=float(length), height=float(height), resolution=int(resolution)),
++        members=int(members),
++        cycles=int(cycles),
++        interval_s=float(interval_s),
++        inlet_velocity=float(inlet_velocity),
++        prior_source=float(prior_source),
++        prior_spread=float(prior_spread),
++        true_inlet_velocity=float(true_inlet_velocity),
++        true_source=float(true_source),
++        inflation=float(inflation),
++        alpha=float(alpha),
++        seed=int(seed),
++    )
++    mode = observations
++    readings = None
++    if data is not None:
++        readings, settings.interval_s = await asyncio.to_thread(lambda: gd.observations_of(data.records()))
++        settings.cycles = min(settings.cycles, len(readings.values))
++        mode = "file"
++    elif observations == "published":
++        readings = await asyncio.to_thread(gd.published_observations, PUBLISHED)
++    settings.check()
++    async for row in _from_thread(_assimilate_rows(settings, readings, assimilate, mode)):
++        yield row
++
++
++def _simulate_rows(grid, inlet: float, source: float, interval_s: float, samples: int) -> Iterator[tuple]:
++    import gas_dispersion as gd
++
++    cells = [grid.cell(x, gd.SENSOR_Y) for x in gd.SENSOR_X if x < grid.length - grid.dx]
++    steps = max(1, round(interval_s / grid.dt))
++    with gd._TI_LOCK:
++        batch = gd.Batch(grid, [grid.lattice_velocity(inlet)], [grid.lattice_velocity(source)])
++        try:
++            for k in range(1, samples + 1):
++                batch.step(steps)
++                y = batch.concentration()[0]
++                for i, j in cells:
++                    yield ("sensor", k, k * steps * grid.dt, round(i * grid.dx, 6), round(j * grid.dx, 6), float(y[i, j]), "")
++            small = gd.thin(y)
++            uri = gd.data_uri(gd.png_of(small, scale=max(1, 1000 // small.shape[0])))
++            yield ("picture", samples, samples * steps * grid.dt, float(y.max()), float(y.mean()), float((y > 0.05).mean()), uri)
++        finally:
++            batch.close()
++
++
++@workflow.output_stream
++async def simulate(
++    source: float = 0.1,
++    inlet_velocity: float = 0.015,
++    resolution: int = 10,
++    interval_s: float = DEFAULT_INTERVAL,
++    samples: int = 30,
++    length: float = 5.0,
++    height: float = 0.5,
++) -> WorkflowStreamOutput[str, int, float, float, float, float, str]:
++    """Run one methane leak forward without readings and sample it at the ten sensors of the original.
++
++    ``source`` is the injection velocity of the leak and ``inlet_velocity`` the ventilation speed, both in m/s. The leak sits on the floor between 1.0 and 1.05 m. The answers are ``("sensor", sample, time s, x m, y m, mass fraction, "")`` and, at the end, ``("picture", samples, time s, largest mass fraction, mean mass fraction, share of cells above 5 %, data URI)``.
++    """
++    import gas_dispersion as gd
++
++    grid = gd.Grid(length=float(length), height=float(height), resolution=int(resolution))
++    grid.check()
++    _check("source", source, 0.001, 0.2)
++    _check("inlet_velocity", inlet_velocity, 0.001, 0.1)
++    _check("interval_s", interval_s, 0.05, 60)
++    _check("samples", samples, 1, 200)
++    if grid.lattice_velocity(max(source, inlet_velocity)) > 0.25:
++        raise ValueError(f"The velocity of {max(source, inlet_velocity)} m/s is too fast for a resolution of {resolution}. Raise the resolution or lower the velocity.")
++    async for row in _from_thread(_simulate_rows(grid, float(inlet_velocity), float(source), float(interval_s), int(samples))):
++        yield row
++
++
++@workflow.result(assimilate, title="Leak estimate", columns=12)
++def report(run):
++    import perdlit as pl
++
++    rows = [r for r in (run.outputs or []) if isinstance(r, (list, tuple)) and len(r) == 14]
++    summary = next((r for r in rows if r[0] == "summary" and r[1] == 0), None)
++    with pl.cell(1, 1, width=3, height=2):
++        pl.metric("Estimated source (m/s)", run, field=3, fmt=".4f", where=(0, "cycle"))
++    with pl.cell(4, 1, width=3, height=2):
++        pl.metric("Filter forecast RMSE", summary[5] if summary else "n/a", fmt=".4f" if summary else None)
++    with pl.cell(7, 1, width=3, height=2):
++        pl.metric("Without assimilation RMSE", summary[7] if summary else "n/a", fmt=".4f" if summary else None)
++    with pl.cell(10, 1, width=3, height=2):
++        pl.metric("Last reading RMSE", summary[8] if summary else "n/a", fmt=".4f" if summary else None)
++    with pl.cell(1, 3, width=6, height=5):
++        pl.line_chart(run, x=2, y=[5, 7, 8], where=(0, "cycle"), labels=["Time (s)", "RMSE at the sensors"], legend=["Filter forecast", "Without assimilation", "Last reading"])
++    with pl.cell(7, 3, width=6, height=5):
++        pl.line_chart(run, x=2, y=3, where=(0, "cycle"), labels=["Time (s)", "Source velocity (m/s)"])
++    with pl.cell(1, 8, width=12, height=3):
++        pl.image(run, field=13, where=[(0, "picture"), (1, 1)], caption="Methane mass fraction of the filter forecast at the end")
++    with pl.cell(1, 11, width=12, height=4):
++        pl.table([
++            {"Cycles": int(r[2]), "From cycle": r[1] + 1, "Forecast": round(r[5], 5), "Analysis": round(r[6], 5), "Without assimilation": round(r[7], 5), "Last reading": round(r[8], 5), "Held-out filter": round(r[9], 5), "Held-out without": round(r[10], 5)}
++            for r in rows if r[0] == "summary"
++        ] or [{"Cycles": 0}])
