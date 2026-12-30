@@ -1,0 +1,2401 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..c96f4de69771a31a45022a3f14d38200a67a10fe
+--- /dev/null
++++ b/CHANGELOG.md
+@@ -0,0 +1,9 @@
++# Changelog
++
++## 0.1.0
++
++- First version as a PERD workflow, built on SIH SIF Precursor Detection by Poloju Pravalika, Sairishita Manne, Lakshmi Soujanya Pallaprolu, Deekshitha Simhadri, Pranita Grandhe and Gadde Hasini Sri at commit a8893b9.
++- The deterministic, multilingual SIF precursor engine of the original runs unchanged from `backend/app/services`, without the optional LLM pass, the database and the web application.
++- `analyze_report` analyzes one report, `screen_reports` screens a stream of reports, and `score_labelled_reports` compares the engine with the user's own labels.
++- `benchmark` repeats the published golden-set check and scores the engine on held-out real MSHA or BSEE accident reports against their recorded outcomes, beside the rule that flags all reports and a TF-IDF logistic regression, over several seeds.
++- The user's reports come from PERD's file manager as JSON records. `tools/to_json.py` makes such a file from CSV, and `examples/safety_reports.json` holds the 45 synthetic demo reports of the original.
+diff --git a/README.md b/README.md
+index e315bffd7fa5b6d9101da3a12d793dfb79ed1e6b..9403225984556c3b5fad7cfdc62653129e80584b 100644
+--- a/README.md
++++ b/README.md
+@@ -1,465 +1,82 @@
+-# SIH SIF Precursor Detection
++# Serious Injury Precursors
+ 
+-**YOUTUBE DEMO LINK -**
++This workflow screens free-text safety reports for precursors of serious injuries and fatalities (SIF). It flags reports that state a failed control, such as work without energy isolation, tank entry without a gas test or work at height without a harness. It quotes the phrases behind the verdict, maps the report to one of ten Life-Saving Rules and gives a transparent priority. It reads English, Hindi, Bengali and Assamese, in native script and romanised.
+ 
+-[![image](https://gifdb.com/images/thumbnail/click-me-icon-2c0fjlsz3a0302zq.gif)](https://youtu.be/lswV3pRPiPw)
++The engine is the deterministic rule engine of [SIH SIF Precursor Detection](https://github.com/Ppoloju/SIH-SIF-Precursor-Detection) by Poloju Pravalika, Sairishita Manne, Lakshmi Soujanya Pallaprolu, Deekshitha Simhadri, Pranita Grandhe and Gadde Hasini Sri, built for Smart India Hackathon 2026, problem statement 26165 of Oil India Limited. It is used under the MIT licence in `License`. The README of the original is in `docs/UPSTREAM_README.md`.
+ 
++## Results in brief
+ 
+-**AI/NLP Engine to Detect Serious Injury & Fatality (SIF) Precursors in OIL's Unsafe-Act / Unsafe-Condition and Near-Miss Reports**
++The engine reproduces its published check, but it points weakly to serious outcomes in real accident reports. It loses to the simple rule that flags all reports on both real data sets. Use its flags as prompts for review by HSE staff, and not as a risk score.
+ 
++| Check | Data | Engine F1 | Always SIF F1 | Logistic regression F1 |
++| --- | --- | --- | --- | --- |
++| Published golden set | 35 hand-labelled reports | 1.000 (published 1.000) | 0.939 | not applicable |
++| Held-out outcomes | 9,010 MSHA mine accident narratives per seed | 0.084 to 0.100 | 0.333 | 0.709 to 0.713 |
++| Held-out outcomes | 380 BSEE offshore incident summaries per seed | 0.034 to 0.045 | 0.333 | 0.589 to 0.640 |
+ 
+-Smart India Hackathon 2026 · Problem Statement **26165** · **Oil India Limited** · Theme: **Smart Automation**
++The ranges cover three seeds of the sample and the split. On MSHA the engine flags about 3 % of the narratives, and 32 % of those had a fatal or disabling outcome, against 20 % in the sample. Its recall is about 5 %. On BSEE its precision of 0.036 lies below the base rate of 0.20, so its flags do not point to serious injuries there.
+ 
+-> Turning free-text safety reports into explainable, actionable safety intelligence.
++## Operations
+ 
+----
++| Operation | Mode | Use |
++| --- | --- | --- |
++| `analyze_report` | unary | Analysis of one report as JSON text, with the verdict, confidence, priority and its factors, hazard, Life-Saving Rule, evidence, rule conditions, summary and suggested actions |
++| `screen_reports` | bidirectional stream | Stream of `(id, text)` in, and `(id, SIF potential, priority, rule, confidence, evidence, problem)` out, report by report |
++| `score_labelled_reports` | input stream | Stream of `(text, label)` in, and JSON text out with the precision, recall, F1 and accuracy of the engine against the user's labels and of the rule that flags all reports |
++| `benchmark` | output stream | The published golden-set check, followed by the held-out benchmark on MSHA or BSEE reports with seeds, progress and a summary |
+ 
+-## Prototype Status — Please Read
++## Method
+ 
+-This is a **prototype for SIH demonstration**. It uses **synthetic demo data** (never real OIL data), an **AI-assisted prototype priority assessment** (not an official OIL risk score), and **requires HSE/OIL validation** before any operational use. No model accuracy, official classification, or OIL statistics are claimed.
++The engine matches phrases of a safety lexicon against the report. Phrases of missing controls count only when a negation such as "without", "no" or "missing" lies within 60 characters, and phrases such as "no incidents" do not count as negation. A report with at least one match has SIF potential. The priority comes from an additive score
+ 
+----
++$$s = \min(n, 3) + v + e + b$$
+ 
+-## Problem
++where:
+ 
+-OIL collects large volumes of safety reports through its HSSE platform — Unsafe Acts (UA), Unsafe Conditions (UC), Near-Misses and Incidents — much of it free text. A report that **looks low-severity may still contain conditions with genuine Serious Injury or Fatality potential**. Manual periodic triage makes it hard to find these precursors early and to see where the same problems recur.
++- $n$ is the number of matched indicators,
++- $v$ is 2 for a consequence of fatality or serious injury and 1 otherwise,
++- $e$ is 1 when people are exposed and 0 otherwise,
++- $b$ is 1 for a failed barrier and 0 otherwise.
+ 
+-## What it does
++The priority is HIGH for $s \ge 5$, MEDIUM for $s \ge 3$ and LOW below. The confidence is $\min(0.97,\ 0.62 + 0.11\,n + 0.05\,v)$. This is the prototype assessment of the original and no official risk method.
+ 
+-An **AI Safety Early-Warning & SIF Precursor Intelligence Platform** that screens every report the moment it arrives and lets HSE experts focus where fatal potential is highest. It is an early-warning decision-support layer — it does not replace OIL's HSE process or experts. Concretely, the platform:
++## Evidence
+ 
+-1. **Ingests any dataset** — CSV / Excel / JSON / TSV / TXT with any column names. Headers are auto-mapped by synonym scoring (preview before import, overridable), dates are parsed across formats, and imports run as background jobs whose progress is persisted and visible live. Rows whose text already exists are skipped and reported as duplicates — nothing is stored twice silently.
+-2. **Analyses every report** with a hybrid, explainable NLP pipeline: SIF-potential detection with **verbatim quoted evidence** (English + Hindi + Bengali + Assamese, native script and romanised), then structured extraction of hazard, potential consequence, barrier failure, activity, location, equipment and unsafe type.
+-3. **Maps each report to one of the ten canonical Life-Saving Rules** — Work Authorization, Energy Isolation, Bypassing Safety Controls, Confined Space Entry, Working at Height, Safe Mechanical Lifting, Toxic Gas Safety, Driving Safety, Line of Fire, Hot Work Safety — with per-condition `breached / in_place / not_verifiable` verdicts and the exact wording each was inferred from. When neither the file nor the text states a rule, it is estimated from the file's hazard/activity values and the derivation is stated honestly.
+-4. **Is honest about every field.** Each report shows a *Field Coverage* panel: **Source file** (authoritative, used as-is), **AI text analysis** (filled only when the file is silent), or **Not stated** (never fabricated). File-provided values win over AI extraction, which is retained for reference only. Uncertainty notes surface any inferred or learned value, and the model tag (`rules-v1`, `rules-v1+llm`, `rules-v1+tuned`) records provenance.
+-5. **Assigns a transparent, explainable priority** (HIGH / MEDIUM / LOW) from four stored factors — matched indicators (capped at 3), consequence severity (0–2), people exposure (0–1), barrier failure (0–1); HIGH ≥ 5, MEDIUM ≥ 3, else LOW. Every report shows a "how it was calculated" breakdown. Confidence = `min(0.97, 0.62 + 0.11·indicators + 0.05·severity)`. This is a prototype methodology, not an official OIL risk score.
+-6. **Reads multilingual reports** — Hindi, Bengali and Assamese (Devanagari/Bengali script and romanised Hinglish/Benglish) map the same explicit failure phrases to the same rules, evidence stays in the original words, and detected languages are shown on the result. *A big differentiator for OIL's real, code-mixed reports.*
+-7. **Links every report to history** — "N similar" past reports (text overlap + shared rule / hazard / barrier / activity, with the shared fields shown so the score is auditable) appear on the dashboard, the report page and after each fresh analysis. When a current report matches a case another site already **verified** (ideally with action notes), that case is highlighted as the reference (site A → site B learning). Near-copies (similarity ≥ 0.88) are flagged `duplicate_of` with a compare link.
+-8. **Finds recurring patterns** — co-occurrence grouping of ≥ 2 SIF-potential reports by rule+activity / rule+barrier / hazard+activity, always backed by the real member reports: click a pattern to open them in the Reports registry, and a *How patterns are found* popup documents the mapping criteria.
+-9. **Keeps dashboards honest** — KPIs, weekly SIF trend (the same data switchable between area / line / bar / bar+line), SIF precursor density (SIF-potential ÷ total) with a counts ⇄ density toggle, Life-Saving-Rule distribution, site / activity / barrier-failure analytics — raw counts labeled separately from density, nothing fabricated. Every view exports to CSV with the current filters.
+-10. **Separates the HSE Reviewer from the everyday user** — a dedicated **HSE Review** workspace (`/review`) with a live pending-count badge in the nav. Reviewers see only what still needs a human decision, click **Verify as SIF / Not SIF** once, correct priority or rule, and leave comments. Clear badges distinguish *Needs HSE review · HSE verified · HSE reviewed · HSE edited · Rejected · not SIF*.
+-11. **Closes the loop with feedback → retraining** — every review decision is stored as a labelled example; *Train on reviewed labels* recomputes model↔human agreement (precision / recall / F1), mines the surface phrases behind disagreements and applies them as weighted, review-flagged signals to future analyses. A learned keyword alone never flips a verdict.
+-12. **Measures itself** — the live **Model Evaluation** page runs two benchmarks end-to-end (see [Evaluation](#evaluation)): the deterministic golden-set harness (35 hand-labelled reports, P/R/F1 1.000, multilingual 19/19) with a stratified k-fold stability check, and a statistical ML benchmark — stratified 5-fold CV over a 500-report dataset (Multinomial Naive Bayes, Logistic Regression, Linear SVM vs the rule engine baseline, F₂-weighted).
+-13. **Has a clean app shell** — fixed **left sidebar** on desktop (Work: Dashboard · HSE Review · Reports · Analyze · Import Data — Insights: Life-Saving Rules · Recurring Patterns · Site Risk · Activities · Barrier Failures · Model Evaluation), a drawer on mobile, a light/dark toggle in the sidebar footer (and mobile top bar), and a live backend-status indicator.
+-14. **Degrades gracefully** — the deterministic rules always run: no LLM key means no polish pass, no PostgreSQL means a local SQLite file, and analysis still works offline.
++**Reproduction.** The original states a SIF precision, recall and F1 of 1.000 and 19 of 19 multilingual cases on its 35 hand-labelled golden reports. The workflow gives the same result, with 31 true positives and 4 true negatives, and finds all 35 expected rules. The output of `analyze_report` equals that of the original `analyze_report(text, use_llm=False)` on 580 reports. The authors note that the golden reports were written against the same lexicon, so this check shows consistency and not accuracy.
+ 
+-## Architecture
++**Held-out data.** No report of the two real sources was used to build the lexicon. MSHA narratives in `docs/Real datasets/OSHA Dataset 1` carry the degree of injury, and the SIF class holds fatalities and permanent disabilities. Injuries with days away, restricted work or no days away form the other class. BSEE incident summaries of 2021, 2023 and 2024 carry counts of fatalities and lost-time injuries, and the SIF class holds fatalities and injuries with more than three lost days. A sample keeps up to 4,000 SIF reports and four times as many others, and half of it is held out, stratified by the outcome.
+ 
+-```
+-┌──────────────────────────────┐
+-│       Next.js Frontend       │   Dashboard / HSE Review / Analyze /
+-│   (React + Tailwind + Recharts)  Import Data / Reports / Analytics
+-│                              │   (Rules, Sites, Activities, Barriers,
+-│                              │   Patterns, Evaluation)
+-└──────────────┬───────────────┘
+-               │ REST API (JSON + multipart uploads)
+-               ▼
+-┌──────────────────────────────┐
+-│        FastAPI Backend       │
+-│ Reports / Ingest / Analytics │
+-│         / Review             │
+-└──────────────┬───────────────┘
+-               │
+-       ┌───────┼─────────┐
+-       ▼       ▼         ▼
+-   Rules    NLP/ML    LLM (optional,
+-   engine   extraction  Groq/Llama)
+-       │       │
+-       └───────┼─────────┘
+-               ▼
+-┌──────────────────────────────┐
+-│        PostgreSQL            │
+-│ (local Docker or SQLite;     │
+-│  SQLite fallback for demo)   │
+-│ reports / analyses / reviews │
+-│ life_saving_rules / embeddings
+-└──────────────────────────────┘
+-```
+-
+-### AI / NLP design — hybrid, not LLM-everywhere
+-
+-| Layer | Purpose |
+-|---|---|
+-| **Rules** | Deterministic, negation-aware baseline detection of obvious SIF indicators (energy isolation, LOTO, gas testing, fall protection…). Always available, fully explainable. |
+-| **Multilingual layer** | Understands Hindi, Bengali and Assamese safety reports — native script and romanised — mapping the same explicit failure phrases to the same Life-Saving Rules and quoting the original text as evidence. |
+-| **NLP / ML** | Structured extraction (activity, hazard, barrier, equipment, unsafe act/condition). Statistical ML slots in here via the evaluation benchmark and, when labelled OIL data becomes available, for classification. |
+-| **Similarity** | Similar-report linking from text overlap + shared rule / hazard / barrier / activity — no external model required, works across languages. |
+-| **LLM (Llama via Groq, optional)** | Polish only: rephrases explanations / summaries into the report's language — **Pydantic-validated, with graceful fallback** to the deterministic result when unavailable or invalid. |
+-| **Feedback → retraining** | Every HSE review is stored as a labeled example; *Train on reviewed labels* measures model↔human agreement and learns signals from the disagreements, which tune future analyses. |
+-| **Human** | HSE professionals make the final call through the dedicated review workflow. |
+-
+-## Algorithms Used
+-
+-Everything below runs offline, is deterministic and explainable — the optional LLM only polishes output.
+-
+-| # | Algorithm / method | What it does | Where it lives |
+-|---|---|---|---|
+-| 1 | **Negation-aware rule matching** | Keyword + phrase patterns per Life-Saving Rule, matched with negation detection ("without isolation", "no permit", "missing guard") so a control that is *present* is not flagged as breached. Quotes the exact evidence phrase. | `safety_lexicon.py`, `sif_detector.py` |
+-| 2 | **Additive priority scoring** | `score = min(matched_indicators, 3) + severity_bonus(0–2) + people_exposure(0–1) + barrier_failure(0–1)`; HIGH ≥ 5, MEDIUM ≥ 3, else LOW. Confidence = `0.62 + 0.11·indicators + 0.05·severity`, capped at 0.97. The four factors are stored per report and shown as a "how it was calculated" breakdown. | `risk_scorer.py` |
+-| 3 | **Life-Saving-Rule classification** | Per-condition mapping of the text to each rule's requirements with a `breached / in_place / not_verifiable` verdict and per-condition evidence. | `rule_classifier.py`, `rule_mapper.py` |
+-| 4 | **Rule estimation from structured fields** | When the file/text gives no Life-Saving Rule signal, the rule is estimated from the file's own hazard/activity values (e.g. hazard "confined space entry" → Confined Space Entry) and the derivation is stated in the uncertainty note. | `ingest.py` (`estimate_rule_from_fields`) |
+-| 5 | **Language detection (multilingual)** | Script detection for Devanagari / Bengali / Assamese plus romanised Hinglish / Benglish lexicons; the same failure phrases map to the same rules across languages. | `multilingual.py` |
+-| 6 | **Hybrid similarity linking** | Similar-report score from token overlap (normalised word-level similarity) **plus** shared rule / hazard / barrier / activity concept bonuses (capped low so genuine near-copies outscore distinct-but-related precursors). Scores are shown with the shared fields on the report page. | `similarity.py` |
+-| 7 | **Duplicate detection** | Import-time text fingerprinting skips identical rows (reported as "Row N → duplicate of RPT-x") and near-copies (similarity ≥ 0.88) are flagged as `duplicate_of` on the report detail. | `ingest.py`, `reports.py` (`DUP_SIMILARITY = 0.88`) |
+-| 8 | **Feedback → retraining loop** | Every HSE review is stored as a labelled example; "Train on reviewed labels" computes model↔human agreement (precision / recall / F1), mines the surface phrases of disagreements, and applies them as weighted learned signals to future analyses. | `adaptive.py` |
+-| 9 | **Honest field inference** | Each field is tagged *Source file* (authoritative), *AI text analysis* (inferred), or *Not stated* — the engine never fabricates values; file-provided values are used as-is and the AI extraction is kept for reference. | `ingest.py`, `analysis_pipeline.py` |
+-| 10 | **Recurring-pattern mining** | Co-occurrence grouping of ≥ 2 SIF-potential reports by rule+activity / rule+barrier / hazard+activity, backed by the real member reports and clickable into the filtered registry. | `analytics.py` (`/patterns`) |
+-| 11 | **Trend & density analytics** | Weekly trend bucketing; SIF precursor density = SIF-potential ÷ total reports; week-over-week deltas; chart types area / line / bar / bar+line on the same data. | `analytics.py`, dashboard |
+-| 12 | **Golden-set evaluation + stability CV** | Holdout golden set (35 hand-labelled reports across EN/HI/BN/AS) with per-class and per-rule precision / recall / F1, plus a stratified k-fold stability check (mean ± std and 95% CI over folds stratified by SIF label × language). | `evaluation.py` (`run_evaluation`, `run_kfold_cv`) · page + CLI |
+-| 13 | **Stratified 5-fold ML benchmark** | Statistical models (Multinomial Naive Bayes, Logistic Regression, Linear SVM) vs the rule-engine baseline over a 500-report dataset, TF-IDF fit inside each fold to prevent leakage, F₂-weighted metrics + decision-threshold sensitivity. | `model_evaluation.py` (`evaluate_sif_models`) · `/api/model/evaluate` |
+-| 14 | **LLM refinement (optional)** | Llama (Groq) rephrases explanations / summaries / follow-ups with Pydantic-validated output and deterministic fallback when unavailable. | `llm.py` |
+-
+-## Technology Stack
+-
+-**Frontend:** Next.js (App Router) · React · Tailwind CSS · Recharts · Lucide React
+-
+-**Backend:** Python · FastAPI · Pydantic v2 · SQLAlchemy
+-
+-**AI/NLP:** Rule-based NLP + multilingual lexicons (primary) · Llama via Groq (optional) · scikit-learn / pandas (evaluation benchmark; optional when labeled data is available)
+-
+-**Database:** PostgreSQL (local Docker or Supabase) with a zero-setup SQLite fallback — one code path, selected by `DATABASE_URL`
+-
+-**Docs (see also the "Documentation map" below):** `docs/index.html` project showcase with the user flows · `docs/processing.html` data-processing stages and the algorithm behind every output field
+-
+-## Repository Structure
+-
+-```
+-SIH-SIF-Precursor-Detection/
+-├── frontend/                  # Next.js application
+-│   ├── app/                   # pages: /, /review (HSE queue), /analyze, /ingest,
+-│   │                          #   /reports, /reports/[id], /rules, /sites,
+-│   │                          #   /activities, /barriers, /patterns, /evaluation
+-│   ├── components/            # nav (sidebar, dark/light toggle), footer, badges,
+-│   │                          #   analysis-result card, rules-guide popup,
+-│   │                          #   export button, theme provider
+-│   └── lib/                   # typed API client, chart palette, export helpers
+-├── backend/
+-│   ├── app/
+-│   │   ├── main.py            # FastAPI entrypoint (startup init, health)
+-│   │   ├── config.py          # settings from env (DB URL, LLM key, CORS)
+-│   │   ├── api/               # reports, review, ingest, analytics, feedback, evaluation
+-│   │   ├── services/          # sif_detector, safety_lexicon, multilingual,
+-│   │   │                      # rule_classifier, rule_mapper, information_extractor,
+-│   │   │                      # risk_scorer, analysis_pipeline, narrative, similarity,
+-│   │   │                      # ingest, adaptive (feedback→retrain),
+-│   │   │                      # evaluation (golden set + k-fold), model_evaluation (ML CV)
+-│   │   ├── models/            # SQLAlchemy entities + engine/session (reports, analyses,
+-│   │   │                      #   reviews, feedback, training_runs, life_saving_rules…)
+-│   │   ├── schemas/           # Pydantic schemas
+-│   │   └── data/              # life_saving_rules, demo dataset, golden evaluation set,
+-│   │                          #   oil_hsse_sif_dataset (500 rows for the ML benchmark)
+-│   ├── scripts/               # evaluate, verify_engine, verify_ingest, smoke_api,
+-│   │                          #   generate_dataset, clear_database
+-│   ├── requirements.txt
+-│   └── README.md
+-├── docs/
+-│   ├── index.html             # showcase — what/why + user flows + mock outputs
+-│   └── processing.html        # deep dive — processing stages + per-field algorithms
+-├── docker-compose.yml         # local PostgreSQL for the real database flow
+-├── .env.example
+-├── .gitignore
+-└── README.md                  # this run book
+-```
+-
+-## Setup
+-
+-### Prerequisites
+-- Python 3.11+ and Node.js 18+
+-
+-### Backend
+-
+-```bash
+-cd backend
+-python -m venv .venv
+-# Windows:  .venv\Scripts\activate      Linux/macOS:  source .venv/bin/activate
+-pip install -r requirements.txt
+-uvicorn app.main:app --reload --port 8000
+-```
+-
+-- API docs: http://127.0.0.1:8000/docs · Health: http://127.0.0.1:8000/api/health
+-- On first start the backend creates the schema automatically and seeds only the ten **Life-Saving-Rule taxonomy** rows. **Demo reports are intentionally not seeded** in this build (`backend/app/data/seed.py`) — the database starts empty and stays empty until you import your own data.
+-- Default storage is a local **SQLite file** (`backend/sif_detection.db`) so the demo runs with zero setup.
+-
+-#### Optional: PostgreSQL (the real database flow)
+-
+-```bash
+-docker compose up -d                       # starts sif-postgres on :5432 (repo root)
+-pip install "psycopg[binary]" openpyxl     # PostgreSQL driver + XLSX ingestion
+-# backend/.env:  DATABASE_URL=postgresql+psycopg://sif:sif@localhost:5432/sif_detection
+-uvicorn app.main:app --reload --port 8000  # creates the same schema in Postgres
+-```
+-
+-The same code path runs against either engine — `/api/health` reports which one is active, and the app footer shows it truthfully.
+-
+-### Frontend
+-
+-```bash
+-cd frontend
+-npm install
+-npm run dev        # http://127.0.0.1:3000
+-```
+-
+-The frontend reads `NEXT_PUBLIC_API_URL` (defaults to `http://localhost:8000`).
+-
+-> Appearance: use the **sun / moon toggle** in the sidebar footer (or the mobile top bar) to switch between light and dark mode. The choice is remembered in the browser; the first visit follows the operating-system preference.
+-
+-### Viewing the documentation
+-
+-```bash
+-# Just open in a browser:
+-open docs/index.html             # showcase — flows, outputs, architecture
+-open docs/processing.html        # how data is processed + which algorithm decides each field
+-```
+-
+-## Documentation map
+-
+-The three documents are scoped so nothing is duplicated:
+-
+-| Document | Scope |
+-|---|---|
+-| **README.md** (this file) | Run book — problem, feature set, setup, environment, API, evaluation, limitations |
+-| **docs/index.html** | Showcase — what the product does, the two user flows, mock outputs, dashboard, architecture |
+-| **docs/processing.html** | Deep dive — the 9-stage processing pipeline and a field-by-field table of the algorithm that decides each output |
+-
+-## Environment Variables (`.env.example`)
+-
+-| Variable | Required | Purpose |
+-|---|---|---|
+-| `GROQ_API_KEY` | No | Optional LLM refinement (Llama via Groq). Without it, rule-based analysis runs. |
+-| `DATABASE_URL` | No | PostgreSQL URL (local Docker or Supabase). Defaults to local SQLite (`sqlite:///./sif_detection.db`) when unset. |
+-| `NEXT_PUBLIC_API_URL` | No | Frontend → backend base URL. Defaults to `http://localhost:8000`. |
+-| `SEED_DEMO_DATA` | No | Accepted for compatibility but **currently ignored**: demo seeding is disabled in code so the database always contains only imported data. |
+-
+-Never commit real credentials. Never commit a `.env` file.
+-
+-## Ingesting Your Own Dataset (any format)
+-
+-The platform is **dataset-agnostic** — it analyzes any safety-report dataset, not just a fixed schema. The full flow:
+-
+-```
+-Dataset file (CSV / Excel / JSON / TSV / TXT, any columns)
+-        ↓  auto-detect column mapping (synonym-scored, preview first)
+-Preview: which column is the report text / date / site / activity?
+-        ↓  (adjust mapping if needed)
+-Each row → normalized → duplicate fingerprint → SIF pipeline
+-         (detect → evidence → hazard → barrier → rule → priority)
+-        ↓
+-Database: report + analysis stored (source label kept) — progress visible
+-        ↓
+-Dashboard, sites, activities, barriers & patterns update automatically
+-        ↓
+-HSE review of any flagged report → labeled example → retraining
+-```
+-
+-Import from the **Import Data** page (left sidebar) or directly via the API:
+-
+-```bash
+-# Preview without writing anything
+-curl -F "file=@incidents.csv" http://127.0.0.1:8000/api/ingest/file/preview
+-
+-# Import (auto column mapping)
+-curl -F "file=@incidents.csv" http://127.0.0.1:8000/api/ingest/file
+-
+-# Explicit mapping override:  {"text": "Narrative", "date": "When", "site": null}
+-curl -F "file=@incidents.csv" \
+-     -F 'field_mapping={"text": "Narrative", "date": "When"}' \
+-     http://127.0.0.1:8000/api/ingest/file
+-
+-# Raw JSON rows (APIs / scripts)
+-curl -X POST http://127.0.0.1:8000/api/ingest/rows -H "Content-Type: application/json" \
+-  -d '{"rows": [{"Description": "Welder did hot work without a gas test.", "Location": "Plant B"}]}'
+-```
+-
+-Column synonyms are auto-detected (e.g. *Report / Description / Narrative / Observation / What happened* → text; *Site / Location / Plant / Area / Work location* → site; *Date of occurrence / Reported on* → date; *Activity / Nature of work / Type of job* → activity; *Type / Category* → report type). Dates are parsed across common formats. Rows with no explicit metadata are still fully analyzed from free text — nothing requires a particular schema.
+-
+-`backend/scripts/verify_ingest.py` runs the whole flow against a deliberately foreign-format CSV.
+-
+-## Datasets in the repository
+-
+-| File | Rows | Used for |
+-|---|---|---|
+-| `backend/app/data/demo_reports.py` | 45 synthetic, invented reports | Offline scripts only (`scripts/verify_engine.py`, `scripts/generate_dataset.py`). **Not seeded at startup** in this build — the running database stays empty until you import. |
+-| `backend/app/data/golden_set.py` | 35 hand-labelled reports (EN / HI / BN / AS) | Deterministic engine benchmark — SIF + per-rule precision / recall / F1 (see Evaluation). |
+-| `backend/app/data/oil_hsse_sif_dataset.csv` | 500 labelled SIF reports | Statistical ML benchmark — stratified 5-fold CV of Naive Bayes / Logistic Regression / Linear SVM vs the rule baseline. |
+-| `docs/Real datasets/` (4 sources, ~2.1 M rows) | 608,934 incidents with non-empty descriptions | Read-only raw files — MSHA accidents, OSHA summaries, OSHA fatality narratives, BSEE offshore incidents. Never modified. |
+-| `data/processed/{train,validation,test}.csv` | 6,585 / 2,192 / 2,192 real incidents | Generated 60/20/20 split (seed 42) of the real-data pipeline. Gitignored (generated). |
+-| `docs/Synthetic dataset/{train,validation,test}.csv` | 1,204 / 398 / 398 synthetic incidents | GAN-style augmentation of the real data for model comparison (see below). |
+-
+-## Real-data pipeline (docs/Real datasets -> data/processed)
+-
+-`backend/scripts/build_real_dataset.py` turns the ~2.1 M raw rows under
+-`docs/Real datasets/` (read-only) into a canonical, labelled dataset. It is a
+-pipeline, not a second SIF engine: every output field is computed by the same
+-`analysis_pipeline.analyze_report` (no LLM) the web app uses.
+-
+-**Sources and mapping (details: `data/processed/reports/column_mapping.md`):**
+-
+-| Source | Description column | Notes |
+-|---|---|---|
+-| OSHA Dataset 1 (MSHA, 59 cols) | `AI_NARR` | 274,565 of 740,390 rows have a narrative; rich structured fields (severity, activity, equipment) map to canonical inputs |
+-| OSHA Dataset 2 (summaries) | `EVENT_DESC` | `ABSTRACT_TEXT` is empty on every row; `EVENT_DESC` is populated for all 165,799 |
+-| OSHA abstract set 3 | `ABSTRACT_TEXT` grouped by `SUMMARY_NR`, sorted by `LINE_NR` | 1,151,160 line rows reconstruct into 165,794 narratives (164,615 multi-line) |
+-| BSEE cy-2021/2023/2024 xlsx | `Incident Summary` | `compressed_*` files duplicate the uncompressed sheets and are skipped |
+-
+-**Rules enforced:** original files are never written; canonical inputs are left
+-empty when a source lacks them (never fabricated); the UA/UC/Near-miss taxonomy
+-is not in these sources so `report_type` carries the true source label; derived
+-heuristics (e.g. BSEE `actual_severity` from fatality/injury counts) are flagged
+-in the `inferred_fields` column; the split groups by `incident_id` (fragments of
+-one event never cross splits), stratifies on `sif_potential`, and runs before
+-any scaler/encoder fit. The test split is never touched by training or tuning.
+-
+-**Phases (cached in `data/processed/_cache/`, gitignored):**
+-
+-```bash
+-cd backend
+-./.venv/Scripts/python.exe scripts/build_real_dataset.py --phase extract  # deliverable 1: column mapping + data quality report
+-./.venv/Scripts/python.exe scripts/build_real_dataset.py --phase analyze   # ~11 k candidates through the engine (~30 s)
+-./.venv/Scripts/python.exe scripts/build_real_dataset.py --phase split     # 60/20/20 grouped + stratified splits
+-```
+-
+-**Deliverable 1 reports** (written before any split):
+-
+-- `data/processed/reports/column_mapping.md` — every canonical field, its source column(s), original vs derived vs empty
+-- `data/processed/reports/data_quality_report.md` — row counts, reconstructed-abstract counts, length distributions, missingness
+-- `data/processed/reports/data_dictionary.md` — full field dictionary, missingness handling, original vs inferred
+-- `data/processed/reports/model_comparison.md` — classifier comparison (below)
++**Benchmarks.** The rule "always SIF" flags all reports. A TF-IDF logistic regression with balanced class weights is fitted on the other half of the sample, as in the model comparison of the original. The narratives were written after the event and often name the injury, so the regression is an upper reference and no precursor detector.
+ 
+-**Model comparison (5-fold CV on the training set — see the report for the
+-honest caveat that the rule baseline's 1.0 is self-consistency on its own
+-labels, while the classical models show true generalization on unseen text):**
++**Seeds.** The engine has no random weights. The seeds vary the sample and the split, and the table gives the range over three of them.
+ 
+-| model | real F1 (mean ± std) | synthetic F1 |
+-|---|---|---|
+-| Rule-based engine (ours) | 1.0 ± 0.0 (self-consistency) | 1.0 (self-consistency) |
+-| Logistic Regression | 0.581 ± 0.008 | 0.769 ± 0.016 |
+-| Linear SVM | 0.589 ± 0.015 | 0.786 ± 0.016 |
+-| Decision Tree | 0.505 ± 0.014 | 0.715 ± 0.016 |
+-| LDA + PCA | 0.496 ± 0.031 | 0.769 ± 0.024 |
++The engine looks for precursors, while an outcome records the result of one event. Many precursors end without harm, and many serious injuries follow from causes outside the lexicon, such as slips or strains. The benchmark therefore measures how well the flag points to serious outcomes, and no more. No labelled set of real near-miss reports with expert SIF labels exists in the repository.
+ 
+-Re-run: `./.venv/Scripts/python.exe scripts/compare_classifiers.py --splits data/processed/train.csv "../docs/Synthetic dataset/train.csv"`
++The original also reports a 5-fold comparison of classifiers on `data/processed/train.csv`, with an F1 of 0.581 for logistic regression. Those labels come from the engine itself, and the file is built from all raw files by a script that takes longer than a session allows. That number was not reproduced.
+ 
+-**Synthetic dataset (`docs/Synthetic dataset/`):** a GAN-style duplication of the
+-real data — every row starts from a real incident and gets 1-3 conservative
+-mutations (number perturbation, real-vocabulary swaps, control clauses,
+-crossover); labels are engine-computed, never hand-invented. See its `README.md`
+-for the honest limitation (deterministic stand-in for a true GAN; a CTGAN / text
+-GAN training run is future work).
++## Data
+ 
+-## API Overview
+-
+-```
+-GET    /api/health                  # status + active database engine
+-POST   /api/reports/analyze         # analyze (store=true/false)
+-POST   /api/reports                 # create + analyze + store
+-GET    /api/reports                 # list (filters: site, activity, priority, rule,
+-                                    #   status, sif, q, source, hazard, barrier)
+-GET    /api/reports/counts          # quick counts: total / pending / verified / rejected / failed
+-GET    /api/reports/{id}            # full detail incl. analysis + review + similar + duplicate_of
+-POST   /api/reports/{id}/reanalyze  # re-run pipeline, update stored analysis
+-PATCH  /api/reports/{id}/review     # HSE review decision
+-POST   /api/ingest/file/preview     # upload dataset, preview mapping (no writes)
+-POST   /api/ingest/file             # start import job for an uploaded file
+-POST   /api/ingest/rows             # start import job for raw JSON rows
+-GET    /api/ingest/jobs/{id}        # poll job progress (persisted in the DB)
+-GET    /api/ingest/jobs             # recent import jobs
+-GET    /api/analytics/overview      # KPIs + trend + recent high-priority
+-GET    /api/analytics/life-saving-rules
+-GET    /api/analytics/sites
+-GET    /api/analytics/activities
+-GET    /api/analytics/barriers
+-GET    /api/analytics/patterns
+-GET    /api/evaluation              # golden-set metrics + k-fold stability + ML CV payload
+-GET|POST /api/model/evaluate        # run the stratified 5-fold ML benchmark
+-GET    /api/feedback/summary        # reviewed-label counts + latest training run
+-POST   /api/feedback/train          # train on reviewed labels (metrics + learned signals)
+-```
+-
+-Example:
+-
+-```bash
+-curl -X POST http://127.0.0.1:8000/api/reports/analyze \
+-  -H "Content-Type: application/json" \
+-  -d '{"report_text": "During maintenance, the technician started work on a pipeline without properly isolating the energy source.", "store": false}'
+-```
++Users keep their reports in PERD's file manager as JSON of the type `json`. The page asks for **Safety reports**, with the fields `id` and `text`, and for **Labelled reports**, with the fields `text` and `label`, where the label is yes or no for SIF potential.
+ 
+ ```json
+-{
+-  "sif_potential": true,
+-  "confidence": 0.78,
+-  "priority": "HIGH",
+-  "hazard": "Uncontrolled energy",
+-  "life_saving_rule": "Energy Isolation",
+-  "activity": "Maintenance",
+-  "barrier_failure": ["Energy Isolation / LOTO"],
+-  "evidence": ["without properly isolating"],
+-  "explanation": "The report states: \"…\". This is associated with uncontrolled energy. …",
+-  "languages": ["en"],
+-  "summary": "What happened — …\n\nWhy it matters — …\n\nNext step — …",
+-  "suggested_actions": ["Verify isolation and lockout/tagout controls before maintenance begins.", "…"]
+-}
+-```
+-
+-### Multilingual reports work the same way
+-
+-```bash
+-curl -X POST http://127.0.0.1:8000/api/reports/analyze -H "Content-Type: application/json" \
+-  -d '{"report_text": "Contractor ne bina gas test ke tank ke andar kaam shuru kar diya aur koi attendant nahi tha.", "store": false}'
+-# => life_saving_rule: "Confined Space Entry", languages: ["en", "hi-latn"], evidence: ["bina gas test"]
+-```
+-
+-Also handles Devanagari (`गैस टेस्ट के बिना`), Bengali (`গ্যাস টেস্ট করা হয়নি`, roman "gas test chara") and Assamese (`গেছ টেষ্ট নকৰাকৈ`) phrases — try the Hindi / Bengali example chips on the Analyze page.
+-
+-## Evaluation
+-
+-The **Model Evaluation** page (`/evaluation`) runs two distinct, complementary benchmarks. The CLI reproduces both:
+-
+-```bash
+-cd backend
+-python scripts/evaluate.py --cv 5   # golden-set metrics + stratified k-fold stability table
+-python scripts/evaluate.py --json --cv 5
++[{"id": "R-1", "text": "Worker entered the tank without gas testing and no attendant was posted.", "label": "yes"}]
+ ```
+ 
+-### 1. Deterministic Golden-Set Engine Benchmark (35 multilingual cases)
+-
+-- A hand-labelled reference set of 35 incident reports (`backend/app/data/golden_set.py`) covering all ten Life-Saving Rules across English, Hindi (Devanagari & Hinglish), Bengali and Assamese.
+-- Verifies the **rule-based + multilingual engine** (deterministic, offline): regional phrase patterns and script translations fire the right rules and detect SIF potential without any external LLM.
+-- Current results: SIF precision / recall / F1 = **1.000**, multilingual cases **19/19**, runtime ≈ **20 ms**.
+-- A **stratified 5-fold stability check** (folds dealt by SIF label × language) reports mean ± std and a 95% CI over fold compositions, so the numbers are checked for stability — not a single lucky split.
+-
+-### 2. Stratified 5-Fold ML Cross-Validation (500-report dataset)
+-
+-- A stratified 5-fold CV suite over `backend/app/data/oil_hsse_sif_dataset.csv` (500 reports).
+-- Evaluates **statistical models** — Multinomial Naive Bayes, Logistic Regression, Linear SVM — against the **rule-engine baseline**, isolating TF-IDF vectorization inside each fold to prevent data leakage and reporting per-fold precision, recall, F1 and safety-critical **F2**, plus a decision-threshold sensitivity analysis. Served by `GET/POST /api/model/evaluate`.
+-
+-> **Key distinction:** the golden set (35 cases) evaluates rule-based multilingual coverage; the 5-fold CV (500 reports) evaluates statistical ML algorithm performance.
+-
+-- **Human agreement** — reviewed reports become labeled examples; `POST /api/feedback/train` (or the *Train on reviewed labels* button) recomputes AI↔HSE agreement and mined signals. The same k-fold seams become train/test splits for the adaptive signals once enough reviewed feedback accumulates.
+-- Recall matters most: missing a genuine SIF precursor is more serious than an extra false alert. **No claim of accuracy on real OIL data is made** — metrics describe the deterministic rules on the in-repo reference set and require HSE-validated labels to generalize.
+-
+-### Validating with real data (TSTR roadmap)
+-
+-The golden set was authored against the same rule lexicon, so perfect scores there prove *consistency*, not *real-world generalization*. The planned external validation ladder (documented here so reviewers see the intent):
+-
+-1. **TSTR (Train-Synthetic-Test-Real)** — generate synthetic rows from a train split only, train, and evaluate on a *real* holdout (e.g. a manually labeled slice of OSHA / MSHA / Canada-OHS incident text). Synthetic-trained F1 within ~90–95% of real-trained F1 ⇒ the synthetic data has utility.
+-2. **Statistical fidelity** — Kolmogorov–Smirnov over numeric fields (exposure/risk scores), chi-square / total-variation distance over categorical fields (rule, activity, barrier), correlation-matrix and Jensen–Shannon comparisons over feature pairs between synthetic and real sets.
+-3. **Discriminator test** — train a simple classifier on the real-vs-synthetic task; accuracy near 50% means the synthetic distribution is hard to distinguish; well above chance points to which features to re-generate.
+-4. **Near-duplicate audit** — cosine similarity on embeddings plus rule+activity+barrier tuple frequencies, to ensure generation adds diversity rather than near-copies.
+-5. **Human expert review** — HSE scores a sample of synthetic reports for plausibility and correct rule mapping (extends the existing feedback loop to generation).
++`tools/to_json.py` makes such a file from a CSV file, and `examples/safety_reports.json` holds the 45 synthetic demo reports of the original. The page runs on those reports when no file is chosen. A record with an empty text is skipped and named on the page.
+ 
+-## Limitations
++The repository of the original holds these data.
+ 
+-- Data in the repository is synthetic; the model is **not** trained on OIL data.
+-- Multilingual phrases cover the vocabulary in `services/multilingual.py` — field reporting constantly adds new slang, so HSE review + the feedback loop keep coverage honest and growing.
+-- Learned signals tune confidence/evidence but never flip a verdict on their own.
+-- Priority scoring is an **AI-assisted prototype assessment**, not official OIL methodology.
+-- The SIF-potential definition, Life-Saving Rule taxonomy and workflow require HSE/OIL validation.
+-- AI results carry uncertainty and are **decision support** — they do not replace HSE professionals.
++- `backend/app/data/golden_set.py` and `backend/app/data/demo_reports.py` hold reports written by the authors, under the MIT licence of the original.
++- `backend/app/data/oil_hsse_sif_dataset.csv` and `docs/Synthetic dataset/` hold synthetic reports of the authors.
++- `docs/Real datasets/` holds MSHA accident and injury records, OSHA accident investigation summaries and BSEE offshore incident statistics. These are public records of the United States. The benchmark reads the MSHA CSV files and the three uncompressed BSEE workbooks in place, and the files stay as the original ships them.
+ 
+-## Future Scope
++## Run time
+ 
+-Integration with OIL HSSE platforms · continuous ingestion · HSE-validated datasets · active learning from review feedback (full classifier re-fit) · improved SIF classification · advanced barrier/bowtie analysis · temporal trends · expanding the multilingual lexicon (more dialects/scripts) · production-scale deployment · LLM-assisted corrective-action drafting at scale.
++On the `small` class, `analyze_report` takes about 10 ms and `screen_reports` about 2 ms per report. `benchmark` takes about one minute for three seeds on MSHA, with a peak of 215 MB, and about four minutes on BSEE, most of it to read the workbooks.
+ 
+----
++## Limits
+ 
+-*Prototype · AI-assisted · Synthetic demo data · Requires HSE/OIL validation — built for Smart India Hackathon 2026, Problem Statement 26165, Oil India Limited.*
++- The lexicon covers the phrases in `backend/app/services/safety_lexicon.py` and `multilingual.py`. Reports in other words are not flagged.
++- The priority and the confidence are prototype rules and need validation by HSE staff.
++- The optional LLM pass, the database, the review workflow and the learned feedback signals of the original web application are left out.
++- The real reports come from mining and offshore oil and gas, and none of them is a near-miss report of an operator.
+diff --git a/docs/UPSTREAM_README.md b/docs/UPSTREAM_README.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..e315bffd7fa5b6d9101da3a12d793dfb79ed1e6b
+--- /dev/null
++++ b/docs/UPSTREAM_README.md
+@@ -0,0 +1,465 @@
++# SIH SIF Precursor Detection
++
++**YOUTUBE DEMO LINK -**
++
++[![image](https://gifdb.com/images/thumbnail/click-me-icon-2c0fjlsz3a0302zq.gif)](https://youtu.be/lswV3pRPiPw)
++
++
++**AI/NLP Engine to Detect Serious Injury & Fatality (SIF) Precursors in OIL's Unsafe-Act / Unsafe-Condition and Near-Miss Reports**
++
++
++Smart India Hackathon 2026 · Problem Statement **26165** · **Oil India Limited** · Theme: **Smart Automation**
++
++> Turning free-text safety reports into explainable, actionable safety intelligence.
++
++---
++
++## Prototype Status — Please Read
++
++This is a **prototype for SIH demonstration**. It uses **synthetic demo data** (never real OIL data), an **AI-assisted prototype priority assessment** (not an official OIL risk score), and **requires HSE/OIL validation** before any operational use. No model accuracy, official classification, or OIL statistics are claimed.
++
++---
++
++## Problem
++
++OIL collects large volumes of safety reports through its HSSE platform — Unsafe Acts (UA), Unsafe Conditions (UC), Near-Misses and Incidents — much of it free text. A report that **looks low-severity may still contain conditions with genuine Serious Injury or Fatality potential**. Manual periodic triage makes it hard to find these precursors early and to see where the same problems recur.
++
++## What it does
++
++An **AI Safety Early-Warning & SIF Precursor Intelligence Platform** that screens every report the moment it arrives and lets HSE experts focus where fatal potential is highest. It is an early-warning decision-support layer — it does not replace OIL's HSE process or experts. Concretely, the platform:
++
++1. **Ingests any dataset** — CSV / Excel / JSON / TSV / TXT with any column names. Headers are auto-mapped by synonym scoring (preview before import, overridable), dates are parsed across formats, and imports run as background jobs whose progress is persisted and visible live. Rows whose text already exists are skipped and reported as duplicates — nothing is stored twice silently.
++2. **Analyses every report** with a hybrid, explainable NLP pipeline: SIF-potential detection with **verbatim quoted evidence** (English + Hindi + Bengali + Assamese, native script and romanised), then structured extraction of hazard, potential consequence, barrier failure, activity, location, equipment and unsafe type.
++3. **Maps each report to one of the ten canonical Life-Saving Rules** — Work Authorization, Energy Isolation, Bypassing Safety Controls, Confined Space Entry, Working at Height, Safe Mechanical Lifting, Toxic Gas Safety, Driving Safety, Line of Fire, Hot Work Safety — with per-condition `breached / in_place / not_verifiable` verdicts and the exact wording each was inferred from. When neither the file nor the text states a rule, it is estimated from the file's hazard/activity values and the derivation is stated honestly.
++4. **Is honest about every field.** Each report shows a *Field Coverage* panel: **Source file** (authoritative, used as-is), **AI text analysis** (filled only when the file is silent), or **Not stated** (never fabricated). File-provided values win over AI extraction, which is retained for reference only. Uncertainty notes surface any inferred or learned value, and the model tag (`rules-v1`, `rules-v1+llm`, `rules-v1+tuned`) records provenance.
++5. **Assigns a transparent, explainable priority** (HIGH / MEDIUM / LOW) from four stored factors — matched indicators (capped at 3), consequence severity (0–2), people exposure (0–1), barrier failure (0–1); HIGH ≥ 5, MEDIUM ≥ 3, else LOW. Every report shows a "how it was calculated" breakdown. Confidence = `min(0.97, 0.62 + 0.11·indicators + 0.05·severity)`. This is a prototype methodology, not an official OIL risk score.
++6. **Reads multilingual reports** — Hindi, Bengali and Assamese (Devanagari/Bengali script and romanised Hinglish/Benglish) map the same explicit failure phrases to the same rules, evidence stays in the original words, and detected languages are shown on the result. *A big differentiator for OIL's real, code-mixed reports.*
++7. **Links every report to history** — "N similar" past reports (text overlap + shared rule / hazard / barrier / activity, with the shared fields shown so the score is auditable) appear on the dashboard, the report page and after each fresh analysis. When a current report matches a case another site already **verified** (ideally with action notes), that case is highlighted as the reference (site A → site B learning). Near-copies (similarity ≥ 0.88) are flagged `duplicate_of` with a compare link.
++8. **Finds recurring patterns** — co-occurrence grouping of ≥ 2 SIF-potential reports by rule+activity / rule+barrier / hazard+activity, always backed by the real member reports: click a pattern to open them in the Reports registry, and a *How patterns are found* popup documents the mapping criteria.
++9. **Keeps dashboards honest** — KPIs, weekly SIF trend (the same data switchable between area / line / bar / bar+line), SIF precursor density (SIF-potential ÷ total) with a counts ⇄ density toggle, Life-Saving-Rule distribution, site / activity / barrier-failure analytics — raw counts labeled separately from density, nothing fabricated. Every view exports to CSV with the current filters.
++10. **Separates the HSE Reviewer from the everyday user** — a dedicated **HSE Review** workspace (`/review`) with a live pending-count badge in the nav. Reviewers see only what still needs a human decision, click **Verify as SIF / Not SIF** once, correct priority or rule, and leave comments. Clear badges distinguish *Needs HSE review · HSE verified · HSE reviewed · HSE edited · Rejected · not SIF*.
++11. **Closes the loop with feedback → retraining** — every review decision is stored as a labelled example; *Train on reviewed labels* recomputes model↔human agreement (precision / recall / F1), mines the surface phrases behind disagreements and applies them as weighted, review-flagged signals to future analyses. A learned keyword alone never flips a verdict.
++12. **Measures itself** — the live **Model Evaluation** page runs two benchmarks end-to-end (see [Evaluation](#evaluation)): the deterministic golden-set harness (35 hand-labelled reports, P/R/F1 1.000, multilingual 19/19) with a stratified k-fold stability check, and a statistical ML benchmark — stratified 5-fold CV over a 500-report dataset (Multinomial Naive Bayes, Logistic Regression, Linear SVM vs the rule engine baseline, F₂-weighted).
++13. **Has a clean app shell** — fixed **left sidebar** on desktop (Work: Dashboard · HSE Review · Reports · Analyze · Import Data — Insights: Life-Saving Rules · Recurring Patterns · Site Risk · Activities · Barrier Failures · Model Evaluation), a drawer on mobile, a light/dark toggle in the sidebar footer (and mobile top bar), and a live backend-status indicator.
++14. **Degrades gracefully** — the deterministic rules always run: no LLM key means no polish pass, no PostgreSQL means a local SQLite file, and analysis still works offline.
++
++## Architecture
++
++```
++┌──────────────────────────────┐
++│       Next.js Frontend       │   Dashboard / HSE Review / Analyze /
++│   (React + Tailwind + Recharts)  Import Data / Reports / Analytics
++│                              │   (Rules, Sites, Activities, Barriers,
++│                              │   Patterns, Evaluation)
++└──────────────┬───────────────┘
++               │ REST API (JSON + multipart uploads)
++               ▼
++┌──────────────────────────────┐
++│        FastAPI Backend       │
++│ Reports / Ingest / Analytics │
++│         / Review             │
++└──────────────┬───────────────┘
++               │
++       ┌───────┼─────────┐
++       ▼       ▼         ▼
++   Rules    NLP/ML    LLM (optional,
++   engine   extraction  Groq/Llama)
++       │       │
++       └───────┼─────────┘
++               ▼
++┌──────────────────────────────┐
++│        PostgreSQL            │
++│ (local Docker or SQLite;     │
++│  SQLite fallback for demo)   │
++│ reports / analyses / reviews │
++│ life_saving_rules / embeddings
++└──────────────────────────────┘
++```
++
++### AI / NLP design — hybrid, not LLM-everywhere
++
++| Layer | Purpose |
++|---|---|
++| **Rules** | Deterministic, negation-aware baseline detection of obvious SIF indicators (energy isolation, LOTO, gas testing, fall protection…). Always available, fully explainable. |
++| **Multilingual layer** | Understands Hindi, Bengali and Assamese safety reports — native script and romanised — mapping the same explicit failure phrases to the same Life-Saving Rules and quoting the original text as evidence. |
++| **NLP / ML** | Structured extraction (activity, hazard, barrier, equipment, unsafe act/condition). Statistical ML slots in here via the evaluation benchmark and, when labelled OIL data becomes available, for classification. |
++| **Similarity** | Similar-report linking from text overlap + shared rule / hazard / barrier / activity — no external model required, works across languages. |
++| **LLM (Llama via Groq, optional)** | Polish only: rephrases explanations / summaries into the report's language — **Pydantic-validated, with graceful fallback** to the deterministic result when unavailable or invalid. |
++| **Feedback → retraining** | Every HSE review is stored as a labeled example; *Train on reviewed labels* measures model↔human agreement and learns signals from the disagreements, which tune future analyses. |
++| **Human** | HSE professionals make the final call through the dedicated review workflow. |
++
++## Algorithms Used
++
++Everything below runs offline, is deterministic and explainable — the optional LLM only polishes output.
++
++| # | Algorithm / method | What it does | Where it lives |
++|---|---|---|---|
++| 1 | **Negation-aware rule matching** | Keyword + phrase patterns per Life-Saving Rule, matched with negation detection ("without isolation", "no permit", "missing guard") so a control that is *present* is not flagged as breached. Quotes the exact evidence phrase. | `safety_lexicon.py`, `sif_detector.py` |
++| 2 | **Additive priority scoring** | `score = min(matched_indicators, 3) + severity_bonus(0–2) + people_exposure(0–1) + barrier_failure(0–1)`; HIGH ≥ 5, MEDIUM ≥ 3, else LOW. Confidence = `0.62 + 0.11·indicators + 0.05·severity`, capped at 0.97. The four factors are stored per report and shown as a "how it was calculated" breakdown. | `risk_scorer.py` |
++| 3 | **Life-Saving-Rule classification** | Per-condition mapping of the text to each rule's requirements with a `breached / in_place / not_verifiable` verdict and per-condition evidence. | `rule_classifier.py`, `rule_mapper.py` |
++| 4 | **Rule estimation from structured fields** | When the file/text gives no Life-Saving Rule signal, the rule is estimated from the file's own hazard/activity values (e.g. hazard "confined space entry" → Confined Space Entry) and the derivation is stated in the uncertainty note. | `ingest.py` (`estimate_rule_from_fields`) |
++| 5 | **Language detection (multilingual)** | Script detection for Devanagari / Bengali / Assamese plus romanised Hinglish / Benglish lexicons; the same failure phrases map to the same rules across languages. | `multilingual.py` |
++| 6 | **Hybrid similarity linking** | Similar-report score from token overlap (normalised word-level similarity) **plus** shared rule / hazard / barrier / activity concept bonuses (capped low so genuine near-copies outscore distinct-but-related precursors). Scores are shown with the shared fields on the report page. | `similarity.py` |
++| 7 | **Duplicate detection** | Import-time text fingerprinting skips identical rows (reported as "Row N → duplicate of RPT-x") and near-copies (similarity ≥ 0.88) are flagged as `duplicate_of` on the report detail. | `ingest.py`, `reports.py` (`DUP_SIMILARITY = 0.88`) |
++| 8 | **Feedback → retraining loop** | Every HSE review is stored as a labelled example; "Train on reviewed labels" computes model↔human agreement (precision / recall / F1), mines the surface phrases of disagreements, and applies them as weighted learned signals to future analyses. | `adaptive.py` |
++| 9 | **Honest field inference** | Each field is tagged *Source file* (authoritative), *AI text analysis* (inferred), or *Not stated* — the engine never fabricates values; file-provided values are used as-is and the AI extraction is kept for reference. | `ingest.py`, `analysis_pipeline.py` |
++| 10 | **Recurring-pattern mining** | Co-occurrence grouping of ≥ 2 SIF-potential reports by rule+activity / rule+barrier / hazard+activity, backed by the real member reports and clickable into the filtered registry. | `analytics.py` (`/patterns`) |
++| 11 | **Trend & density analytics** | Weekly trend bucketing; SIF precursor density = SIF-potential ÷ total reports; week-over-week deltas; chart types area / line / bar / bar+line on the same data. | `analytics.py`, dashboard |
++| 12 | **Golden-set evaluation + stability CV** | Holdout golden set (35 hand-labelled reports across EN/HI/BN/AS) with per-class and per-rule precision / recall / F1, plus a stratified k-fold stability check (mean ± std and 95% CI over folds stratified by SIF label × language). | `evaluation.py` (`run_evaluation`, `run_kfold_cv`) · page + CLI |
++| 13 | **Stratified 5-fold ML benchmark** | Statistical models (Multinomial Naive Bayes, Logistic Regression, Linear SVM) vs the rule-engine baseline over a 500-report dataset, TF-IDF fit inside each fold to prevent leakage, F₂-weighted metrics + decision-threshold sensitivity. | `model_evaluation.py` (`evaluate_sif_models`) · `/api/model/evaluate` |
++| 14 | **LLM refinement (optional)** | Llama (Groq) rephrases explanations / summaries / follow-ups with Pydantic-validated output and deterministic fallback when unavailable. | `llm.py` |
++
++## Technology Stack
++
++**Frontend:** Next.js (App Router) · React · Tailwind CSS · Recharts · Lucide React
++
++**Backend:** Python · FastAPI · Pydantic v2 · SQLAlchemy
++
++**AI/NLP:** Rule-based NLP + multilingual lexicons (primary) · Llama via Groq (optional) · scikit-learn / pandas (evaluation benchmark; optional when labeled data is available)
++
++**Database:** PostgreSQL (local Docker or Supabase) with a zero-setup SQLite fallback — one code path, selected by `DATABASE_URL`
++
++**Docs (see also the "Documentation map" below):** `docs/index.html` project showcase with the user flows · `docs/processing.html` data-processing stages and the algorithm behind every output field
++
++## Repository Structure
++
++```
++SIH-SIF-Precursor-Detection/
++├── frontend/                  # Next.js application
++│   ├── app/                   # pages: /, /review (HSE queue), /analyze, /ingest,
++│   │                          #   /reports, /reports/[id], /rules, /sites,
++│   │                          #   /activities, /barriers, /patterns, /evaluation
++│   ├── components/            # nav (sidebar, dark/light toggle), footer, badges,
++│   │                          #   analysis-result card, rules-guide popup,
++│   │                          #   export button, theme provider
++│   └── lib/                   # typed API client, chart palette, export helpers
++├── backend/
++│   ├── app/
++│   │   ├── main.py            # FastAPI entrypoint (startup init, health)
++│   │   ├── config.py          # settings from env (DB URL, LLM key, CORS)
++│   │   ├── api/               # reports, review, ingest, analytics, feedback, evaluation
++│   │   ├── services/          # sif_detector, safety_lexicon, multilingual,
++│   │   │                      # rule_classifier, rule_mapper, information_extractor,
++│   │   │                      # risk_scorer, analysis_pipeline, narrative, similarity,
++│   │   │                      # ingest, adaptive (feedback→retrain),
++│   │   │                      # evaluation (golden set + k-fold), model_evaluation (ML CV)
++│   │   ├── models/            # SQLAlchemy entities + engine/session (reports, analyses,
++│   │   │                      #   reviews, feedback, training_runs, life_saving_rules…)
++│   │   ├── schemas/           # Pydantic schemas
++│   │   └── data/              # life_saving_rules, demo dataset, golden evaluation set,
++│   │                          #   oil_hsse_sif_dataset (500 rows for the ML benchmark)
++│   ├── scripts/               # evaluate, verify_engine, verify_ingest, smoke_api,
++│   │                          #   generate_dataset, clear_database
++│   ├── requirements.txt
++│   └── README.md
++├── docs/
++│   ├── index.html             # showcase — what/why + user flows + mock outputs
++│   └── processing.html        # deep dive — processing stages + per-field algorithms
++├── docker-compose.yml         # local PostgreSQL for the real database flow
++├── .env.example
++├── .gitignore
++└── README.md                  # this run book
++```
++
++## Setup
++
++### Prerequisites
++- Python 3.11+ and Node.js 18+
++
++### Backend
++
++```bash
++cd backend
++python -m venv .venv
++# Windows:  .venv\Scripts\activate      Linux/macOS:  source .venv/bin/activate
++pip install -r requirements.txt
++uvicorn app.main:app --reload --port 8000
++```
++
++- API docs: http://127.0.0.1:8000/docs · Health: http://127.0.0.1:8000/api/health
++- On first start the backend creates the schema automatically and seeds only the ten **Life-Saving-Rule taxonomy** rows. **Demo reports are intentionally not seeded** in this build (`backend/app/data/seed.py`) — the database starts empty and stays empty until you import your own data.
++- Default storage is a local **SQLite file** (`backend/sif_detection.db`) so the demo runs with zero setup.
++
++#### Optional: PostgreSQL (the real database flow)
++
++```bash
++docker compose up -d                       # starts sif-postgres on :5432 (repo root)
++pip install "psycopg[binary]" openpyxl     # PostgreSQL driver + XLSX ingestion
++# backend/.env:  DATABASE_URL=postgresql+psycopg://sif:sif@localhost:5432/sif_detection
++uvicorn app.main:app --reload --port 8000  # creates the same schema in Postgres
++```
++
++The same code path runs against either engine — `/api/health` reports which one is active, and the app footer shows it truthfully.
++
++### Frontend
++
++```bash
++cd frontend
++npm install
++npm run dev        # http://127.0.0.1:3000
++```
++
++The frontend reads `NEXT_PUBLIC_API_URL` (defaults to `http://localhost:8000`).
++
++> Appearance: use the **sun / moon toggle** in the sidebar footer (or the mobile top bar) to switch between light and dark mode. The choice is remembered in the browser; the first visit follows the operating-system preference.
++
++### Viewing the documentation
++
++```bash
++# Just open in a browser:
++open docs/index.html             # showcase — flows, outputs, architecture
++open docs/processing.html        # how data is processed + which algorithm decides each field
++```
++
++## Documentation map
++
++The three documents are scoped so nothing is duplicated:
++
++| Document | Scope |
++|---|---|
++| **README.md** (this file) | Run book — problem, feature set, setup, environment, API, evaluation, limitations |
++| **docs/index.html** | Showcase — what the product does, the two user flows, mock outputs, dashboard, architecture |
++| **docs/processing.html** | Deep dive — the 9-stage processing pipeline and a field-by-field table of the algorithm that decides each output |
++
++## Environment Variables (`.env.example`)
++
++| Variable | Required | Purpose |
++|---|---|---|
++| `GROQ_API_KEY` | No | Optional LLM refinement (Llama via Groq). Without it, rule-based analysis runs. |
++| `DATABASE_URL` | No | PostgreSQL URL (local Docker or Supabase). Defaults to local SQLite (`sqlite:///./sif_detection.db`) when unset. |
++| `NEXT_PUBLIC_API_URL` | No | Frontend → backend base URL. Defaults to `http://localhost:8000`. |
++| `SEED_DEMO_DATA` | No | Accepted for compatibility but **currently ignored**: demo seeding is disabled in code so the database always contains only imported data. |
++
++Never commit real credentials. Never commit a `.env` file.
++
++## Ingesting Your Own Dataset (any format)
++
++The platform is **dataset-agnostic** — it analyzes any safety-report dataset, not just a fixed schema. The full flow:
++
++```
++Dataset file (CSV / Excel / JSON / TSV / TXT, any columns)
++        ↓  auto-detect column mapping (synonym-scored, preview first)
++Preview: which column is the report text / date / site / activity?
++        ↓  (adjust mapping if needed)
++Each row → normalized → duplicate fingerprint → SIF pipeline
++         (detect → evidence → hazard → barrier → rule → priority)
++        ↓
++Database: report + analysis stored (source label kept) — progress visible
++        ↓
++Dashboard, sites, activities, barriers & patterns update automatically
++        ↓
++HSE review of any flagged report → labeled example → retraining
++```
++
++Import from the **Import Data** page (left sidebar) or directly via the API:
++
++```bash
++# Preview without writing anything
++curl -F "file=@incidents.csv" http://127.0.0.1:8000/api/ingest/file/preview
++
++# Import (auto column mapping)
++curl -F "file=@incidents.csv" http://127.0.0.1:8000/api/ingest/file
++
++# Explicit mapping override:  {"text": "Narrative", "date": "When", "site": null}
++curl -F "file=@incidents.csv" \
++     -F 'field_mapping={"text": "Narrative", "date": "When"}' \
++     http://127.0.0.1:8000/api/ingest/file
++
++# Raw JSON rows (APIs / scripts)
++curl -X POST http://127.0.0.1:8000/api/ingest/rows -H "Content-Type: application/json" \
++  -d '{"rows": [{"Description": "Welder did hot work without a gas test.", "Location": "Plant B"}]}'
++```
++
++Column synonyms are auto-detected (e.g. *Report / Description / Narrative / Observation / What happened* → text; *Site / Location / Plant / Area / Work location* → site; *Date of occurrence / Reported on* → date; *Activity / Nature of work / Type of job* → activity; *Type / Category* → report type). Dates are parsed across common formats. Rows with no explicit metadata are still fully analyzed from free text — nothing requires a particular schema.
++
++`backend/scripts/verify_ingest.py` runs the whole flow against a deliberately foreign-format CSV.
++
++## Datasets in the repository
++
++| File | Rows | Used for |
++|---|---|---|
++| `backend/app/data/demo_reports.py` | 45 synthetic, invented reports | Offline scripts only (`scripts/verify_engine.py`, `scripts/generate_dataset.py`). **Not seeded at startup** in this build — the running database stays empty until you import. |
++| `backend/app/data/golden_set.py` | 35 hand-labelled reports (EN / HI / BN / AS) | Deterministic engine benchmark — SIF + per-rule precision / recall / F1 (see Evaluation). |
++| `backend/app/data/oil_hsse_sif_dataset.csv` | 500 labelled SIF reports | Statistical ML benchmark — stratified 5-fold CV of Naive Bayes / Logistic Regression / Linear SVM vs the rule baseline. |
++| `docs/Real datasets/` (4 sources, ~2.1 M rows) | 608,934 incidents with non-empty descriptions | Read-only raw files — MSHA accidents, OSHA summaries, OSHA fatality narratives, BSEE offshore incidents. Never modified. |
++| `data/processed/{train,validation,test}.csv` | 6,585 / 2,192 / 2,192 real incidents | Generated 60/20/20 split (seed 42) of the real-data pipeline. Gitignored (generated). |
++| `docs/Synthetic dataset/{train,validation,test}.csv` | 1,204 / 398 / 398 synthetic incidents | GAN-style augmentation of the real data for model comparison (see below). |
++
++## Real-data pipeline (docs/Real datasets -> data/processed)
++
++`backend/scripts/build_real_dataset.py` turns the ~2.1 M raw rows under
++`docs/Real datasets/` (read-only) into a canonical, labelled dataset. It is a
++pipeline, not a second SIF engine: every output field is computed by the same
++`analysis_pipeline.analyze_report` (no LLM) the web app uses.
++
++**Sources and mapping (details: `data/processed/reports/column_mapping.md`):**
++
++| Source | Description column | Notes |
++|---|---|---|
++| OSHA Dataset 1 (MSHA, 59 cols) | `AI_NARR` | 274,565 of 740,390 rows have a narrative; rich structured fields (severity, activity, equipment) map to canonical inputs |
++| OSHA Dataset 2 (summaries) | `EVENT_DESC` | `ABSTRACT_TEXT` is empty on every row; `EVENT_DESC` is populated for all 165,799 |
++| OSHA abstract set 3 | `ABSTRACT_TEXT` grouped by `SUMMARY_NR`, sorted by `LINE_NR` | 1,151,160 line rows reconstruct into 165,794 narratives (164,615 multi-line) |
++| BSEE cy-2021/2023/2024 xlsx | `Incident Summary` | `compressed_*` files duplicate the uncompressed sheets and are skipped |
++
++**Rules enforced:** original files are never written; canonical inputs are left
++empty when a source lacks them (never fabricated); the UA/UC/Near-miss taxonomy
++is not in these sources so `report_type` carries the true source label; derived
++heuristics (e.g. BSEE `actual_severity` from fatality/injury counts) are flagged
++in the `inferred_fields` column; the split groups by `incident_id` (fragments of
++one event never cross splits), stratifies on `sif_potential`, and runs before
++any scaler/encoder fit. The test split is never touched by training or tuning.
++
++**Phases (cached in `data/processed/_cache/`, gitignored):**
++
++```bash
++cd backend
++./.venv/Scripts/python.exe scripts/build_real_dataset.py --phase extract  # deliverable 1: column mapping + data quality report
++./.venv/Scripts/python.exe scripts/build_real_dataset.py --phase analyze   # ~11 k candidates through the engine (~30 s)
++./.venv/Scripts/python.exe scripts/build_real_dataset.py --phase split     # 60/20/20 grouped + stratified splits
++```
++
++**Deliverable 1 reports** (written before any split):
++
++- `data/processed/reports/column_mapping.md` — every canonical field, its source column(s), original vs derived vs empty
++- `data/processed/reports/data_quality_report.md` — row counts, reconstructed-abstract counts, length distributions, missingness
++- `data/processed/reports/data_dictionary.md` — full field dictionary, missingness handling, original vs inferred
++- `data/processed/reports/model_comparison.md` — classifier comparison (below)
++
++**Model comparison (5-fold CV on the training set — see the report for the
++honest caveat that the rule baseline's 1.0 is self-consistency on its own
++labels, while the classical models show true generalization on unseen text):**
++
++| model | real F1 (mean ± std) | synthetic F1 |
++|---|---|---|
++| Rule-based engine (ours) | 1.0 ± 0.0 (self-consistency) | 1.0 (self-consistency) |
++| Logistic Regression | 0.581 ± 0.008 | 0.769 ± 0.016 |
++| Linear SVM | 0.589 ± 0.015 | 0.786 ± 0.016 |
++| Decision Tree | 0.505 ± 0.014 | 0.715 ± 0.016 |
++| LDA + PCA | 0.496 ± 0.031 | 0.769 ± 0.024 |
++
++Re-run: `./.venv/Scripts/python.exe scripts/compare_classifiers.py --splits data/processed/train.csv "../docs/Synthetic dataset/train.csv"`
++
++**Synthetic dataset (`docs/Synthetic dataset/`):** a GAN-style duplication of the
++real data — every row starts from a real incident and gets 1-3 conservative
++mutations (number perturbation, real-vocabulary swaps, control clauses,
++crossover); labels are engine-computed, never hand-invented. See its `README.md`
++for the honest limitation (deterministic stand-in for a true GAN; a CTGAN / text
++GAN training run is future work).
++
++## API Overview
++
++```
++GET    /api/health                  # status + active database engine
++POST   /api/reports/analyze         # analyze (store=true/false)
++POST   /api/reports                 # create + analyze + store
++GET    /api/reports                 # list (filters: site, activity, priority, rule,
++                                    #   status, sif, q, source, hazard, barrier)
++GET    /api/reports/counts          # quick counts: total / pending / verified / rejected / failed
++GET    /api/reports/{id}            # full detail incl. analysis + review + similar + duplicate_of
++POST   /api/reports/{id}/reanalyze  # re-run pipeline, update stored analysis
++PATCH  /api/reports/{id}/review     # HSE review decision
++POST   /api/ingest/file/preview     # upload dataset, preview mapping (no writes)
++POST   /api/ingest/file             # start import job for an uploaded file
++POST   /api/ingest/rows             # start import job for raw JSON rows
++GET    /api/ingest/jobs/{id}        # poll job progress (persisted in the DB)
++GET    /api/ingest/jobs             # recent import jobs
++GET    /api/analytics/overview      # KPIs + trend + recent high-priority
++GET    /api/analytics/life-saving-rules
++GET    /api/analytics/sites
++GET    /api/analytics/activities
++GET    /api/analytics/barriers
++GET    /api/analytics/patterns
++GET    /api/evaluation              # golden-set metrics + k-fold stability + ML CV payload
++GET|POST /api/model/evaluate        # run the stratified 5-fold ML benchmark
++GET    /api/feedback/summary        # reviewed-label counts + latest training run
++POST   /api/feedback/train          # train on reviewed labels (metrics + learned signals)
++```
++
++Example:
++
++```bash
++curl -X POST http://127.0.0.1:8000/api/reports/analyze \
++  -H "Content-Type: application/json" \
++  -d '{"report_text": "During maintenance, the technician started work on a pipeline without properly isolating the energy source.", "store": false}'
++```
++
++```json
++{
++  "sif_potential": true,
++  "confidence": 0.78,
++  "priority": "HIGH",
++  "hazard": "Uncontrolled energy",
++  "life_saving_rule": "Energy Isolation",
++  "activity": "Maintenance",
++  "barrier_failure": ["Energy Isolation / LOTO"],
++  "evidence": ["without properly isolating"],
++  "explanation": "The report states: \"…\". This is associated with uncontrolled energy. …",
++  "languages": ["en"],
++  "summary": "What happened — …\n\nWhy it matters — …\n\nNext step — …",
++  "suggested_actions": ["Verify isolation and lockout/tagout controls before maintenance begins.", "…"]
++}
++```
++
++### Multilingual reports work the same way
++
++```bash
++curl -X POST http://127.0.0.1:8000/api/reports/analyze -H "Content-Type: application/json" \
++  -d '{"report_text": "Contractor ne bina gas test ke tank ke andar kaam shuru kar diya aur koi attendant nahi tha.", "store": false}'
++# => life_saving_rule: "Confined Space Entry", languages: ["en", "hi-latn"], evidence: ["bina gas test"]
++```
++
++Also handles Devanagari (`गैस टेस्ट के बिना`), Bengali (`গ্যাস টেস্ট করা হয়নি`, roman "gas test chara") and Assamese (`গেছ টেষ্ট নকৰাকৈ`) phrases — try the Hindi / Bengali example chips on the Analyze page.
++
++## Evaluation
++
++The **Model Evaluation** page (`/evaluation`) runs two distinct, complementary benchmarks. The CLI reproduces both:
++
++```bash
++cd backend
++python scripts/evaluate.py --cv 5   # golden-set metrics + stratified k-fold stability table
++python scripts/evaluate.py --json --cv 5
++```
++
++### 1. Deterministic Golden-Set Engine Benchmark (35 multilingual cases)
++
++- A hand-labelled reference set of 35 incident reports (`backend/app/data/golden_set.py`) covering all ten Life-Saving Rules across English, Hindi (Devanagari & Hinglish), Bengali and Assamese.
++- Verifies the **rule-based + multilingual engine** (deterministic, offline): regional phrase patterns and script translations fire the right rules and detect SIF potential without any external LLM.
++- Current results: SIF precision / recall / F1 = **1.000**, multilingual cases **19/19**, runtime ≈ **20 ms**.
++- A **stratified 5-fold stability check** (folds dealt by SIF label × language) reports mean ± std and a 95% CI over fold compositions, so the numbers are checked for stability — not a single lucky split.
++
++### 2. Stratified 5-Fold ML Cross-Validation (500-report dataset)
++
++- A stratified 5-fold CV suite over `backend/app/data/oil_hsse_sif_dataset.csv` (500 reports).
++- Evaluates **statistical models** — Multinomial Naive Bayes, Logistic Regression, Linear SVM — against the **rule-engine baseline**, isolating TF-IDF vectorization inside each fold to prevent data leakage and reporting per-fold precision, recall, F1 and safety-critical **F2**, plus a decision-threshold sensitivity analysis. Served by `GET/POST /api/model/evaluate`.
++
++> **Key distinction:** the golden set (35 cases) evaluates rule-based multilingual coverage; the 5-fold CV (500 reports) evaluates statistical ML algorithm performance.
++
++- **Human agreement** — reviewed reports become labeled examples; `POST /api/feedback/train` (or the *Train on reviewed labels* button) recomputes AI↔HSE agreement and mined signals. The same k-fold seams become train/test splits for the adaptive signals once enough reviewed feedback accumulates.
++- Recall matters most: missing a genuine SIF precursor is more serious than an extra false alert. **No claim of accuracy on real OIL data is made** — metrics describe the deterministic rules on the in-repo reference set and require HSE-validated labels to generalize.
++
++### Validating with real data (TSTR roadmap)
++
++The golden set was authored against the same rule lexicon, so perfect scores there prove *consistency*, not *real-world generalization*. The planned external validation ladder (documented here so reviewers see the intent):
++
++1. **TSTR (Train-Synthetic-Test-Real)** — generate synthetic rows from a train split only, train, and evaluate on a *real* holdout (e.g. a manually labeled slice of OSHA / MSHA / Canada-OHS incident text). Synthetic-trained F1 within ~90–95% of real-trained F1 ⇒ the synthetic data has utility.
++2. **Statistical fidelity** — Kolmogorov–Smirnov over numeric fields (exposure/risk scores), chi-square / total-variation distance over categorical fields (rule, activity, barrier), correlation-matrix and Jensen–Shannon comparisons over feature pairs between synthetic and real sets.
++3. **Discriminator test** — train a simple classifier on the real-vs-synthetic task; accuracy near 50% means the synthetic distribution is hard to distinguish; well above chance points to which features to re-generate.
++4. **Near-duplicate audit** — cosine similarity on embeddings plus rule+activity+barrier tuple frequencies, to ensure generation adds diversity rather than near-copies.
++5. **Human expert review** — HSE scores a sample of synthetic reports for plausibility and correct rule mapping (extends the existing feedback loop to generation).
++
++## Limitations
++
++- Data in the repository is synthetic; the model is **not** trained on OIL data.
++- Multilingual phrases cover the vocabulary in `services/multilingual.py` — field reporting constantly adds new slang, so HSE review + the feedback loop keep coverage honest and growing.
++- Learned signals tune confidence/evidence but never flip a verdict on their own.
++- Priority scoring is an **AI-assisted prototype assessment**, not official OIL methodology.
++- The SIF-potential definition, Life-Saving Rule taxonomy and workflow require HSE/OIL validation.
++- AI results carry uncertainty and are **decision support** — they do not replace HSE professionals.
++
++## Future Scope
++
++Integration with OIL HSSE platforms · continuous ingestion · HSE-validated datasets · active learning from review feedback (full classifier re-fit) · improved SIF classification · advanced barrier/bowtie analysis · temporal trends · expanding the multilingual lexicon (more dialects/scripts) · production-scale deployment · LLM-assisted corrective-action drafting at scale.
++
++---
++
++*Prototype · AI-assisted · Synthetic demo data · Requires HSE/OIL validation — built for Smart India Hackathon 2026, Problem Statement 26165, Oil India Limited.*
+diff --git a/examples/safety_reports.json b/examples/safety_reports.json
+new file mode 100644
+index 0000000000000000000000000000000000000000..84e4ae5acb25efbb82645e5ccc55686d17fd8186
+--- /dev/null
++++ b/examples/safety_reports.json
+@@ -0,0 +1,47 @@
++[
++{"id": "DEMO-01", "text": "During maintenance, the technician started work on a pipeline without properly isolating the energy source.", "label": "yes"},
++{"id": "DEMO-02", "text": "Worker began servicing the pump while it was still energized; the LOTO tag was missing.", "label": "yes"},
++{"id": "DEMO-03", "text": "A contractor bypassed the lockout on the compressor to save time and started the job.", "label": "yes"},
++{"id": "DEMO-04", "text": "The crew isolated and depressurized the pipeline before maintenance began; LOTO was applied and verified.", "label": "no"},
++{"id": "DEMO-05", "text": "Two workers entered the storage tank without gas testing and no attendant was posted.", "label": "yes"},
++{"id": "DEMO-06", "text": "Crew entered the vessel without checking oxygen levels; rescue equipment was not available.", "label": "yes"},
++{"id": "DEMO-07", "text": "Confined space entry was performed with a valid permit, a working gas monitor and a standby man present.", "label": "no"},
++{"id": "DEMO-08", "text": "Roof worker was seen working at height without a harness and the scaffold lacked guardrails.", "label": "yes"},
++{"id": "DEMO-09", "text": "Technician climbed the ladder to repair the light without anyone holding the ladder; the ladder was damaged.", "label": "yes"},
++{"id": "DEMO-10", "text": "Fall protection was worn and anchor points inspected before elevated work on the platform.", "label": "no"},
++{"id": "DEMO-11", "text": "Welding was started near the fuel storage area without a hot work permit and no fire watch.", "label": "yes"},
++{"id": "DEMO-12", "text": "Grinding sparks fell onto oily rags; the area was not cleared of combustibles before hot work.", "label": "yes"},
++{"id": "DEMO-13", "text": "Hot work was performed with a permit, a fire watch and extinguishers positioned at the site.", "label": "no"},
++{"id": "DEMO-14", "text": "A worker stood directly in the line of fire while the pressure test was being released.", "label": "yes"},
++{"id": "DEMO-15", "text": "Operator walked under the suspended load while the crane was moving the pipe spool.", "label": "yes"},
++{"id": "DEMO-16", "text": "Employees stood in the path of the reversing tanker in the loading bay.", "label": "yes"},
++{"id": "DEMO-17", "text": "Crane lifted the load beyond its rated capacity; the sling angle was unsafe and no banksman was present.", "label": "yes"},
++{"id": "DEMO-18", "text": "Forklift carried a raised load through the workshop with the load blocking the driver's view.", "label": "yes"},
++{"id": "DEMO-19", "text": "Rigging was inspected and the load chart verified before the lift; banksman was in position.", "label": "no"},
++{"id": "DEMO-20", "text": "Tanker driver was speeding through the yard and nearly hit the pedestrian crossing.", "label": "yes"},
++{"id": "DEMO-21", "text": "Vehicle reversed without a spotter near the parked trailers; mirrors were not used.", "label": "yes"},
++{"id": "DEMO-22", "text": "Driver followed the yard speed limit and used the designated route; no incidents reported.", "label": "no"},
++{"id": "DEMO-23", "text": "Electrician worked on a live panel without switching off the circuit or wearing rated gloves.", "label": "yes"},
++{"id": "DEMO-24", "text": "Exposed live wires were found near the work area with no barricade or warning sign.", "label": "yes"},
++{"id": "DEMO-25", "text": "Electrical job was done under permit with the circuit isolated and tested dead before work.", "label": "no"},
++{"id": "DEMO-26", "text": "Gas cylinder left unsecured next to the welding area without a chain or warning sign.", "label": "yes"},
++{"id": "DEMO-27", "text": "Machine guard was removed from the conveyor and the interlock was defeated.", "label": "yes"},
++{"id": "DEMO-28", "text": "The emergency stop button was blocked by material; the machine could not be stopped quickly.", "label": "yes"},
++{"id": "DEMO-29", "text": "Incident: worker's hand contacted the rotating shaft; the guard was missing.", "label": "yes"},
++{"id": "DEMO-30", "text": "Excavation was dug without shoring near the buried gas line; no permit was issued.", "label": "yes"},
++{"id": "DEMO-31", "text": "Barricading was removed around the open pit; a worker walked near the unprotected edge.", "label": "yes"},
++{"id": "DEMO-32", "text": "High-pressure hose coupling failed during cleaning and whipped around; a nearby worker was almost hit.", "label": "yes"},
++{"id": "DEMO-33", "text": "Operator opened the pressure line without depressurizing it; the fitting blew off.", "label": "yes"},
++{"id": "DEMO-34", "text": "Near-miss: flange coupling slipped while the line was still pressurized; no injury reported.", "label": "yes"},
++{"id": "DEMO-35", "text": "Defective pressure gauge was replaced after inspection flagged the damage before use.", "label": "no"},
++{"id": "DEMO-36", "text": "Worker handled the chemical drum without wearing the required gloves; PPE was missing.", "label": "no"},
++{"id": "DEMO-37", "text": "Near-miss: a falling tool dropped from the scaffold landing area; barricade was missing below.", "label": "yes"},
++{"id": "DEMO-38", "text": "Smoke was observed from the compressor area during the night shift; the source was not immediately located.", "label": "no"},
++{"id": "DEMO-39", "text": "Tanker overfilled and diesel spilled on the ground near the drain; bunding was not provided.", "label": "no"},
++{"id": "DEMO-40", "text": "Worker was welding inside the tank without ventilation and no gas test was done.", "label": "yes"},
++{"id": "DEMO-41", "text": "The driver did not follow the speed limit inside the terminal and skipped the pre-drive check.", "label": "yes"},
++{"id": "DEMO-42", "text": "The crane operator lowered the load onto the truck without a banksman guiding the swing.", "label": "yes"},
++{"id": "DEMO-43", "text": "Oily rags and empty drums were left near the welding station; combustible material close to ignition source.", "label": "yes"},
++{"id": "DEMO-44", "text": "Housekeeping issue: tools left on the walkway; the area was cleaned after the shift.", "label": "no"},
++{"id": "DEMO-45", "text": "Worker replaced the light bulb on the live circuit without using insulated tools.", "label": "yes"}
++]
+diff --git a/page.py b/page.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..77375cae209862f50bf031004b2d603c1f65cac8
+--- /dev/null
++++ b/page.py
+@@ -0,0 +1,190 @@
++"""The page of the Serious Injury Precursors workflow, with the inputs on the left and the results beside them.
++
++The tab One report runs ``analyze_report``. The tab Screen reports runs ``screen_reports`` on the user's file or on the bundled synthetic reports. The tab Check my labels runs ``score_labelled_reports``. The tab Benchmark runs ``benchmark``.
++"""
++
++import json
++
++import perdlit as pl
++
++from workflow import analyze_report, benchmark, score_labelled_reports, screen_reports
++
++SAMPLE = "Contractor started welding on the tank roof without a hot work permit and no gas test was done; the fire watch was missing."
++FILE_HELP = (
++    "A JSON list of records with the fields id (text), text (the report, in English, Hindi, Bengali or Assamese) and, to check the engine, "
++    "label (yes or no for SIF potential), such as [{\"id\": \"R-1\", \"text\": \"Worker entered the tank without gas testing.\", \"label\": \"yes\"}]. "
++    "tools/to_json.py in the workflow's repository makes one from a CSV file, and examples/safety_reports.json is a sample."
++)
++
++
++def run_line(run: pl.Run, idle: str) -> None:
++    """The state of a run in words."""
++    if run.state == "running":
++        pl.caption("Running. The results fill in as the answers arrive.")
++    elif run.state == "error":
++        pl.markdown(f"**The run failed.** `{run.error}`")
++    elif run.state == "done" and run.started_at and run.finished_at:
++        pl.caption(f"Finished in {run.finished_at - run.started_at:.1f} s.")
++    elif run.state == "detached":
++        pl.caption("The page restarted during this run. Run it again for its results.")
++    else:
++        pl.caption(idle)
++
++
++def bundled_reports() -> list:
++    import sif_precursors
++
++    return sif_precursors.examples()
++
++
++# --------------------------------------------------------------------- sidebar
++with pl.sidebar:
++    pl.header("Reports")
++    source = pl.radio("Reports to screen", ["Bundled synthetic reports", "My file"], key="source")
++    data = None
++    labelled = None
++    if source == "My file":
++        data = pl.get_data("Safety reports", type="json", fields=["id", "text"], key="reports", help=FILE_HELP)
++        labelled = pl.get_data("Labelled reports", type="json", fields=["text", "label"], key="labelled", help=FILE_HELP)
++    pl.header("Benchmark")
++    bench_source = pl.selectbox(
++        "Real reports", ["msha", "bsee"], key="bench_source",
++        help="msha holds MSHA mine accident narratives with the degree of injury. bsee holds BSEE offshore incident summaries of 2021, 2023 and 2024.",
++    )
++    seeds = pl.number_input("Seeds", 1, 10, 3, 1, key="seeds")
++    max_sif = pl.number_input("Largest number of SIF reports", 50, 10000, 4000, 50, key="max_sif")
++    others = pl.number_input("Other reports per SIF report", 0.5, 20.0, 4.0, 0.5, key="others")
++    test_fraction = pl.number_input("Held-out fraction", 0.1, 0.9, 0.5, 0.05, key="test_fraction")
++
++# ------------------------------------------------------------------------ page
++pl.title("Serious injury and fatality precursors in safety reports")
++pl.markdown(
++    "The engine reads free-text unsafe-act, unsafe-condition and near-miss reports and flags those that state a failed control behind serious injuries and fatalities, "
++    "such as work without isolation, entry without a gas test or work at height without a harness. It quotes its evidence, maps the report to one of ten Life-Saving Rules "
++    "and gives a transparent priority. The rules are deterministic and need no training."
++)
++pl.caption(
++    "Benchmark: on 9,010 held-out MSHA accident narratives the engine reaches an F1 of 0.084 to 0.100 for fatal or disabling outcomes over three seeds, "
++    "below the rule that flags all reports at 0.333 and a logistic regression at 0.709 to 0.713. Treat its flags as prompts for HSE review."
++)
++
++one_tab, screen_tab, label_tab, bench_tab = pl.tabs(["One report", "Screen reports", "Check my labels", "Benchmark"], key="tabs")
++
++with one_tab:
++    text = pl.text_area("Report text", SAMPLE, key="text", height=140)
++    one = pl.button("Analyze", callable=analyze_report, kwargs={"text": text}, key="analyze", disabled=not text.strip())
++    run_line(one, "About 10 ms.")
++    result = None
++    if one.state == "done" and isinstance(one.result, str):
++        result = json.loads(one.result)
++    a, b, c = pl.columns(3)
++    a.metric("SIF potential", "Not run yet" if result is None else ("Yes" if result["sif_potential"] else "No"))
++    b.metric("Priority", "Not run yet" if result is None else result["priority"])
++    c.metric("Confidence", "Not run yet" if result is None else result["confidence"], fmt=".2f")
++    if result is not None:
++        pl.markdown(f"**Life-Saving Rule:** {result['life_saving_rule'] or 'none'}  \n**Hazard:** {result['hazard'] or 'none'}  \n**Evidence:** {', '.join(result['evidence']) or 'none'}")
++        pl.markdown(result["explanation"])
++        pl.text(result["summary"] or "")
++        if result["rule_conditions"]:
++            pl.table([{"Condition": c["condition"], "Status": c["status"]} for c in result["rule_conditions"]])
++        if result["suggested_actions"]:
++            pl.markdown("\n".join(f"- {line}" for line in result["suggested_actions"]))
++        factors = result["priority_factors"]
++        pl.caption(
++            f"Priority score = indicators (capped at 3) {min(factors['indicators'], 3)} + severity {factors['severity']} + exposure {factors['exposure']} "
++            f"+ barrier failure {factors['barrier_failure']}. HIGH from 5, MEDIUM from 3. This is a prototype assessment and no official risk score."
++        )
++
++with screen_tab:
++    if source == "My file":
++        items = data
++        ready = data is not None
++        if not ready:
++            pl.caption("Choose a file with Safety reports in the sidebar to begin.")
++    else:
++        items = [(r["id"], r["text"]) for r in bundled_reports()]
++        ready = True
++        pl.caption("The 45 bundled reports are synthetic and were invented by the authors of the original.")
++    screen = pl.button("Screen the reports", callable=screen_reports, args=[items], key="screen", disabled=not ready)
++    run_line(screen, "About 2 ms per report, so 10,000 reports take about 20 s.")
++    a, b, c = pl.columns(3)
++    a.metric("Last report", screen, field=0)
++    b.metric("Last priority", screen, field=2)
++    c.metric("Last confidence", screen, field=4, fmt=".2f")
++    pl.feed(
++        screen, fields=[0, 1, 2, 3, 4, 5], where=(1, True),
++        labels=["Report", "SIF potential", "Priority", "Life-Saving Rule", "Confidence", "Evidence"],
++        height=320, key="flagged", empty="Flagged reports appear here.",
++    )
++    pl.subheader("Records that were skipped")
++    pl.feed(screen, fields=[0, 6], where=(2, "SKIPPED"), labels=["Report", "Problem"], height=140, key="skipped", empty="No record was skipped.")
++
++with label_tab:
++    pl.markdown("The check compares the verdict of the engine with your own labels and with the rule that flags all reports.")
++    if source == "My file":
++        label_items = labelled
++        label_ready = labelled is not None
++        if not label_ready:
++            pl.caption("Choose a file with Labelled reports in the sidebar to begin.")
++    else:
++        label_items = [(r["text"], r["label"]) for r in bundled_reports()]
++        label_ready = True
++    check = pl.button("Check the labels", callable=score_labelled_reports, args=[label_items], key="check", disabled=not label_ready)
++    run_line(check, "About 2 ms per report.")
++    scored = json.loads(check.result) if check.state == "done" and isinstance(check.result, str) else None
++    a, b, c, d = pl.columns(4)
++    if scored is None:
++        for col, name in zip((a, b, c, d), ("Precision", "Recall", "F1", "F1 of always SIF")):
++            col.metric(name, "Not run yet")
++    else:
++        a.metric("Precision", scored["engine"]["precision"], fmt=".3f")
++        b.metric("Recall", scored["engine"]["recall"], fmt=".3f")
++        c.metric("F1", scored["engine"]["f1"], fmt=".3f")
++        d.metric("F1 of always SIF", scored["always_sif"]["f1"], fmt=".3f")
++        e = scored["engine"]
++        pl.caption(f"{scored['used']} of {scored['records']} records used. TP {e['tp']}, FP {e['fp']}, FN {e['fn']}, TN {e['tn']}.")
++        if scored["problems"]:
++            pl.subheader("Records that were skipped")
++            pl.table([{"Problem": p} for p in scored["problems"]])
++
++with bench_tab:
++    pl.markdown(
++        "The benchmark first repeats the published check of the original on its 35 hand-labelled reports. "
++        "It then scores the engine on real accident reports that played no part in building it, against the outcome recorded for each report, "
++        "beside the rule that flags all reports and a TF-IDF logistic regression fitted on the other part of the sample."
++    )
++    bench = pl.button(
++        "Run the benchmark",
++        callable=benchmark,
++        kwargs={
++            "source": bench_source, "seeds": int(seeds), "max_sif": int(max_sif),
++            "others_per_sif": float(others), "test_fraction": float(test_fraction),
++        },
++        key="bench",
++    )
++    run_line(bench, "MSHA takes about 20 s per seed, so about one minute for three seeds. BSEE takes about four minutes, most of it to read the workbooks.")
++    pl.progress(bench, field=2, total=int(seeds), where=(0, "progress"), label=8, key="bench_progress")
++    a, b, c, d = pl.columns(4)
++    a.metric("Golden set F1 (published 1.000)", bench, field=5, fmt=".3f", where=(0, "golden"))
++    b.metric("Engine F1, held out", bench, field=5, fmt=".3f", where=[(0, "summary"), (1, "engine")])
++    c.metric("Always SIF F1", bench, field=5, fmt=".3f", where=[(0, "summary"), (1, "always SIF")])
++    d.metric("Logistic regression F1", bench, field=5, fmt=".3f", where=[(0, "summary"), (1, "logistic regression")])
++    pl.feed(
++        bench, fields=[1, 2, 3, 4, 5, 6, 7, 8], where=(0, "summary"),
++        labels=["Method", "Seeds", "Precision", "Recall", "F1", "Lowest F1", "Highest F1", "Note"],
++        height=180, key="bench_summary", empty="The summary appears after the last seed.",
++    )
++    pl.feed(
++        bench, fields=[1, 2, 3, 4, 5, 6, 7, 8], where=(0, "seed"),
++        labels=["Method", "Seed", "Precision", "Recall", "F1", "Accuracy", "Test reports", "Base rate"],
++        height=240, key="bench_seeds", empty="No seed has finished.",
++    )
++    pl.caption(
++        "The engine looks for precursors, while the outcome records the result of one event, so the scores measure how well the flag points to serious outcomes. "
++        "The logistic regression reads the narratives after the event, which often name the injury, so it is an upper reference and no precursor detector."
++    )
++
++pl.caption(
++    "Engine by Poloju Pravalika, Sairishita Manne, Lakshmi Soujanya Pallaprolu, Deekshitha Simhadri, Pranita Grandhe and Gadde Hasini Sri, "
++    "SIH SIF Precursor Detection, MIT licence. MSHA and BSEE records are public records of the United States."
++)
+diff --git a/perd.toml b/perd.toml
+new file mode 100644
+index 0000000000000000000000000000000000000000..dffd6501534fd4cadc7519a05f2ce58b5670edf6
+--- /dev/null
++++ b/perd.toml
+@@ -0,0 +1,19 @@
++# PERD's build and Store settings for this workflow.
++# Guide: https://perd.app/docs/workflows/publishing/#compute-class-perdtoml
++
++[compute]
++# small is 2 vCPU and 8 GiB. The engine is a set of deterministic text rules
++# and needs no GPU. Measured on the session machine, the main operation,
++# benchmark on MSHA with three seeds, takes 51 s with a peak of 215 MB for the
++# whole Python process. It reads the MSHA CSV files of docs/ in a stream and
++# keeps a sample of about 18,000 narratives. The BSEE source takes about four
++# minutes, most of it to read three workbooks. analyze_report takes about
++# 10 ms and screen_reports about 2 ms per report.
++class = "small"
++
++[workflow]
++summary = "Screening of free-text safety reports for precursors of serious injuries and fatalities with a deterministic, multilingual rule engine, with Life-Saving Rule mapping and a benchmark on real MSHA and BSEE accident reports."
++tags = ["oil-and-gas", "hse", "safety", "sif", "near-miss", "nlp", "life-saving-rules"]
++category = "HSE"
++license = "MIT"
++homepage = "https://github.com/Mechtanium/perd-sif-precursors"
+diff --git a/requirements.txt b/requirements.txt
+new file mode 100644
+index 0000000000000000000000000000000000000000..3de851541afb24fa2495f8bc342615415bd324e3
+--- /dev/null
++++ b/requirements.txt
+@@ -0,0 +1,7 @@
++# The workflow's own Python dependencies. The build installs perd-worker
++# itself, so it is not listed here. The list of the original web application
++# stays in backend/requirements.txt.
++numpy==2.4.1
++scipy==1.18.1
++scikit-learn==1.10.0
++openpyxl==3.1.5
+diff --git a/sif_precursors.py b/sif_precursors.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..4d813f26d5ed1193014104d5e4edcb243ee04023
+--- /dev/null
++++ b/sif_precursors.py
+@@ -0,0 +1,450 @@
++"""Serious injury and fatality (SIF) precursor screening of free-text safety reports.
++
++This module wraps the deterministic engine of the original project, which lives unchanged in ``backend/app/services``. It adds three things that the PERD workflow needs, and it imports without PERD.
++
++- :func:`analyze` runs the engine on one report, without the optional LLM pass and without the database of the web application.
++- :func:`golden_evaluation` repeats the published check of the engine on the 35 hand-labelled reports in ``backend/app/data/golden_set.py``.
++- :func:`outcome_benchmark` scores the engine on real accident narratives against their recorded outcomes, beside an "always SIF" rule and a TF-IDF logistic regression trained on a separate half of the same data.
++
++The real narratives come from the raw files under ``docs/Real datasets``, which stay as the original ships them. MSHA mine accident reports carry the degree of injury, and BSEE offshore incident reports carry counts of fatalities and lost-time injuries.
++"""
++
++from __future__ import annotations
++
++import csv
++import glob
++import hashlib
++import importlib
++import math
++import random
++import sys
++import time
++from collections.abc import Callable, Iterable, Iterator
++from dataclasses import dataclass
++from pathlib import Path
++from typing import Any
++
++ROOT = Path(__file__).resolve().parent
++BACKEND = ROOT / "backend"
++REAL_DATA = ROOT / "docs" / "Real datasets"
++MSHA_FILES = "OSHA Dataset 1/*.csv"
++BSEE_FILES = ("cy-2021-excel-spreadsheet.xlsx", "cy-2023-excel-spreadsheet.xlsx", "cy-2024-excel-spreadsheet.xlsx")
++
++#: MSHA degree-of-injury codes. 01 is a fatality and 02 a permanent disability, which together form the SIF class.
++MSHA_SIF = {"01": "fatality", "02": "permanent disability"}
++#: Codes of injuries without a lasting outcome. Accident-only, illness, natural-cause and non-employee cases are left out.
++MSHA_OTHER = {"03": "days away", "04": "days away and restricted", "05": "restricted", "06": "no days away"}
++
++MAX_TEXT = 50_000
++SOURCES = ("msha", "bsee")
++
++
++# ----------------------------------------------------------------------- engine
++_ENGINE: dict[str, Any] = {}
++
++
++def engine() -> dict[str, Any]:
++    """The modules of the original engine, imported once from ``backend/app``."""
++    if not _ENGINE:
++        if str(BACKEND) not in sys.path:
++            sys.path.insert(0, str(BACKEND))
++        for name in (
++            "safety_lexicon", "sif_detector", "multilingual", "risk_scorer", "rule_classifier",
++            "rule_mapper", "information_extractor", "narrative",
++        ):
++            _ENGINE[name] = importlib.import_module(f"app.services.{name}")
++    return _ENGINE
++
++
++def normalize(text: str) -> str:
++    """The report text with its whitespace collapsed, as the original pipeline does it."""
++    if not isinstance(text, str):
++        return ""
++    text = " ".join(text.split()).replace("\xa0", " ").replace("\u200b", "")
++    if len(text) > MAX_TEXT:
++        text = text[:MAX_TEXT] + "..."
++    return text.strip()
++
++
++def _sentence_at(text: str, pos: int) -> str:
++    start, end = 0, len(text)
++    for i in range(pos, -1, -1):
++        if text[i] in ".!?;\n":
++            start = i + 1
++            break
++    for i in range(pos, len(text)):
++        if text[i] in ".!?;\n":
++            end = i + 1
++            break
++    return text[start:end].strip()
++
++
++def _explanation(text: str, evidence: list[str], hazard: str | None, rule: str | None, barriers: list[str], conditions: list[dict], inferred: dict[str, str]) -> str:
++    parts: list[str] = []
++    if evidence:
++        idx = text.lower().find(evidence[0].lower())
++        sentence = _sentence_at(text, idx) if idx != -1 else None
++        if sentence and len(sentence) <= 400:
++            parts.append(f'The report states: "{sentence}"')
++        else:
++            parts.append(f'The key phrase in the report is: "{evidence[0]}"')
++    if hazard:
++        parts.append(f"This is associated with {hazard.lower()}.")
++    if rule:
++        parts.append(f"It maps to the Life-Saving Rule: {rule}.")
++    if barriers:
++        parts.append(f"Key safety barrier(s) affected: {', '.join(barriers)}.")
++    breached = [c["condition"] for c in conditions if c["status"] == "breached"]
++    if breached:
++        parts.append("Rule conditions indicated as breached: " + "; ".join(breached[:4]) + ".")
++    for name, reason in inferred.items():
++        parts.append(f"{name.capitalize()} is not stated explicitly in the report \u2014 {reason}.")
++    return " ".join(parts) if parts else "No SIF indicators detected in the report."
++
++
++def matches_of(text: str) -> list[Any]:
++    """The indicator matches of the engine, English first and then the Hindi, Bengali and Assamese phrases."""
++    e = engine()
++    matches = e["sif_detector"].detect_indicators(text)
++    foreign = e["multilingual"].detect_foreign_indicators(text)
++    return matches + [
++        m for m in foreign
++        if not any(m.rule == k.rule and not (m.end <= k.start or m.start >= k.end) for k in matches)
++    ]
++
++
++def is_sif(text: str) -> bool:
++    """The SIF-potential verdict of the engine alone, the fast path of :func:`analyze`."""
++    text = normalize(text)
++    return bool(text) and bool(matches_of(text))
++
++
++def analyze(text: str) -> dict:
++    """The structured analysis of one report, the same as the original ``analyze_report(text, use_llm=False)``.
++
++    The keys are those of the original, such as ``sif_potential``, ``confidence``, ``priority``, ``life_saving_rule``, ``evidence``, ``rule_conditions``, ``summary`` and ``suggested_actions``. A ``ValueError`` follows an empty text.
++    """
++    text = normalize(text)
++    if not text:
++        raise ValueError("The report text is empty. Give the text of one safety report.")
++    e = engine()
++    matches = matches_of(text)
++    risk = e["risk_scorer"].assess(matches, text)
++    rule, rule_confidence = e["rule_classifier"].classify_rule(matches, text)
++    ie, ml = e["information_extractor"], e["multilingual"]
++    equipment = list(dict.fromkeys(ie.extract_equipment(text) + ml.foreign_equipment(text)))
++    info = ie.extract_all(text, matches)
++    info["equipment"] = equipment
++    evidence = list(dict.fromkeys(m.phrase for m in matches))
++    hazards, barriers = info["hazards"], info["barrier_failure"]
++
++    inferred: dict[str, str] = {}
++    fallback_rule = not matches and rule is not None
++    if fallback_rule:
++        inferred["life_saving_rule"] = f"selected by low-confidence lexical matching ({rule_confidence:.2f})"
++    activity = info["activity"]
++    if not activity and rule:
++        activity = e["safety_lexicon"].RULE_TO_ACTIVITY.get(rule)
++        if activity:
++            inferred["activity"] = f"inferred from the mapped rule ({rule})"
++    location = info["location"]
++    if location and info.get("location_evidence"):
++        inferred["location"] = f"inferred from the text (mentions '{info['location_evidence']}')"
++
++    conditions = e["rule_mapper"].map_rule_conditions(text, rule, matches)
++    result: dict = {
++        "sif_potential": risk["sif_potential"],
++        "confidence": risk["confidence"],
++        "priority": risk["priority"],
++        "priority_factors": risk["priority_factors"],
++        "hazard": hazards[0] if hazards else None,
++        "hazards": hazards,
++        "potential_consequence": matches[0].consequence if matches else None,
++        "barrier_failure": barriers,
++        "life_saving_rule": rule,
++        "rule_confidence": rule_confidence,
++        "activity": activity,
++        "location": location,
++        "equipment": equipment,
++        "unsafe_type": info["unsafe_type"],
++        "evidence": evidence,
++        "rule_conditions": conditions,
++        "explanation": _explanation(text, evidence, hazards[0] if hazards else None, rule, barriers, conditions, inferred),
++        "languages": ml.detect_languages(text),
++        "summary": None,
++        "suggested_actions": [],
++        "model": "rules-v1",
++        "uncertainty_note": None,
++    }
++    if fallback_rule:
++        result["uncertainty_note"] = (
++            "No direct Life-Saving Rule indicator was detected. The displayed rule was selected by the "
++            "low-confidence text-profile fallback and requires HSE review."
++        )
++    result["summary"] = e["narrative"].build_summary(result, text)
++    breached = [c["condition"] for c in conditions if c["status"] == "breached"]
++    if breached:
++        result["summary"] += "\n\nLife-Saving-Rule conditions breached \u2014 " + "; ".join(breached[:4])
++    result["suggested_actions"] = e["narrative"].suggest_actions(result)
++    return result
++
++
++def detected_rules(text: str) -> list[str]:
++    """All Life-Saving Rules that the engine detects in a report, in the order of the lexicon."""
++    order = engine()["safety_lexicon"].RULE_ORDER
++    rules = {m.rule for m in matches_of(normalize(text))}
++    return sorted(rules, key=lambda r: order.index(r) if r in order else 99)
++
++
++# ---------------------------------------------------------------------- metrics
++def scores(truth: list[bool], predicted: list[bool]) -> dict:
++    """Precision, recall, F1 and accuracy of the positive class, with the counts of the confusion table."""
++    tp = sum(t and p for t, p in zip(truth, predicted))
++    fp = sum(p and not t for t, p in zip(truth, predicted))
++    fn = sum(t and not p for t, p in zip(truth, predicted))
++    tn = len(truth) - tp - fp - fn
++    precision = tp / (tp + fp) if tp + fp else 0.0
++    recall = tp / (tp + fn) if tp + fn else 0.0
++    f1 = 2 * precision * recall / (precision + recall) if precision + recall else 0.0
++    return {
++        "n": len(truth), "tp": tp, "fp": fp, "fn": fn, "tn": tn,
++        "precision": precision, "recall": recall, "f1": f1,
++        "accuracy": (tp + tn) / len(truth) if truth else 0.0,
++    }
++
++
++def golden_evaluation() -> dict:
++    """The published check of the original on its 35 hand-labelled reports in English, Hindi, Bengali and Assamese.
++
++    The README of the original states a SIF precision, recall and F1 of 1.000 and 19 of 19 multilingual cases correct. The reports were written against the same lexicon, so the check shows consistency and not accuracy on new reports.
++    """
++    if str(BACKEND) not in sys.path:
++        sys.path.insert(0, str(BACKEND))
++    cases = importlib.import_module("app.data.golden_set").GOLDEN_CASES
++    truth = [bool(c["expect_sif"]) for c in cases]
++    predicted = [analyze(c["text"])["sif_potential"] for c in cases]
++    multilingual = [i for i, c in enumerate(cases) if c["lang"] != "en"]
++    rules_ok = sum(set(c["expect_rules"]) <= set(detected_rules(c["text"])) for c in cases)
++    return {
++        "sif": scores(truth, predicted),
++        "multilingual_cases": len(multilingual),
++        "multilingual_correct": sum(truth[i] == predicted[i] for i in multilingual),
++        "rules_found": rules_ok,
++        "cases": len(cases),
++    }
++
++
++# ----------------------------------------------------------- real narratives
++@dataclass(frozen=True)
++class Narrative:
++    """One real report with its recorded outcome."""
++
++    key: str
++    text: str
++    sif: bool
++    outcome: str
++
++
++def read_msha(root: Path = REAL_DATA) -> Iterator[Narrative]:
++    """MSHA accident narratives with a degree of injury, from the chunked CSV files of ``OSHA Dataset 1``.
++
++    Rows without a narrative of at least 20 characters, and rows of the left-out codes, are skipped. Repeated narratives keep their first row.
++    """
++    files = sorted(glob.glob(str(root / MSHA_FILES)))
++    if not files:
++        raise ValueError(f"The MSHA files are missing under {root / 'OSHA Dataset 1'}. They come with the original repository.")
++    csv.field_size_limit(2**31 - 1)
++    seen: set[str] = set()
++    for name in files:
++        with open(name, encoding="utf-8", errors="replace", newline="") as handle:
++            for row in csv.DictReader(handle):
++                text = normalize(row.get("AI_NARR") or "")
++                code = (row.get("DEGREE_INJURY_CD") or "").strip()
++                if len(text) < 20 or (code not in MSHA_SIF and code not in MSHA_OTHER):
++                    continue
++                digest = hashlib.sha1(text.encode()).hexdigest()
++                if digest in seen:
++                    continue
++                seen.add(digest)
++                yield Narrative(digest, text, code in MSHA_SIF, MSHA_SIF.get(code) or MSHA_OTHER[code])
++
++
++def _count(value: Any) -> int:
++    try:
++        return max(0, int(float(value)))
++    except (TypeError, ValueError):
++        return 0
++
++
++def read_bsee(root: Path = REAL_DATA) -> Iterator[Narrative]:
++    """BSEE offshore incident summaries of 2021, 2023 and 2024, with fatalities or lost-time injuries of more than three days as the SIF class.
++
++    The ``compressed_`` copies repeat the same sheets and are not read. Reading the three workbooks takes about three and a half minutes.
++    """
++    import openpyxl
++
++    for name in BSEE_FILES:
++        path = root / name
++        if not path.exists():
++            raise ValueError(f"The BSEE file {path.name} is missing under {root}. It comes with the original repository.")
++        book = openpyxl.load_workbook(path, read_only=True)
++        try:
++            rows = book.worksheets[0].iter_rows(values_only=True)
++            next(rows, None)  # the title line
++            header = [str(h).strip() if h else "" for h in next(rows, ())]
++            for row in rows:
++                record = dict(zip(header, row))
++                text = normalize(str(record.get("Incident Summary") or ""))
++                if len(text) < 20:
++                    continue
++                deaths = _count(record.get("Operator Fatalities")) + _count(record.get("Contractor Fatalities"))
++                lost = _count(record.get("Operator Number Injuries >3 Days LT")) + _count(record.get("Contractor Number Injuries >3 Days LT"))
++                outcome = "fatality" if deaths else "lost time over 3 days" if lost else "other"
++                yield Narrative(f"{name}:{record.get('SN_EV_MASTERS')}", text, bool(deaths or lost), outcome)
++        finally:
++            book.close()
++
++
++def sample(narratives: Iterable[Narrative], seed: int, max_sif: int, others_per_sif: float) -> list[Narrative]:
++    """All SIF reports up to ``max_sif`` and a uniform random sample of the others, ``others_per_sif`` times as many.
++
++    A ratio of 0 keeps all reports of the other class, as in the source.
++    """
++    rng = random.Random(seed)
++    sif: list[Narrative] = []
++    other: list[Narrative] = []
++    seen_sif = seen_other = 0
++    cap = int(max_sif * others_per_sif) if others_per_sif > 0 else None
++    for item in narratives:
++        if item.sif:
++            seen_sif += 1
++            if len(sif) < max_sif:
++                sif.append(item)
++            else:
++                j = rng.randrange(seen_sif)
++                if j < max_sif:
++                    sif[j] = item
++        else:
++            seen_other += 1
++            if cap is None or len(other) < cap:
++                other.append(item)
++            else:
++                j = rng.randrange(seen_other)
++                if j < cap:
++                    other[j] = item
++    if others_per_sif > 0:
++        want = int(round(len(sif) * others_per_sif))
++        if len(other) > want:
++            other = rng.sample(other, want)
++    chosen = sif + other
++    rng.shuffle(chosen)
++    return chosen
++
++
++def split(items: list[Narrative], seed: int, test_fraction: float) -> tuple[list[Narrative], list[Narrative]]:
++    """A split into a training part and a test part, stratified by the outcome."""
++    rng = random.Random(seed * 7919 + 1)
++    train: list[Narrative] = []
++    test: list[Narrative] = []
++    for label in (True, False):
++        group = [x for x in items if x.sif == label]
++        rng.shuffle(group)
++        cut = int(round(len(group) * test_fraction))
++        test += group[:cut]
++        train += group[cut:]
++    return train, test
++
++
++def text_classifier(train: list[Narrative], seed: int) -> Callable[[list[str]], list[bool]]:
++    """A TF-IDF logistic regression with balanced class weights, the learned benchmark of the original's model comparison."""
++    from sklearn.feature_extraction.text import TfidfVectorizer
++    from sklearn.linear_model import LogisticRegression
++    from sklearn.pipeline import Pipeline
++
++    model = Pipeline([
++        ("tfidf", TfidfVectorizer(ngram_range=(1, 2), min_df=2, max_features=20000, sublinear_tf=True)),
++        ("lr", LogisticRegression(max_iter=2000, class_weight="balanced", random_state=seed)),
++    ])
++    model.fit([x.text for x in train], [int(x.sif) for x in train])
++    return lambda texts: [bool(v) for v in model.predict(texts)]
++
++
++def outcome_benchmark(
++    source: str = "msha",
++    seeds: Iterable[int] = (0, 1, 2),
++    max_sif: int = 4000,
++    others_per_sif: float = 4.0,
++    test_fraction: float = 0.5,
++    root: Path = REAL_DATA,
++    progress: Callable[[str], None] = lambda message: None,
++) -> Iterator[dict]:
++    """Scores of the engine against recorded outcomes on held-out real reports, seed by seed.
++
++    For each seed, a sample of the source is split into halves stratified by the outcome. The engine needs no training and is scored on the test half. The benchmarks are the rule "always SIF", which flags all reports, and a TF-IDF logistic regression fitted on the training half. The rows have the keys ``seed``, ``method``, ``base_rate`` and those of :func:`scores`.
++
++    The engine looks for precursors, while the outcome records the result of one event, so the comparison measures how well the precursor flag points to serious outcomes, and no more.
++    """
++    if source not in SOURCES:
++        raise ValueError(f"The source must be one of {', '.join(SOURCES)}, not {source!r}.")
++    if not 0.1 <= test_fraction <= 0.9:
++        raise ValueError(f"The test fraction must lie between 0.1 and 0.9, not {test_fraction}.")
++    reader = read_msha if source == "msha" else read_bsee
++    started = time.time()
++    progress(f"Reading the {source.upper()} reports.")
++    if source == "bsee":
++        everything = list(reader(root))  # 2,747 reports, read once for all seeds
++    flags: dict[str, bool] = {}
++    for seed in seeds:
++        items = sample(everything if source == "bsee" else reader(root), seed, max_sif, others_per_sif)
++        if not any(x.sif for x in items) or all(x.sif for x in items):
++            raise ValueError("The sample holds one class alone. Raise max_sif or others_per_sif.")
++        train, test = split(items, seed, test_fraction)
++        progress(f"Seed {seed}, {len(items):,} reports sampled after {time.time() - started:.0f} s, scoring the engine on {len(test):,}.")
++        truth = [x.sif for x in test]
++        base = sum(truth) / len(truth)
++        for x in test:
++            if x.key not in flags:
++                flags[x.key] = is_sif(x.text)
++        yield {"seed": seed, "method": "engine", "base_rate": base, **scores(truth, [flags[x.key] for x in test])}
++        yield {"seed": seed, "method": "always SIF", "base_rate": base, **scores(truth, [True] * len(test))}
++        progress(f"Seed {seed}, fitting the logistic regression on {len(train):,} reports.")
++        predict = text_classifier(train, seed)
++        yield {"seed": seed, "method": "logistic regression", "base_rate": base, **scores(truth, predict([x.text for x in test]))}
++
++
++def summarize(rows: list[dict]) -> list[dict]:
++    """The mean, minimum and maximum of precision, recall and F1 per method over the seeds."""
++    out = []
++    for method in dict.fromkeys(r["method"] for r in rows):
++        group = [r for r in rows if r["method"] == method]
++        entry: dict = {"method": method, "seeds": len(group)}
++        for key in ("precision", "recall", "f1", "accuracy"):
++            values = [r[key] for r in group]
++            entry[key] = sum(values) / len(values)
++            entry[f"{key}_min"] = min(values)
++            entry[f"{key}_max"] = max(values)
++        out.append(entry)
++    return out
++
++
++def finite(value: float) -> float:
++    """A float that JSON and the page can show, with NaN for anything else."""
++    try:
++        value = float(value)
++    except (TypeError, ValueError):
++        return math.nan
++    return value if math.isfinite(value) else math.nan
++
++
++def examples() -> list[dict]:
++    """The 45 synthetic, invented demo reports of the original, as records with ``id``, ``text`` and ``label``.
++
++    They come from ``backend/app/data/demo_reports.py`` and serve a first run without a file of one's own.
++    """
++    if str(BACKEND) not in sys.path:
++        sys.path.insert(0, str(BACKEND))
++    reports = importlib.import_module("app.data.demo_reports").DEMO_REPORTS
++    return [
++        {"id": f"DEMO-{i:02d}", "text": r[4], "label": "yes" if r[5] else "no"}
++        for i, r in enumerate(reports, 1)
++    ]
+diff --git a/tests/conftest.py b/tests/conftest.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..8982b6e723c8f9c8eb6cfa4a95bdec6838e8abcf
+--- /dev/null
++++ b/tests/conftest.py
+@@ -0,0 +1,5 @@
++import sys
++from pathlib import Path
++
++# The workflow and the page import as top-level modules, as on PERD.
++sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+diff --git a/tests/test_perd_checks.py b/tests/test_perd_checks.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..7d76b5e4b00b1a2a0d9e74994c8056f10ee14892
+--- /dev/null
++++ b/tests/test_perd_checks.py
+@@ -0,0 +1,44 @@
++"""PERD's pre-publish checks, run locally. Copy this file unchanged."""
++
++import tomllib
++from pathlib import Path
++
++from perd_worker.compiler import compile_contract
++
++import workflow
++
++ROOT = Path(__file__).resolve().parents[1]
++
++
++def test_the_operations_compile_as_on_perd():
++    assert workflow.workflow.ops
++    assert compile_contract("rework", workflow.workflow) is not None
++
++
++def test_perd_toml_passes_the_build_schema():
++    data = tomllib.loads((ROOT / "perd.toml").read_text())
++    assert set(data) <= {"compute", "workflow"}
++    assert set(data["compute"]) <= {"class", "disk"}
++    assert data["compute"]["class"] in {"small", "medium", "large", "gpu_t4"}
++    meta = data["workflow"]
++    assert set(meta) <= {"summary", "tags", "category", "license", "homepage"}
++    assert 0 < len(meta["summary"]) <= 500
++    assert len(meta["tags"]) <= 12 and all(len(tag) <= 32 for tag in meta["tags"])
++    assert all(len(meta.get(key, "")) <= 200 for key in ("category", "license", "homepage"))
++
++
++def test_the_requirements_leave_perd_worker_to_the_build():
++    lines = (ROOT / "requirements.txt").read_text().splitlines()
++    assert not any(line.strip().lower().startswith(("perd-worker", "perd_worker")) for line in lines)
++
++
++def test_the_icon_is_within_the_limit():
++    icon = ROOT / "favicon.ico"
++    assert not icon.exists() or icon.stat().st_size <= 256 * 1024
++
++
++def test_the_page_renders_and_runs_an_operation():
++    from perdlit._script import check_page
++
++    summary = check_page("page", "workflow")
++    assert summary["buttons"]
+diff --git a/tests/test_sif_precursors.py b/tests/test_sif_precursors.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..82ee66dbdddadbee7627411a1cf5916e083e158d
+--- /dev/null
++++ b/tests/test_sif_precursors.py
+@@ -0,0 +1,110 @@
++"""The method, without PERD: the engine, the published check and the held-out benchmark."""
++
++import json
++
++import pytest
++
++import sif_precursors as s
++
++
++def test_the_engine_flags_a_missing_control_with_its_evidence():
++    r = s.analyze("The technician started work on a live pipeline without isolating the energy source during maintenance.")
++    assert r["sif_potential"] is True
++    assert r["life_saving_rule"] == "Energy Isolation"
++    assert any("without" in e for e in r["evidence"])
++    assert r["priority"] in {"HIGH", "MEDIUM", "LOW"}
++    json.dumps(r)
++
++
++def test_a_control_in_place_is_not_flagged():
++    r = s.analyze("The crew isolated and depressurized the pipeline before maintenance began; LOTO was applied and verified.")
++    assert r["sif_potential"] is False
++    assert r["priority"] == "LOW"
++
++
++def test_hindi_romanised_report_maps_to_confined_space():
++    r = s.analyze("Contractor ne bina gas test ke tank ke andar kaam shuru kar diya aur koi attendant nahi tha.")
++    assert r["sif_potential"] is True
++    assert r["life_saving_rule"] == "Confined Space Entry"
++    assert "hi-latn" in r["languages"]
++
++
++def test_an_empty_report_is_refused():
++    with pytest.raises(ValueError, match="empty"):
++        s.analyze("   ")
++
++
++def test_the_published_golden_set_result_is_reproduced():
++    g = s.golden_evaluation()
++    assert g["cases"] == 35
++    assert g["sif"]["precision"] == g["sif"]["recall"] == g["sif"]["f1"] == 1.0
++    assert (g["sif"]["tp"], g["sif"]["tn"]) == (31, 4)
++    assert g["multilingual_correct"] == g["multilingual_cases"] == 19
++
++
++def test_scores_count_the_confusion_table():
++    out = s.scores([True, True, False, False], [True, False, True, False])
++    assert (out["tp"], out["fp"], out["fn"], out["tn"]) == (1, 1, 1, 1)
++    assert out["precision"] == out["recall"] == out["f1"] == out["accuracy"] == 0.5
++    assert s.scores([True], [False])["f1"] == 0.0
++
++
++def narratives(n_sif, n_other):
++    return [s.Narrative(f"s{i}", f"fatal fall number {i}", True, "fatality") for i in range(n_sif)] + [
++        s.Narrative(f"o{i}", f"minor cut number {i}", False, "no days away") for i in range(n_other)
++    ]
++
++
++def test_the_sample_keeps_the_ratio_and_the_split_keeps_the_classes():
++    items = s.sample(iter(narratives(30, 500)), seed=1, max_sif=20, others_per_sif=3)
++    assert sum(x.sif for x in items) == 20 and sum(not x.sif for x in items) == 60
++    train, test = s.split(items, seed=1, test_fraction=0.5)
++    assert sum(x.sif for x in test) == 10 and sum(not x.sif for x in test) == 30
++    assert not {x.key for x in train} & {x.key for x in test}
++    assert s.sample(iter(narratives(30, 500)), seed=1, max_sif=20, others_per_sif=3) == items
++
++
++def test_the_bsee_reader_takes_counts_from_a_workbook(tmp_path):
++    import openpyxl
++
++    book = openpyxl.Workbook()
++    sheet = book.active
++    sheet.append(["Title"])
++    sheet.append(["SN_EV_MASTERS", "Incident Summary", "Operator Fatalities", "Contractor Fatalities", "Operator Number Injuries >3 Days LT ", "Contractor Number Injuries >3 Days LT "])
++    sheet.append([1, "A rigger was struck by a swinging load during a crane lift.", 0, 0, 0, 1])
++    sheet.append([2, "A small sheen was observed near the platform and reported.", 0, 0, 0, 0])
++    sheet.append([3, "short", 0, 0, 0, 0])
++    for name in s.BSEE_FILES:
++        book.save(tmp_path / name)
++    rows = list(s.read_bsee(tmp_path))
++    assert len(rows) == 6
++    assert [r.sif for r in rows[:2]] == [True, False]
++    assert rows[0].outcome == "lost time over 3 days"
++
++
++def test_a_missing_source_is_named(tmp_path):
++    with pytest.raises(ValueError, match="MSHA files are missing"):
++        list(s.read_msha(tmp_path))
++    with pytest.raises(ValueError, match="source must be one of"):
++        list(s.outcome_benchmark("osha"))
++
++
++def test_the_engine_is_weak_on_real_msha_outcomes_and_the_benchmarks_say_so():
++    rows = list(s.outcome_benchmark("msha", seeds=[0], max_sif=600, others_per_sif=4))
++    by = {r["method"]: r for r in rows}
++    assert set(by) == {"engine", "always SIF", "logistic regression"}
++    assert by["engine"]["n"] == by["always SIF"]["n"] == 1500
++    assert by["always SIF"]["base_rate"] == pytest.approx(0.2)
++    # The published finding of this rework: few real fatal or disabling accidents are flagged.
++    assert by["engine"]["recall"] < 0.2
++    assert by["engine"]["precision"] > by["engine"]["base_rate"]
++    assert by["logistic regression"]["f1"] > by["always SIF"]["f1"] > by["engine"]["f1"]
++    summary = s.summarize(rows)
++    assert [e["method"] for e in summary] == ["engine", "always SIF", "logistic regression"]
++
++
++def test_the_bundled_examples_are_synthetic_records():
++    rows = s.examples()
++    assert len(rows) == 45
++    assert set(rows[0]) == {"id", "text", "label"}
++    assert {r["label"] for r in rows} == {"yes", "no"}
+diff --git a/tests/test_workflow.py b/tests/test_workflow.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..e4c85f8aa4f7860c6323cfa4129eb264fcce270c
+--- /dev/null
++++ b/tests/test_workflow.py
+@@ -0,0 +1,128 @@
++"""The operations of the workflow, called as PERD calls them."""
++
++import asyncio
++import json
++import subprocess
++import sys
++from pathlib import Path
++
++import pytest
++from perd_worker import WorkflowData
++from perd_worker.compiler import compile_contract
++
++import workflow
++
++ROOT = Path(__file__).resolve().parents[1]
++
++
++def collect(stream):
++    async def run():
++        return [item async for item in stream]
++
++    return asyncio.run(run())
++
++
++async def feed(rows):
++    for row in rows:
++        yield row
++
++
++def test_the_operations_compile_with_all_four_modes():
++    assert compile_contract("sif_precursors", workflow.workflow) is not None
++    modes = {name: op.mode for name, op in workflow.workflow.ops.items()}
++    assert sorted(modes) == ["analyze_report", "benchmark", "score_labelled_reports", "screen_reports"]
++    assert len(set(modes.values())) == 4
++
++
++def test_importing_the_workflow_reads_no_data():
++    code = "import sys; sys.path.insert(0, '.'); import workflow; print('sklearn' in sys.modules, 'app.services.sif_detector' in sys.modules)"
++    out = subprocess.run([sys.executable, "-c", code], cwd=ROOT, capture_output=True, text=True, check=True)
++    assert out.stdout.split() == ["False", "False"]
++
++
++def test_analyze_report_returns_json():
++    r = json.loads(workflow.analyze_report("Welding was carried out without a hot work permit near fuel storage and no fire watch was posted."))
++    assert r["sif_potential"] is True and r["life_saving_rule"] == "Hot Work Safety"
++
++
++def test_analyze_report_refuses_an_empty_text():
++    with pytest.raises(ValueError, match="empty"):
++        workflow.analyze_report("  ")
++
++
++def test_screen_reports_answers_each_report_and_names_bad_records():
++    rows = [("A", "Two workers entered the storage tank without gas testing and no attendant was posted."), ("B", ""), ("C", "Routine housekeeping round, area clean.")]
++    out = collect(workflow.screen_reports(feed(rows)))
++    types = workflow.workflow.ops["screen_reports"].output_item_types
++    assert [r[0] for r in out] == ["A", "B", "C"]
++    assert out[0][1] is True and out[0][3] == "Confined Space Entry"
++    assert out[1][2] == "SKIPPED" and "Record 2" in out[1][6]
++    assert out[2][1] is False
++    assert all(tuple(type(v) for v in r) == types for r in out)
++
++
++def test_screen_reports_reads_a_file_of_the_user():
++    data = WorkflowData.from_records(
++        [{"id": "R-1", "text": "The crane lifted a load beyond its rated capacity with no banksman.", "label": "yes"}], fields=["id", "text"]
++    )
++    items = workflow.workflow.ops["screen_reports"]
++    out = collect(workflow.screen_reports(feed(list(data.items_for([str, str])))))
++    assert items is not None and out[0][0] == "R-1" and out[0][1] is True
++
++
++def test_score_labelled_reports_on_the_bundled_examples():
++    import sif_precursors as s
++
++    rows = [(r["text"], r["label"]) for r in s.examples()] + [("text", "maybe")]
++    result = json.loads(asyncio.run(workflow.score_labelled_reports(feed(rows))))
++    assert result["records"] == 46 and result["used"] == 45 and result["skipped"] == 1
++    assert "maybe" in result["problems"][0]
++    assert result["engine"]["recall"] > 0.9
++    assert 0 < result["always_sif"]["precision"] < 1
++
++
++def test_score_labelled_reports_refuses_a_stream_without_usable_records():
++    with pytest.raises(ValueError, match="None of the 1 records"):
++        asyncio.run(workflow.score_labelled_reports(feed([("", "yes")])))
++
++
++def test_benchmark_streams_the_golden_check_seeds_and_a_summary():
++    out = collect(workflow.benchmark(source="msha", seeds=2, max_sif=200, others_per_sif=2.0))
++    types = workflow.workflow.ops["benchmark"].output_item_types
++    assert all(tuple(type(v) for v in row) == types for row in out)
++    golden = [r for r in out if r[0] == "golden"]
++    assert len(golden) == 1 and golden[0][5] == 1.0
++    seeds = [r for r in out if r[0] == "seed"]
++    assert len(seeds) == 6
++    summary = {r[1]: r for r in out if r[0] == "summary"}
++    assert summary["always SIF"][5] == pytest.approx(0.5)
++    assert summary["engine"][5] < summary["always SIF"][5]
++    assert [r[2] for r in out if r[0] == "progress" and r[8].endswith("done.")] == [1.0, 2.0]
++
++
++@pytest.mark.parametrize(
++    "call, message",
++    [
++        (lambda: collect(workflow.benchmark(source="osha")), "source"),
++        (lambda: collect(workflow.benchmark(seeds=0)), "seeds"),
++        (lambda: collect(workflow.benchmark(test_fraction=0.95)), "test_fraction"),
++        (lambda: collect(workflow.benchmark(max_sif=10)), "max_sif"),
++    ],
++)
++def test_bad_arguments_are_named(call, message):
++    with pytest.raises(ValueError, match=message):
++        call()
++
++
++def test_the_result_layouts_work_without_outputs():
++    from perdlit.results import Layout  # noqa: F401
++
++    assert len(workflow.workflow.results) == 2
++
++
++def test_to_json_makes_records_from_a_csv_file(tmp_path):
++    source = tmp_path / "reports.csv"
++    source.write_text("\ufeffid,text,label\nR-1,\"Entered the tank without gas test, no attendant\",yes\nR-2,,no\n", encoding="utf-8")
++    subprocess.run([sys.executable, str(ROOT / "tools/to_json.py"), str(source)], check=True, capture_output=True)
++    records = json.loads((tmp_path / "reports.json").read_text())
++    assert records == [{"id": "R-1", "text": "Entered the tank without gas test, no attendant", "label": "yes"}, {"id": "R-2", "text": None, "label": "no"}]
+diff --git a/tools/to_json.py b/tools/to_json.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..2342f2d5accc4c273a67622cf712749b36fbc66d
+--- /dev/null
++++ b/tools/to_json.py
+@@ -0,0 +1,46 @@
++"""Turn a CSV file of safety reports into the JSON that PERD's file manager takes.
++
++    python tools/to_json.py reports.csv              # writes reports.json
++    python tools/to_json.py reports.csv data.json
++
++The result is a list of records with the names of the columns, such as id, text and label. All values stay text, and empty cells become ``null``. The separator may be a comma, a semicolon or a tab. The script needs Python alone.
++"""
++
++from __future__ import annotations
++
++import csv
++import json
++import sys
++from pathlib import Path
++
++
++def records_of(table: str) -> list[dict]:
++    """The records of CSV text, with text values and ``None`` for empty cells."""
++    lines = table.lstrip("\ufeff").splitlines()
++    first = next((line for line in lines if line.strip()), "")
++    reader = csv.DictReader(lines, delimiter=max(",;\t", key=first.count))
++    if not reader.fieldnames:
++        raise ValueError("The table is empty.")
++    names = [str(name).strip() for name in reader.fieldnames]
++    if len(set(names)) < len(names) or "" in names:
++        raise ValueError("The first line must give each column a name of its own.")
++    return [{name: (row.get(key) or "").strip() or None for name, key in zip(names, reader.fieldnames)} for row in reader]
++
++
++def main(arguments: list[str]) -> None:
++    if not 1 <= len(arguments) <= 2:
++        raise SystemExit(__doc__)
++    source = Path(arguments[0])
++    target = Path(arguments[1]) if len(arguments) > 1 else source.with_suffix(".json")
++    if target.resolve() == source.resolve():
++        raise SystemExit("The result needs another name than the source.")
++    try:
++        records = records_of(source.read_text(encoding="utf-8-sig", errors="replace"))
++    except ValueError as error:
++        raise SystemExit(f"{source}: {error}") from None
++    target.write_text("[\n" + ",\n".join(json.dumps(r, ensure_ascii=False) for r in records) + "\n]\n", encoding="utf-8")
++    print(f"{target}: {len(records):,} records with the fields {', '.join(records[0]) if records else 'none'}")
++
++
++if __name__ == "__main__":
++    main(sys.argv[1:])
+diff --git a/workflow.py b/workflow.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..f96a287e2d39ee2df2b1a6ffdf38290fe9fba130
+--- /dev/null
++++ b/workflow.py
+@@ -0,0 +1,284 @@
++"""Serious Injury Precursors as a PERD workflow.
++
++The operations serve the deterministic SIF precursor engine of the SIH SIF Precursor Detection project. ``analyze_report`` analyzes one report. ``screen_reports`` screens a stream of reports and answers report by report. ``score_labelled_reports`` compares the engine with the labels of the user's own reports. ``benchmark`` repeats the published golden-set check and scores the engine on held-out real accident narratives against their recorded outcomes, beside two simple benchmarks. The method lives in ``sif_precursors.py`` and in the unchanged ``backend/app/services`` of the original.
++"""
++
++from __future__ import annotations
++
++import asyncio
++import json
++import math
++import threading
++from typing import Any, AsyncIterator, Iterator
++
++from perd_worker import WorkflowStreamInput, WorkflowStreamOutput, workflow
++
++#: The rows of ``benchmark``. Field 0 names their kind.
++BenchmarkRow = WorkflowStreamOutput[str, str, float, float, float, float, float, float, str]
++#: The answers of ``screen_reports``.
++ScreenRow = WorkflowStreamOutput[str, bool, str, str, float, str, str]
++
++YES = {"yes", "y", "true", "1", "sif", "sif potential", "positive"}
++NO = {"no", "n", "false", "0", "non-sif", "not sif", "no sif", "negative"}
++MAX_TEXT = 50_000
++
++
++async def _from_thread(items: Iterator[Any]) -> AsyncIterator[Any]:
++    """Run a blocking iterator in a thread, so the worker stays responsive.
++
++    The thread stops at its next item after the caller cancels the job.
++    """
++    loop = asyncio.get_running_loop()
++    queue: asyncio.Queue[Any] = asyncio.Queue()
++    cancelled = threading.Event()
++    finished = object()
++
++    def work() -> None:
++        try:
++            for item in items:
++                if cancelled.is_set():
++                    return
++                loop.call_soon_threadsafe(queue.put_nowait, item)
++        finally:
++            if not cancelled.is_set():
++                loop.call_soon_threadsafe(queue.put_nowait, finished)
++
++    task = asyncio.ensure_future(asyncio.to_thread(work))
++    try:
++        while (item := await queue.get()) is not finished:
++            yield item
++        await task  # raises the error of the thread, if any
++    finally:
++        cancelled.set()
++
++
++def _fields(item: Any, size: int) -> tuple:
++    values = tuple(item) if isinstance(item, (tuple, list)) else (item,)
++    if len(values) < size:
++        values = values + (None,) * (size - len(values))
++    return values[:size]
++
++
++def _text_problem(text: Any) -> str:
++    """The problem of a report text in words, or an empty string."""
++    if text is None or (isinstance(text, str) and not text.strip()):
++        return "The text is empty. Give the report text in the field text."
++    if not isinstance(text, str):
++        return f"The text is a {type(text).__name__} and no text."
++    if len(text) > MAX_TEXT:
++        return f"The text has {len(text):,} characters, and the engine reads {MAX_TEXT:,} at most."
++    return ""
++
++
++def _label(value: Any) -> bool | None:
++    """A SIF label from yes or no, true or false, 1 or 0, or None for anything else."""
++    if isinstance(value, bool):
++        return value
++    if isinstance(value, (int, float)) and value in (0, 1):
++        return bool(value)
++    word = str(value).strip().lower() if value is not None else ""
++    return True if word in YES else False if word in NO else None
++
++
++def _check(name: str, value: float, low: float, high: float) -> None:
++    if not (isinstance(value, (int, float)) and math.isfinite(value) and low <= value <= high):
++        raise ValueError(f"{name} must lie between {low} and {high}, not {value}.")
++
++
++@workflow.unary
++def analyze_report(text: str = "") -> str:
++    """Analyze one safety report with the deterministic engine of the original.
++
++    The result is JSON text with the SIF-potential verdict, its confidence, the priority with its four factors, the hazard, the Life-Saving Rule, the activity, the equipment, the quoted evidence, the rule conditions shown as breached, in place or not verifiable, a plain-language summary and suggested actions. English, Hindi, Bengali and Assamese phrases are read, in native script and romanised.
++    """
++    problem = _text_problem(text)
++    if problem:
++        raise ValueError(problem)
++    import sif_precursors as s
++
++    return json.dumps(s.analyze(text), ensure_ascii=False)
++
++
++@workflow.bi_di
++async def screen_reports(reports: WorkflowStreamInput[str, str]) -> ScreenRow:
++    """Screen a stream of reports ``(id, text)`` and answer report by report.
++
++    The answers are ``(id, SIF potential, priority, Life-Saving Rule, confidence, evidence, problem)``. A report without a usable text gets the priority ``SKIPPED``, and the problem names the reason. The evidence quotes the phrases that triggered the verdict, separated by ``|``.
++    """
++    import sif_precursors as s
++
++    number = 0
++    async for item in reports:
++        number += 1
++        rid, text = _fields(item, 2)
++        rid = str(rid).strip() if rid not in (None, "") else f"report {number}"
++        problem = _text_problem(text)
++        if problem:
++            yield rid, False, "SKIPPED", "", math.nan, "", f"Record {number}: {problem}"
++            continue
++        r = await asyncio.to_thread(s.analyze, text)
++        yield rid, bool(r["sif_potential"]), str(r["priority"]), str(r["life_saving_rule"] or ""), float(r["confidence"]), " | ".join(r["evidence"]), ""
++
++
++@workflow.result(screen_reports, title="Screened safety reports", columns=12)
++def screen_report(run: Any) -> None:
++    import perdlit as pl
++
++    rows = [r for r in (run.outputs or []) if isinstance(r, (list, tuple)) and len(r) >= 7]
++    flagged = sum(1 for r in rows if r[1])
++    with pl.cell(1, 1, width=3, height=2):
++        pl.metric("Reports", len(rows))
++    with pl.cell(4, 1, width=3, height=2):
++        pl.metric("SIF potential", flagged)
++    with pl.cell(7, 1, width=3, height=2):
++        pl.metric("High priority", sum(1 for r in rows if r[2] == "HIGH"))
++    with pl.cell(10, 1, width=3, height=2):
++        pl.metric("Skipped", sum(1 for r in rows if r[2] == "SKIPPED"))
++    with pl.cell(1, 3, width=12, height=8):
++        pl.feed(
++            run, fields=[0, 1, 2, 3, 4, 5, 6],
++            labels=["Report", "SIF potential", "Priority", "Life-Saving Rule", "Confidence", "Evidence", "Problem"],
++            height=440, empty="No reports were screened.",
++        )
++    with pl.cell(1, 11, width=12, height=2):
++        pl.text(
++            "On real MSHA accident narratives the engine flags about 3 % of reports and finds about 5 % of those with a fatal or disabling outcome, "
++            "below the rule that flags all reports. Read the flags as prompts for HSE review and not as risk scores."
++        )
++
++
++@workflow.input_stream
++async def score_labelled_reports(reports: WorkflowStreamInput[str, str]) -> str:
++    """Compare the engine with the user's own labels, from a stream of reports ``(text, label)``.
++
++    The label is yes or no, true or false, 1 or 0, for SIF potential. The result is JSON text with the precision, recall, F1 and accuracy of the engine, the same scores of the benchmark rule that flags all reports, the counts of the confusion table and a list of the records that were skipped with the reason.
++    """
++    import sif_precursors as s
++
++    texts: list[str] = []
++    labels: list[bool] = []
++    problems: list[str] = []
++    number = 0
++    async for item in reports:
++        number += 1
++        text, raw = _fields(item, 2)
++        problem = _text_problem(text)
++        label = _label(raw)
++        if not problem and label is None:
++            problem = f"The label {raw!r} is no yes or no. Use yes, no, true, false, 1 or 0."
++        if problem:
++            if len(problems) < 50:
++                problems.append(f"Record {number}: {problem}")
++            continue
++        texts.append(text)
++        labels.append(label)
++    if not texts:
++        raise ValueError(f"None of the {number} records has a usable text and label. {problems[0] if problems else 'The stream was empty.'}")
++
++    def work() -> str:
++        predicted = [s.is_sif(t) for t in texts]
++        return json.dumps({
++            "records": number,
++            "used": len(texts),
++            "skipped": number - len(texts),
++            "sif_share": sum(labels) / len(labels),
++            "engine": s.scores(labels, predicted),
++            "always_sif": s.scores(labels, [True] * len(labels)),
++            "problems": problems,
++        })
++
++    return await asyncio.to_thread(work)
++
++
++def _benchmark_rows(source: str, seeds: list[int], max_sif: int, others_per_sif: float, test_fraction: float) -> Iterator[tuple]:
++    import queue
++
++    import sif_precursors as s
++
++    g = s.golden_evaluation()
++    sif = g["sif"]
++    yield (
++        "golden", "engine", float(g["cases"]), sif["precision"], sif["recall"], sif["f1"], sif["accuracy"], float(sif["n"]),
++        f"{g['multilingual_correct']} of {g['multilingual_cases']} multilingual reports and {g['rules_found']} of {g['cases']} expected rules found",
++    )
++    messages: queue.Queue = queue.Queue()
++    rows: list[dict] = []
++    done = 0
++    for row in s.outcome_benchmark(source, seeds, max_sif, others_per_sif, test_fraction, progress=messages.put):
++        while not messages.empty():
++            yield "progress", "", float(done), float(len(seeds)), 0.0, 0.0, 0.0, 0.0, messages.get()
++        rows.append(row)
++        yield (
++            "seed", row["method"], float(row["seed"]), s.finite(row["precision"]), s.finite(row["recall"]), s.finite(row["f1"]),
++            s.finite(row["accuracy"]), float(row["n"]), f"base rate {row['base_rate']:.3f}",
++        )
++        if row["method"] == "logistic regression":
++            done += 1
++            yield "progress", "", float(done), float(len(seeds)), 0.0, 0.0, 0.0, 0.0, f"Seed {row['seed']} done."
++    for e in s.summarize(rows):
++        yield (
++            "summary", e["method"], float(e["seeds"]), e["precision"], e["recall"], e["f1"], e["f1_min"], e["f1_max"],
++            f"F1 from {e['f1_min']:.3f} to {e['f1_max']:.3f} over {e['seeds']} seeds",
++        )
++
++
++@workflow.output_stream
++async def benchmark(
++    source: str = "msha",
++    seeds: int = 3,
++    first_seed: int = 0,
++    max_sif: int = 4000,
++    others_per_sif: float = 4.0,
++    test_fraction: float = 0.5,
++) -> BenchmarkRow:
++    """Repeat the published golden-set check, then score the engine on held-out real reports against their recorded outcomes.
++
++    ``source`` is ``msha`` for MSHA mine accident narratives, with fatalities and permanent disabilities as the SIF class, or ``bsee`` for BSEE offshore incident summaries of 2021, 2023 and 2024, with fatalities and injuries of more than three lost days as the SIF class. A sample holds up to ``max_sif`` SIF reports and ``others_per_sif`` times as many others, and ``test_fraction`` of it is held out. The benchmarks are the rule that flags all reports and a TF-IDF logistic regression fitted on the rest.
++
++    The rows have nine fields, and field 0 names their kind.
++
++    - ``("golden", "engine", cases, precision, recall, F1, accuracy, cases, note)``
++    - ``("progress", "", seeds done, seeds, 0, 0, 0, 0, message)``
++    - ``("seed", method, seed, precision, recall, F1, accuracy, test reports, base rate)``
++    - ``("summary", method, seeds, mean precision, mean recall, mean F1, lowest F1, highest F1, note)``
++    """
++    if source not in ("msha", "bsee"):
++        raise ValueError(f"source must be msha or bsee, not {source!r}.")
++    _check("seeds", seeds, 1, 10)
++    _check("first_seed", first_seed, 0, 1_000_000)
++    _check("max_sif", max_sif, 50, 10_000)
++    _check("others_per_sif", others_per_sif, 0.5, 20)
++    _check("test_fraction", test_fraction, 0.1, 0.9)
++    seed_list = list(range(int(first_seed), int(first_seed) + int(seeds)))
++    async for row in _from_thread(_benchmark_rows(source, seed_list, int(max_sif), float(others_per_sif), float(test_fraction))):
++        yield row
++
++
++@workflow.result(benchmark, title="SIF precursor engine against recorded outcomes", columns=12)
++def benchmark_report(run: Any) -> None:
++    import perdlit as pl
++
++    with pl.cell(1, 1, width=4, height=2):
++        pl.metric("Golden set F1 (published 1.000)", run, field=5, fmt=".3f", where=(0, "golden"))
++    with pl.cell(5, 1, width=4, height=2):
++        pl.metric("Engine F1 on held-out reports", run, field=5, fmt=".3f", where=[(0, "summary"), (1, "engine")])
++    with pl.cell(9, 1, width=4, height=2):
++        pl.metric("Always SIF F1, benchmark", run, field=5, fmt=".3f", where=[(0, "summary"), (1, "always SIF")])
++    with pl.cell(1, 3, width=12, height=4):
++        pl.feed(
++            run, fields=[1, 2, 3, 4, 5, 6, 7, 8], where=(0, "summary"),
++            labels=["Method", "Seeds", "Precision", "Recall", "F1", "Lowest F1", "Highest F1", "Note"],
++            height=200, empty="The summary appears after the last seed.",
++        )
++    with pl.cell(1, 7, width=12, height=5):
++        pl.feed(
++            run, fields=[1, 2, 3, 4, 5, 6, 7, 8], where=(0, "seed"),
++            labels=["Method", "Seed", "Precision", "Recall", "F1", "Accuracy", "Test reports", "Base rate"],
++            height=260, empty="No seed has finished.",
++        )
++    with pl.cell(1, 12, width=12, height=2):
++        params = getattr(run, "params", None) or {}
++        pl.text(
++            f"Source {params.get('source', 'msha')}. The golden set was written against the lexicon of the engine, so its score shows consistency. "
++            "The held-out reports are real accident narratives that played no part in building the engine."
++        )
