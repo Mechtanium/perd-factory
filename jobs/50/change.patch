@@ -1,0 +1,2446 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..05c2d85eba86ebabefdd641a88a9baf0bd32c733
+--- /dev/null
++++ b/CHANGELOG.md
+@@ -0,0 +1,10 @@
++# Changelog
++
++## 0.1.0
++
++- First version as a PERD workflow, built on the Value of Information App of the National Renewable Energy Laboratory at commit 8987c89.
++- The prior value, the value with perfect information and the value with imperfect information of one data attribute run as PERD operations, with the kernel density likelihoods and the bandwidth search of the original.
++- A held-out check applies the decision rule to the test sites of the original's split, beside a Gaussian benchmark, and a seed study repeats it over several splits.
++- Labelled sites come from PERD's file manager as JSON records. `tools/to_json.py` makes such a file from the positive and negative CSV tables of the original.
++- The bundled INGENIOUS geothermal tables of the original stay as examples, beside a synthetic set of oil prospects.
++- The GEOPHIRES-X economics of the original are left out, and the user enters the value table.
+diff --git a/README.md b/README.md
+index 80e3f1402b88b75ce3548f419fca7551e65d8130..850e9cb20140e1575d5806b9f3de9c5d75f0c42a 100644
+--- a/README.md
++++ b/README.md
+@@ -1,30 +1,113 @@
+-# Value of Information (VOI) Streamlit App 
++# Value of Information
+ 
+-## Installation
++The value of survey data for a decision to drill or walk away, as a PERD workflow. The method comes from the [Value of Information App](https://github.com/NatLabRockies/Value_of_Information_App) by Whitney J. Trainor-Guitton, Karthik Menon and co-workers at the National Renewable Energy Laboratory (NREL Software Record SWR-25-15), released under the BSD 3-Clause licence. This rework adds PERD operations, a page, a held-out check of the decision rule, a Gaussian benchmark and a study over several random splits.
+ 
+-Install the package and dependencies:
++The original was built for hidden geothermal resources, and its geothermal examples stay. The method fits any binary exploration decision, so oil and gas prospects work the same way, for instance a seismic amplitude attribute at discoveries and dry holes.
+ 
+-```
+-pip install -e .
+-```
++## Method
+ 
+-## Running Locally
++The decision has two actions, walk away and drill, and two states of the subsurface, negative (no resource) and positive (a resource). A value table $v_a(\theta_i)$ gives the outcome of action $a$ in state $\theta_i$, such as the net present value of a discovery and the cost of a dry hole.
+ 
+-```
+-streamlit run app.py --server.enableXsrfProtection false 
+-```
++Without further data, the best action has the prior value.
+ 
+-## Value of Information parameters
+-Users are able to model a "drill or walk away" decision and input prior probability of geothermal resource existing. Prior Value and Value of Perfect Information are ouput.
++$$V_{prior} = \max_a \sum_i \Pr(\Theta = \theta_i) \, v_a(\theta_i)$$
+ 
+-Next, the value of imperfect information is calculated, using a dataframe from various geophysical and geologicial observations around known geothermals systems and other locations deemed not a geothermal resource ("negative").
++With perfect information the state is known before the choice.
+ 
+-## [Link to example Python notebook](https://mybinder.org/v2/gh/NREL/Value_of_Information_App/354ccb5114849dd8004c24748bf49c24c07afce9?urlpath=lab%2Ftree%2Fsample_jupyternotebook.ipynb)
++$$V_{perfect} = \sum_i \Pr(\Theta = \theta_i) \max_a v_a(\theta_i)$$
+ 
+-## Format of .csv files
++The value of perfect information $VOI_{perfect} = V_{perfect} - V_{prior}$ is the most that any data can be worth. A data attribute $X$ is an imperfect indicator. Its value uses the posterior at the bins $x_j$.
+ 
+-You must upload one .csv file with data assosciated with positive label and one file with data assosciated with negative labels. **Both** must contain at a minimum a column labeled for the distance to the label: "PosSite_Distance" and "NegSite_Distance" resepectively.
++$$V_{imperfect} = \sum_j \Pr(X = x_j) \max_a \sum_i \Pr(\Theta = \theta_i \mid X = x_j) \, v_a(\theta_i)$$
+ 
+-Examples are shown [here](https://github.com/wtrainor/INGENIOUS_streamlit/tree/main/File%20Template)
++where:
+ 
+-NREL Software Record number SWR-25-15.
+\ No newline at end of file
++- $\Pr(\Theta = \theta_i)$ is the prior probability of the state, chosen by the user
++- $\Pr(X = x_j \mid \Theta = \theta_i)$ is the likelihood, from a Gaussian kernel density estimate of the attribute at known sites of the state
++- $\Pr(X = x_j)$ is the marginal, the sum of prior times likelihood over both states
++- $\Pr(\Theta = \theta_i \mid X = x_j)$ is the posterior from Bayes' rule
++
++As in the original, the sites are split into 80 % for training and 20 % for testing with the seed 42. A five-fold grid search over 40 bandwidths picks the one with the best accuracy of a kernel density classifier on the training sites. The likelihoods come from the training sites and are evaluated on bins one bandwidth wide.
++
++## Operations
++
++| Operation | Mode | Use |
++| --- | --- | --- |
++| `decision_values` | unary | $V_{prior}$, $V_{perfect}$, $VOI_{perfect}$ and the best action, as JSON text |
++| `analyze` | output stream | The value of imperfect information of one attribute, the likelihoods, the posterior and the held-out check |
++| `seed_study` | output stream | `analyze` over several random splits, with the range of the results |
++| `prior_sweep` | bidirectional stream | The decision values for a stream of prior probabilities |
++| `analyze_records` | input stream | `analyze` for a stream of labelled sites `(label, value)`, as JSON text |
++
++The page offers the first three. Without a file of your own, `analyze` uses a bundled example, so a first run needs no data.
++
++| Example | Sites | Attribute |
++| --- | --- | --- |
++| `geothermal` | INGENIOUS positive and negative tables of the original, 800 m from the label | `Conductivity_MT_lowcrust`, electrical conductivity of the lower crust from magnetotellurics |
++| `geothermal-walker-lane` | Walker Lane tables of the original, 800 m from the label | `cond_mt_lowcrust_conus117_250m` |
++| `synthetic-oil` | 60 synthetic discoveries and 140 synthetic dry holes | `amplitude_ratio`, a seismic amplitude over its background, without a unit |
++
++Any numeric column of the geothermal tables can be named as the attribute.
++
++## A file of your own
++
++On the page, choose **My file** and press **Labelled sites**. The button offers the JSON files of PERD's file manager, and the operations read the chosen one themselves. A file is a list of flat records with these fields.
++
++| Field | Content |
++| --- | --- |
++| `label` | `positive` or `negative`, or `1` or `0`. `success`, `discovery`, `dry` and `failure` also work |
++| your attribute | A number, such as `amplitude_ratio` or `heat_flow`, in any unit. Name it in the sidebar |
++| `distance` | Optional. The distance from the site to its label in metres, for the distance threshold |
++
++An example record is `{"label": "positive", "amplitude_ratio": 1.9, "distance": 250}`. Records without a value of the attribute, and values of -9999, are skipped. The method needs ten sites of each label at least.
++
++`python tools/to_json.py POS_sites.csv NEG_sites.csv sites.json` makes such a file from a positive and a negative CSV table in the form of the original, with the columns `PosSite_Distance` and `NegSite_Distance`. `--columns a,b` keeps only some columns. `python tools/to_json.py table.csv` converts one table that has a `label` column already.
++
++The values of the decision are in one currency of your choice. The page and the operations do not convert units.
++
++## Results
++
++### Reproduction
++
++The original's notebook `sample_jupyternotebook.ipynb` runs the INGENIOUS tables with the attribute `Conductivity_MT_lowcrust`, a distance of 800 m, a prior of 0.4, a success value of 10 million and a dry hole of minus 10 million. It prints $V_{imperfect}$ = 780,703.3120456443 and $VOI_{perfect}$ = 4,000,000. The original code at the pinned commit gives 780,703.312045643 on the bundled tables, and this rework gives 780,703.3120456426, the same number up to rounding in the last digits.
++
++The perfect information case agrees with a hand calculation. Drilling is worth $0.4 \times 10 - 0.6 \times 10 = -2$ million, so the best action is to walk away and $V_{prior} = 0$. With perfect information one drills only on a positive site, so $V_{perfect} = 0.4 \times 10 = 4$ million.
++
++The notebook `sequential_sample_jupyternotebook.ipynb` prints 3,433,137 for another attribute and 250 m. Its tables were an earlier version that the repository no longer holds, so that number cannot be reproduced.
++
++### Held-out check and benchmark
++
++$V_{imperfect}$ is the method's own estimate, from likelihoods that it fitted. The test sites of the split stay out of all fits. The held-out value applies the decision rule, drill when the posterior expected value of drilling is the larger one, to the test sites, and weights the mean outcome at positive and at negative sites by the prior. The benchmark is the same rule with Gaussian likelihoods, the Gaussian naive Bayes model that the original also contains. The decision without data is worth $V_{prior}$.
++
++The table gives the results with the settings of the reproduction, in millions of the currency.
++
++| Example | Split seeds | $V_{imperfect}$, estimate | Held-out, KDE rule | Held-out, Gaussian benchmark |
++| --- | --- | --- | --- | --- |
++| INGENIOUS | 42 | 0.78 | 1.22 | -0.66 |
++| INGENIOUS | 0 to 4 | 0.66 to 0.85 | 0.86 to 1.56 | -0.60 to -0.08 |
++| Walker Lane | 0 to 4 | 0.76 to 0.87 | 0.88 to 1.21 | 0.77 to 1.15 |
++| Synthetic oil | 0 to 4 | 1.13 to 1.52 | 1.10 to 2.40 | 1.57 to 2.16 |
++
++On the INGENIOUS tables the kernel density rule beats both the decision without data and the Gaussian benchmark on all splits, and the Gaussian rule does worse than no data. On Walker Lane the two rules are close. On the synthetic oil prospects, whose values come from normal distributions, the Gaussian rule earns as much as the kernel density rule or more on four of five splits, which is the expected outcome for such data. The synthetic set has 40 test sites, so its held-out values vary strongly between splits.
++
++The kernel density classifier on the INGENIOUS test sites has an accuracy of 0.91, the same as always choosing the majority class, because 90 % of the sites are positive. Its decisions still change once the prior of 0.4 replaces that class ratio, which is why the held-out value and not the accuracy is the measure here.
++
++These numbers check the decision rule on sites from the same tables. Neighbouring grid cells around one site are strongly alike, so a random split of cells likely overstates the value for a new area.
++
++## Deviations from the original
++
++- The Streamlit app, the plots and the GEOPHIRES-X economics are left out. The GEOPHIRES-X client is a dependency from a git repository and needs a simulation at run time. The user enters the value table instead.
++- $V_{perfect}$ uses the prior of both states. The original multiplies the best value of both states by the probability of success alone, which gives the same number only when walking away is worth zero.
++- The walk away value can differ from zero, as an option.
++- The bandwidth grid of the original runs up to a third of the largest attribute value. For an attribute whose largest value is below a twentieth of its range, such as one with negative values, the grid ends at half the range instead.
++- The kernel density classifier subtracts the largest log probability before it exponentiates. This avoids a division of zero by zero for values far from all sites and can change the cross-validation accuracy slightly. The chosen bandwidths and the reproduced value are unchanged.
++- The held-out check, the Gaussian benchmark and the seed study are new.
++- The tests of the original download the tables from GitHub and need Streamlit, so they moved to `docs/upstream_tests/`. The folder `tests/` holds the tests of this rework.
++
++## Data
++
++The geothermal tables in `File Template/` come with the original repository and stem from the INGENIOUS project. No separate terms are stated for them, so the licence of the repository is the only stated term. The synthetic oil prospects are generated by `value_of_information.synthetic_oil_sites` and are no field data.
++
++## Licence and credit
++
++The original code is Copyright (c) 2025 Alliance for Sustainable Energy, LLC, under the BSD 3-Clause licence in `LICENSE`. The method is described in Trainor-Guitton and Rosado (2023), A VOI Web Application for Distinct Geothermal Domains, Geothermal Rising, Reno, and in the paper in `paper/`. The original README is in `docs/UPSTREAM_README.md`.
+diff --git a/docs/UPSTREAM_README.md b/docs/UPSTREAM_README.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..80e3f1402b88b75ce3548f419fca7551e65d8130
+--- /dev/null
++++ b/docs/UPSTREAM_README.md
+@@ -0,0 +1,30 @@
++# Value of Information (VOI) Streamlit App 
++
++## Installation
++
++Install the package and dependencies:
++
++```
++pip install -e .
++```
++
++## Running Locally
++
++```
++streamlit run app.py --server.enableXsrfProtection false 
++```
++
++## Value of Information parameters
++Users are able to model a "drill or walk away" decision and input prior probability of geothermal resource existing. Prior Value and Value of Perfect Information are ouput.
++
++Next, the value of imperfect information is calculated, using a dataframe from various geophysical and geologicial observations around known geothermals systems and other locations deemed not a geothermal resource ("negative").
++
++## [Link to example Python notebook](https://mybinder.org/v2/gh/NREL/Value_of_Information_App/354ccb5114849dd8004c24748bf49c24c07afce9?urlpath=lab%2Ftree%2Fsample_jupyternotebook.ipynb)
++
++## Format of .csv files
++
++You must upload one .csv file with data assosciated with positive label and one file with data assosciated with negative labels. **Both** must contain at a minimum a column labeled for the distance to the label: "PosSite_Distance" and "NegSite_Distance" resepectively.
++
++Examples are shown [here](https://github.com/wtrainor/INGENIOUS_streamlit/tree/main/File%20Template)
++
++NREL Software Record number SWR-25-15.
+\ No newline at end of file
+diff --git a/docs/UPSTREAM_requirements.txt b/docs/UPSTREAM_requirements.txt
+new file mode 100644
+index 0000000000000000000000000000000000000000..eaf1df82140e00f69b24d882bc892008d72946e8
+--- /dev/null
++++ b/docs/UPSTREAM_requirements.txt
+@@ -0,0 +1,8 @@
++altair>=5.0
++seaborn
++numpy
++matplotlib
++scikit-learn
++git+https://github.com/NREL/GEOPHIRES-X.git#egg=geophires-x
++streamlit
++requests
+diff --git a/docs/upstream_tests/smoke_test_media.sh b/docs/upstream_tests/smoke_test_media.sh
+new file mode 100755
+index 0000000000000000000000000000000000000000..526ccaded10a29adac3f47c13dfd134bb7a7c92a
+--- /dev/null
++++ b/docs/upstream_tests/smoke_test_media.sh
+@@ -0,0 +1,68 @@
++#!/bin/bash
++# Smoke test: verifies shared_pyplot writes to /shared/media and nginx serves it
++set -e
++
++NGINX_URL="http://localhost:8080"
++MAX_WAIT=60
++
++echo "Waiting for nginx to be healthy..."
++elapsed=0
++until curl -sf "$NGINX_URL/" > /dev/null 2>&1; do
++  sleep 2
++  elapsed=$((elapsed + 2))
++  if [ $elapsed -ge $MAX_WAIT ]; then
++    echo "FAIL: nginx not healthy after ${MAX_WAIT}s"
++    exit 1
++  fi
++done
++echo "nginx is up after ${elapsed}s"
++
++# Write a test image to shared media via the main container
++echo "Writing test image to shared media..."
++docker compose -f docker-compose.ci.yml exec -T main python -c "
++import matplotlib.pyplot as plt
++from shared_media import shared_pyplot, MEDIA_DIR
++import os
++import unittest.mock as mock
++
++fig, ax = plt.subplots()
++ax.plot([1,2,3], [4,5,6])
++
++with mock.patch('streamlit.components.v1.html'):
++    shared_pyplot(fig)
++plt.close(fig)
++
++files = os.listdir(MEDIA_DIR)
++assert len(files) >= 1, f'No files in {MEDIA_DIR}'
++print(files[0])
++"
++
++# Get the filename that was written
++MEDIA_FILE=$(docker compose -f docker-compose.ci.yml exec -T main python -c "
++import os
++files = [f for f in os.listdir('/shared/media') if f.endswith('.png')]
++print(files[0])
++")
++MEDIA_FILE=$(echo "$MEDIA_FILE" | tr -d '\r\n')
++
++echo "Testing nginx serves /media/${MEDIA_FILE}..."
++HTTP_CODE=$(curl -sf -o /dev/null -w "%{http_code}" "$NGINX_URL/media/${MEDIA_FILE}")
++
++if [ "$HTTP_CODE" = "200" ]; then
++  echo "PASS: nginx serves /media/${MEDIA_FILE} with HTTP 200"
++else
++  echo "FAIL: nginx returned HTTP ${HTTP_CODE} for /media/${MEDIA_FILE}"
++  exit 1
++fi
++
++# Verify content-type is an image
++CONTENT_TYPE=$(curl -sf -o /dev/null -w "%{content_type}" "$NGINX_URL/media/${MEDIA_FILE}")
++if echo "$CONTENT_TYPE" | grep -q "image"; then
++  echo "PASS: content-type is ${CONTENT_TYPE}"
++else
++  echo "FAIL: unexpected content-type: ${CONTENT_TYPE}"
++  exit 1
++fi
++
++echo ""
++echo "All smoke tests passed."
+diff --git a/docs/upstream_tests/test_sample.py b/docs/upstream_tests/test_sample.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..f67095317efa6790e2ebf63fbd8f00737ee76088
+--- /dev/null
++++ b/docs/upstream_tests/test_sample.py
+@@ -0,0 +1,193 @@
++import pytest
++
++import pandas as pd
++import numpy as np
++import time
++
++import matplotlib.pyplot as plt
++from matplotlib import ticker
++import os
++import io
++from mpl_toolkits.axes_grid1.inset_locator import inset_axes
++import requests
++
++
++
++from User_input import st_file_selector, Prior_probability_binary, make_value_array
++from Naive_Bayes import make_train_test, optimal_bin
++from Bayesian_Modeling import likelihood_KDE, Scaledlikelihood_KDE, Posterior_by_hand, Posterior_Marginal_plot, marginal, Posterior_via_NaiveBayes
++from VOI import Vperfect, f_MI, f_VIMPERFECT, f_VPRIOR
++
++
++def Prior():
++    '''
++        Test function to ensure that prior is between [0,1].
++    '''
++    pro = Prior_probability_binary()
++    return pro
++
++def psum(prior):
++    '''
++        Test function to ensure that area under curve for probability distributions (likelihood and posterior) sum to 1.
++    '''
++    url = 'https://github.com/wtrainor/INGENIOUS_streamlit/raw/main/File Template/POS_COMBINED_NEW_JULYRESID_INGENIOUS_updated.csv'
++    url = url.replace(" ", "%20")
++    pos_file = requests.get(url).content
++
++
++    url = 'https://github.com/wtrainor/INGENIOUS_streamlit/raw/main/File Template/NEG_COMBINED_NEW_JULYRESID_INGENIOUS_updated.csv'
++    url = url.replace(" ", "%20")
++    neg_file = requests.get(url).content
++    df = pd.read_csv(io.StringIO(pos_file.decode('utf-8')))
++
++    dfN = pd.read_csv(io.StringIO(neg_file.decode('utf-8')))
++    attribute  = df.columns[7] # Randomly choosing one. If the use wishes to choose one manually, change the code here
++
++    df_sc = df[df[attribute]>-9999]
++    df_scN = dfN[dfN[attribute]>-9999]
++    dist_met = np.max(df_sc['PosSite_Distance'].quantile(0.1)) # Can change here as well
++    dist_met = 800
++
++    dfpair00 = df_sc[(df_sc['PosSite_Distance'] <=round(dist_met,-1))] 
++    neg_site_col_name = 'NegSite_Distance'        
++    dfpair = dfpair00[dfpair00[attribute]>-9999] 
++    # # # OJO : may want to keep this off until have it for NEG 
++    dfpairN = df_scN[(df_scN[neg_site_col_name] <=round(dist_met,-1))] 
++    if np.shape(dfpairN)[0]==0:
++        dfpairN = df_scN[(df_scN[neg_site_col_name ] <= np.percentile(df_scN[neg_site_col_name ],10))] 
++
++    X_train, X_test, y_train, y_test = make_train_test(dfpair,attribute,dfpairN)
++ 
++    best_params, accuracy = optimal_bin(X_train, y_train)
++    predictedLikelihood_pos, predictedLikelihood_neg, x_sampled, count_ij= likelihood_KDE(X_train,X_test, y_train, y_test,attribute, best_params)
++
++    pos_like_sum = np.sum(predictedLikelihood_pos)
++    neg_like_sum = np.sum(predictedLikelihood_neg)
++
++    # Default Prior
++    Pr_prior_POS = prior
++    Pr_InputMarg, Pr_UnifMarg, Prm_d_Input, Prm_d_Uniform = Posterior_by_hand(Pr_prior_POS,predictedLikelihood_pos, predictedLikelihood_neg, x_sampled)
++
++    marg_sum = np.sum(Pr_InputMarg)
++    
++    return (pos_like_sum + neg_like_sum + marg_sum)
++
++def dist1():
++    '''
++        Test function to ensure that distances to labels are positive.
++    '''
++    url = 'https://github.com/wtrainor/INGENIOUS_streamlit/raw/main/File Template/POS_COMBINED_NEW_JULYRESID_INGENIOUS_updated.csv'
++    url = url.replace(" ", "%20")
++    pos_file = requests.get(url).content
++
++
++    url = 'https://github.com/wtrainor/INGENIOUS_streamlit/raw/main/File Template/NEG_COMBINED_NEW_JULYRESID_INGENIOUS_updated.csv'
++    url = url.replace(" ", "%20")
++    neg_file = requests.get(url).content
++    df = pd.read_csv(io.StringIO(pos_file.decode('utf-8')))
++
++    dfN = pd.read_csv(io.StringIO(neg_file.decode('utf-8')))
++
++    pos = df['PosSite_Distance'].min()
++    neg = dfN['NegSite_Distance'].min()
++
++    return pos
++
++def dist2():
++    '''
++        Test function to ensure that distances to labels are positive.
++    '''
++    url = 'https://github.com/wtrainor/INGENIOUS_streamlit/raw/main/File Template/POS_COMBINED_NEW_JULYRESID_INGENIOUS_updated.csv'
++    url = url.replace(" ", "%20")
++    pos_file = requests.get(url).content
++
++
++    url = 'https://github.com/wtrainor/INGENIOUS_streamlit/raw/main/File Template/NEG_COMBINED_NEW_JULYRESID_INGENIOUS_updated.csv'
++    url = url.replace(" ", "%20")
++    neg_file = requests.get(url).content
++    df = pd.read_csv(io.StringIO(pos_file.decode('utf-8')))
++
++    dfN = pd.read_csv(io.StringIO(neg_file.decode('utf-8')))
++
++    pos = df['PosSite_Distance'].min()
++    neg = dfN['NegSite_Distance'].min()
++
++    return neg
++
++def VOI(prior):
++    '''
++        Test function to ensure that Value of information metrics align with mathematical constraints.
++        First Check is to ensure that VOI is > 0.
++        Second check is to ensure that Value of Perfect Information is greater than Value of Imperfect Information.
++    '''
++    Pr_prior_POS = prior
++    url = 'https://github.com/wtrainor/INGENIOUS_streamlit/raw/main/File Template/POS_COMBINED_NEW_JULYRESID_INGENIOUS_updated.csv'
++    url = url.replace(" ", "%20")
++    pos_file = requests.get(url).content
++
++
++    url = 'https://github.com/wtrainor/INGENIOUS_streamlit/raw/main/File Template/NEG_COMBINED_NEW_JULYRESID_INGENIOUS_updated.csv'
++    url = url.replace(" ", "%20")
++    neg_file = requests.get(url).content
++    df = pd.read_csv(io.StringIO(pos_file.decode('utf-8')))
++
++    dfN = pd.read_csv(io.StringIO(neg_file.decode('utf-8')))
++    attribute  = df.columns[7] # Randomly choosing one. If the use wishes to choose one manually, change the code here
++
++    df_sc = df[df[attribute]>-9999]
++    df_scN = dfN[dfN[attribute]>-9999]
++    dist_met = np.max(df_sc['PosSite_Distance'].quantile(0.1)) # Can change here as well
++    dist_met = 800
++
++    dfpair00 = df_sc[(df_sc['PosSite_Distance'] <=round(dist_met,-1))] 
++    neg_site_col_name = 'NegSite_Distance'        
++    dfpair = dfpair00[dfpair00[attribute]>-9999] 
++    # # # OJO : may want to keep this off until have it for NEG 
++    dfpairN = df_scN[(df_scN[neg_site_col_name] <=round(dist_met,-1))] 
++    if np.shape(dfpairN)[0]==0:
++        dfpairN = df_scN[(df_scN[neg_site_col_name ] <= np.percentile(df_scN[neg_site_col_name ],10))] 
++
++    X_train, X_test, y_train, y_test = make_train_test(dfpair,attribute,dfpairN)
++ 
++    best_params, accuracy = optimal_bin(X_train, y_train)
++    predictedLikelihood_pos, predictedLikelihood_neg, x_sampled, count_ij= likelihood_KDE(X_train,X_test, y_train, y_test,attribute, best_params)
++    Pr_InputMarg, Pr_UnifMarg, Prm_d_Input, Prm_d_Uniform = Posterior_by_hand(Pr_prior_POS,predictedLikelihood_pos, predictedLikelihood_neg, x_sampled)
++    pos_drill_outcome = 1e7
++    neg_drill_outcome = -1e7
++    value_array, value_array_df = make_value_array(count_ij, profit_drill_pos= pos_drill_outcome, cost_drill_neg = neg_drill_outcome)
++
++        
++                        
++
++    
++
++    VPI = Vperfect(Pr_prior_POS, value_array)
++            
++            
++            
++    VII_input = f_VIMPERFECT(Prm_d_Input, value_array, Pr_InputMarg)
++    VII_unifPrior = f_VIMPERFECT(Prm_d_Uniform, value_array, Pr_UnifMarg)
++    return (VPI- VII_input)
++
++
++def test_function():
++    # (3-psum(Prior_probability_binary())) <= 0
++    # prior() <= 1
++    assert VOI(Prior_probability_binary()) >= 0 
++
++
++def test_function2():
++    # (3-psum(Prior_probability_binary())) <= 0
++    # prior() <= 1
++    assert (3-psum(Prior_probability_binary())) <= 0
++
++
++def test_function3():
++    # (3-psum(Prior_probability_binary())) <= 0
++    # prior() <= 1
++    assert Prior() <= 1
++
++def test_function4():
++# (3-psum(Prior_probability_binary())) <= 0
++# prior() <= 1
++    assert (dist1() >= 0 and dist2() >= 0)
+diff --git a/docs/upstream_tests/test_shared_media.py b/docs/upstream_tests/test_shared_media.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..38d8d1bca98deef11130d188dd4d3e5413cc55cd
+--- /dev/null
++++ b/docs/upstream_tests/test_shared_media.py
+@@ -0,0 +1,95 @@
++"""Tests for shared_media.py - verifies shared storage plot serving."""
++import os
++import hashlib
++import unittest.mock as mock
++
++import pytest
++import matplotlib.pyplot as plt
++
++import shared_media
++
++
++@pytest.fixture
++def media_dir(tmp_path, monkeypatch):
++    """Patch shared_media module to use a temporary directory."""
++    d = tmp_path / "media"
++    d.mkdir()
++    monkeypatch.setattr(shared_media, "MEDIA_DIR", str(d))
++    monkeypatch.setattr(shared_media, "MEDIA_URL", "/media")
++    return d
++
++
++def test_shared_pyplot_writes_png(media_dir):
++    """shared_pyplot writes a content-hashed PNG to SHARED_MEDIA_DIR."""
++    fig, ax = plt.subplots()
++    ax.plot([1, 2, 3], [1, 4, 9])
++
++    with mock.patch("streamlit.components.v1.html"):
++        shared_media.shared_pyplot(fig)
++    plt.close(fig)
++
++    files = list(media_dir.iterdir())
++    assert len(files) == 1
++    assert files[0].suffix == ".png"
++    assert files[0].stat().st_size > 0
++
++
++def test_shared_pyplot_uses_content_hash(media_dir):
++    """The filename is a sha256 hash of the image content."""
++    fig, ax = plt.subplots()
++    ax.plot([1, 2, 3], [1, 4, 9])
++
++    with mock.patch("streamlit.components.v1.html"):
++        shared_media.shared_pyplot(fig)
++    plt.close(fig)
++
++    written_file = list(media_dir.iterdir())[0]
++    content = written_file.read_bytes()
++    expected_name = hashlib.sha256(content).hexdigest()[:16] + ".png"
++    assert written_file.name == expected_name
++
++
++def test_shared_pyplot_emits_correct_url(media_dir):
++    """The HTML img tag references /media/<hash>.png."""
++    fig, ax = plt.subplots()
++    ax.plot([0, 1], [0, 1])
++
++    with mock.patch("streamlit.components.v1.html") as mock_html:
++        shared_media.shared_pyplot(fig)
++    plt.close(fig)
++
++    call_args = mock_html.call_args[0][0]
++    written_file = list(media_dir.iterdir())[0]
++    expected_url = f"/media/{written_file.name}"
++    assert expected_url in call_args
++    assert '<img src="' in call_args
++
++
++def test_shared_pyplot_idempotent(media_dir):
++    """Calling shared_pyplot with identical figures doesn't create duplicates."""
++    for _ in range(3):
++        fig, ax = plt.subplots()
++        ax.plot([1, 2], [3, 4])
++        with mock.patch("streamlit.components.v1.html"):
++            shared_media.shared_pyplot(fig)
++        plt.close(fig)
++
++    files = list(media_dir.iterdir())
++    assert len(files) == 1
++
++
++def test_fallback_to_st_pyplot_when_unavailable(monkeypatch, tmp_path):
++    """Falls back to st.pyplot when shared storage is unavailable."""
++    # Create a file where the directory should be - makedirs will fail
++    blocker = tmp_path / "not_a_dir"
++    blocker.write_text("block")
++    monkeypatch.setattr(shared_media, "MEDIA_DIR", str(blocker / "subdir"))
++
++    fig, ax = plt.subplots()
++    ax.plot([1, 2], [1, 2])
++
++    with mock.patch("streamlit.pyplot") as mock_st_pyplot:
++        shared_media.shared_pyplot(fig)
++    plt.close(fig)
++
++    mock_st_pyplot.assert_called_once()
+diff --git a/page.py b/page.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..0745cf6a1a263826ad6fdf3e0b1451a472ec89fb
+--- /dev/null
++++ b/page.py
+@@ -0,0 +1,199 @@
++"""The page of the Value of Information workflow, with the sites, the prior and the value table on the left.
++
++The Decision tab gives the prior value and the value of perfect information. The Attribute tab runs ``analyze`` and shows the value of imperfect information with a held-out check. The Seeds tab runs ``seed_study`` over several random splits.
++"""
++
++import json
++
++import perdlit as pl
++from pydantic import BaseModel
++
++from workflow import analyze, decision_values, seed_study
++
++EXAMPLES = {
++    "Geothermal, INGENIOUS (original notebook)": ("geothermal", "Conductivity_MT_lowcrust", 800.0),
++    "Geothermal, Walker Lane": ("geothermal-walker-lane", "cond_mt_lowcrust_conus117_250m", 800.0),
++    "Synthetic oil prospects": ("synthetic-oil", "amplitude_ratio", 0.0),
++}
++
++
++class Settings(BaseModel):
++    """The settings of the page, saved to and opened from the user's files."""
++
++    source: str = "Bundled example"
++    example: str = "Geothermal, INGENIOUS (original notebook)"
++    attribute: str = "Conductivity_MT_lowcrust"
++    distance_m: float = 800.0
++    prior_pos: float = 0.4
++    success_value: float = 1e7
++    dry_hole_value: float = -1e7
++    walk_away_value: float = 0.0
++    seed: int = 42
++    test_fraction: float = 0.2
++
++
++def run_line(run: pl.Run, idle: str) -> None:
++    """The state of a run in words."""
++    if run.state == "running":
++        pl.caption("Running. The results fill in as the answers arrive.")
++    elif run.state == "error":
++        pl.markdown(f"**The run stopped.** {run.error}")
++    elif run.state == "done" and run.started_at and run.finished_at:
++        pl.caption(f"Finished in {run.finished_at - run.started_at:.1f} s.")
++    elif run.state == "detached":
++        pl.caption("The page restarted during this run. Run it again for its results.")
++    else:
++        pl.caption(idle)
++
++
++# --------------------------------------------------------------------- sidebar
++data = None
++with pl.sidebar:
++    opened = pl.get_data("Open settings", type="state", key="open_state", help="Settings saved earlier with Save settings.")
++    if opened is not None:
++        marker = f"{opened.name}:{opened.version}"
++        if pl.session_state.get("applied_state") != marker:
++            try:
++                saved = opened.state(Settings)
++            except Exception as error:  # a file that does not fit the settings
++                pl.caption(f"The settings file could not be read. {error}")
++            else:
++                suffix = "file" if saved.source == "My file" else EXAMPLES.get(saved.example, ("geothermal",))[0]
++                for name, value in saved.model_dump().items():
++                    pl.set_value(f"{name}_{suffix}" if name in ("attribute", "distance_m") else name, value)
++            pl.session_state["applied_state"] = marker
++
++    pl.header("Sites")
++    source = pl.radio("Source", ["Bundled example", "My file"], key="source")
++    if source == "My file":
++        data = pl.get_data(
++            "Labelled sites",
++            type="json",
++            key="data",
++            help="A list of records with the field label (positive or negative), one or more numeric attributes and an optional distance in metres from the site to its label, such as [{\"label\": \"positive\", \"amplitude_ratio\": 1.9, \"distance\": 250}]. tools/to_json.py makes one from a positive and a negative CSV table of the original's form.",
++        )
++        example_name = list(EXAMPLES)[0]
++        attribute = pl.text_input("Attribute", "", key="attribute_file", help="The field of the file to assess.")
++        distance_m = pl.number_input("Distance threshold (m)", 0.0, 1e7, 0.0, 50.0, key="distance_m_file", help="Sites farther from their label are dropped. 0 keeps all sites.")
++    else:
++        example_name = pl.selectbox("Example", list(EXAMPLES), key="example")
++        example_id, default_attribute, default_distance = EXAMPLES[example_name]
++        attribute = pl.text_input("Attribute", default_attribute, key=f"attribute_{example_id}", help="A column of the example's tables. Empty takes the example's own.")
++        distance_m = pl.number_input("Distance threshold (m)", 0.0, 1e7, default_distance, 50.0, key=f"distance_m_{example_id}", help="Sites farther from their label are dropped, as with the original's slider. 0 keeps all sites.")
++
++    pl.header("Decision")
++    prior_pos = pl.slider("Prior probability of success", 0.0, 1.0, 0.4, 0.01, key="prior_pos")
++    success_value = pl.number_input("Drill, resource present", -1e13, 1e13, 1e7, 1e5, key="success_value", help="The outcome in your currency, such as the net present value of a discovery.")
++    dry_hole_value = pl.number_input("Drill, no resource", -1e13, 1e13, -1e7, 1e5, key="dry_hole_value", help="The outcome of a dry hole, usually the negative drilling cost.")
++    walk_away_value = pl.number_input("Walk away", -1e13, 1e13, 0.0, 1e5, key="walk_away_value", help="The original fixes it at 0.")
++
++    pl.header("Held-out check")
++    seed = pl.number_input("Split seed", 0, 2**31 - 1, 42, 1, key="seed", help="Seed 42 is the split of the original.")
++    test_fraction = pl.number_input("Test fraction", 0.05, 0.5, 0.2, 0.05, key="test_fraction", help="The share of the sites kept out of all fits. The original keeps 0.2.")
++
++    pl.save_state(
++        "Save settings",
++        lambda: Settings(
++            source=source, example=example_name, attribute=attribute, distance_m=float(distance_m), prior_pos=float(prior_pos),
++            success_value=float(success_value), dry_hole_value=float(dry_hole_value), walk_away_value=float(walk_away_value),
++            seed=int(seed), test_fraction=float(test_fraction),
++        ),
++        name="value-of-information settings",
++        key="save_state",
++    )
++
++values = {"prior_pos": float(prior_pos), "success_value": float(success_value), "dry_hole_value": float(dry_hole_value), "walk_away_value": float(walk_away_value)}
++common = {
++    **values,
++    "example": EXAMPLES[example_name][0],
++    "attribute": attribute,
++    "distance_m": float(distance_m),
++    "test_fraction": float(test_fraction),
++    **({} if data is None else {"data": data}),
++}
++ready = source != "My file" or (data is not None and bool(attribute.strip()))
++
++# ------------------------------------------------------------------------ page
++pl.title("Value of information for a decision to drill")
++pl.markdown(
++    "Data are worth buying when they can change a decision. This page compares the expected outcome of drilling or walking away **without data**, with **perfect data** and with an **imperfect data attribute** "
++    "whose reliability comes from known positive and negative sites. The bundled examples are geothermal sites of the INGENIOUS project and a synthetic set of oil prospects."
++)
++if source == "My file" and not ready:
++    pl.caption("Choose a file with Labelled sites and name its attribute in the sidebar to begin.")
++
++decision_tab, attribute_tab, seeds_tab = pl.tabs(["Decision", "Attribute", "Seeds"], key="tabs")
++
++with decision_tab:
++    one = pl.button("Compute the decision values", callable=decision_values, kwargs=values, key="decision")
++    run_line(one, "Instant.")
++    answer = json.loads(one.result) if one.state == "done" and isinstance(one.result, str) else None
++    a, b, c, d = pl.columns(4)
++    if answer:
++        a.metric("Best action without data", answer["best_action"])
++        b.metric("V prior", answer["v_prior"], fmt=",.0f")
++        c.metric("V perfect", answer["v_perfect"], fmt=",.0f")
++        d.metric("VOI perfect", answer["voi_perfect"], fmt=",.0f")
++    else:
++        for block, label in zip((a, b, c, d), ("Best action without data", "V prior", "V perfect", "VOI perfect")):
++            block.metric(label, "Not computed yet")
++    pl.markdown("$$V_{prior} = \\max_a \\sum_i \\Pr(\\Theta = \\theta_i) \\, v_a(\\theta_i) \\qquad V_{perfect} = \\sum_i \\Pr(\\Theta = \\theta_i) \\max_a v_a(\\theta_i)$$")
++    pl.caption(
++        "The value of perfect information, V perfect minus V prior, is the most that any data can be worth for this decision. "
++        "With a prior of 0.4, a success of 10 million and a dry hole of minus 10 million, drilling is worth 0.4 × 10 − 0.6 × 10 = −2 million, so the best action is to walk away, V prior is 0 and V perfect is 0.4 × 10 = 4 million."
++    )
++
++with attribute_tab:
++    run = pl.button("Assess the attribute", callable=analyze, kwargs={**common, "seed": int(seed)}, key="analyze", disabled=not ready)
++    run_line(run, "The INGENIOUS example of 4,463 sites takes about 20 seconds, Walker Lane about 2 seconds and the synthetic oil prospects under a second.")
++    pl.progress(run, field=2, total=3, where=(0, "status"), label=7, key="analyze_progress")
++
++    pl.subheader("The method's estimate")
++    a, b, c, d = pl.columns(4)
++    a.metric("V prior", run, field=2, fmt=",.0f", where=(0, "values"))
++    b.metric("V imperfect", run, field=4, fmt=",.0f", where=(0, "values"))
++    c.metric("VOI imperfect", run, field=6, fmt=",.0f", where=(0, "values"))
++    d.metric("VOI perfect", run, field=5, fmt=",.0f", where=(0, "values"))
++
++    pl.subheader("Held-out check and benchmark")
++    a, b, c, d = pl.columns(4)
++    a.metric("Held-out V, KDE rule", run, field=2, fmt=",.0f", where=(0, "heldout"))
++    b.metric("Held-out V, Gaussian benchmark", run, field=3, fmt=",.0f", where=(0, "heldout"))
++    c.metric("Held-out VOI, KDE rule", run, field=5, fmt=",.0f", where=(0, "heldout"))
++    d.metric("Held-out VOI, Gaussian benchmark", run, field=6, fmt=",.0f", where=(0, "heldout"))
++    pl.caption(
++        "The held-out values apply the decision rule to the test sites, which no fit has seen, and weight the positive and negative sites by the prior. "
++        "The benchmark rule uses Gaussian likelihoods in place of kernel density estimates, and the decision without data is worth V prior. "
++        "On the INGENIOUS example with the original's settings the KDE rule earns 1.2 million on the test sites against an estimate of 0.78 million, while the Gaussian rule loses 0.66 million, worse than no data. "
++        "Over the splits with the seeds 0 to 4 the KDE rule earns between 0.86 and 1.56 million and the Gaussian rule between minus 0.60 and minus 0.08 million. "
++        "On the synthetic oil prospects, whose values are drawn from normal distributions, the Gaussian rule earns as much as the KDE rule or more on four of five splits."
++    )
++
++    pl.subheader("Likelihoods and posterior")
++    pl.line_chart(run, x=2, y=[3, 4], where=(0, "curve"), labels=["Attribute value", "Likelihood per bin"], legend=["Positive sites", "Negative sites"], height=260, key="likelihood")
++    pl.line_chart(run, x=2, y=[5, 6], where=(0, "curve"), labels=["Attribute value", "Probability"], legend=["Posterior of success", "Marginal of the bin"], height=260, key="posterior")
++
++    pl.subheader("Sites and fit")
++    pl.feed(run, fields=[1, 2, 3, 4, 5, 7], where=(0, "sites"), labels=["Attribute", "Positive", "Negative", "Training", "Test", "Note"], height=90, key="sites", empty="The sites appear after the run.")
++    pl.feed(
++        run, fields=[2, 3, 4, 5, 6], where=(0, "fit"),
++        labels=["Bandwidth", "CV accuracy", "Test accuracy KDE", "Test accuracy Gaussian", "Test accuracy majority class"],
++        height=90, key="fit", empty="The fit appears after the run.",
++    )
++    pl.caption("The classification accuracies use the class ratio of the training sites. A KDE classifier that only matches the majority class can still change the decision once the prior differs from that ratio.")
++
++with seeds_tab:
++    pl.markdown("The study repeats the analysis over several random splits into training and test sites, to show the spread of the estimate and of the held-out values.")
++    a, b = pl.columns(2)
++    first_seed = a.number_input("First seed", 0, 2**31 - 101, 0, 1, key="first_seed")
++    seeds = b.number_input("Seeds", 1, 100, 5, 1, key="seeds")
++    study = pl.button("Run the study", callable=seed_study, kwargs={**common, "first_seed": int(first_seed), "seeds": int(seeds)}, key="study", disabled=not ready)
++    run_line(study, "A seed takes about 20 seconds on the INGENIOUS example, 2 seconds on Walker Lane and under a second on the synthetic oil prospects, so the default five seeds on INGENIOUS take about 2 minutes.")
++    pl.progress(study, field=2, total=int(seeds), where=(0, "progress"), key="study_progress")
++    pl.feed(study, fields=[1, 2, 3, 4, 5], where=(0, "summary"), labels=["Quantity", "Min", "Max", "Mean", "Std"], height=180, key="summary", empty="The summary appears after the last seed.")
++    pl.line_chart(study, x=2, y=[3, 4, 5], where=(0, "seed"), labels=["Seed", "Value"], legend=["V imperfect", "Held-out V, KDE rule", "Held-out V, Gaussian benchmark"], height=260, key="study_chart")
++
++pl.caption(
++    "Method by Whitney Trainor-Guitton, Karthik Menon and co-workers, Value of Information App, National Renewable Energy Laboratory, BSD 3-Clause licence. "
++    "The geothermal tables come from the INGENIOUS project as bundled with the original. The oil prospects are synthetic."
++)
+diff --git a/perd.toml b/perd.toml
+new file mode 100644
+index 0000000000000000000000000000000000000000..49d3b6b63b8ee8d63fc61bc8dbaf67cf1818d3f4
+--- /dev/null
++++ b/perd.toml
+@@ -0,0 +1,17 @@
++# PERD's build and Store settings for this workflow.
++# Guide: https://perd.app/docs/workflows/publishing/#compute-class-perdtoml
++
++[compute]
++# small is 2 vCPU and 8 GiB. The method is a grid search of kernel density
++# classifiers with scikit-learn and needs no GPU. Measured on the session
++# machine, analyze takes 20 s on the INGENIOUS example of 4,463 sites, 2 s on
++# Walker Lane and 0.5 s on the synthetic oil prospects, with a peak of 225 MB
++# for the whole Python process. seed_study takes the same time per seed.
++class = "small"
++
++[workflow]
++summary = "Value of information for a decision to drill or walk away: prior value, perfect information and the value of one imperfect data attribute from kernel density likelihoods at known sites, with a held-out check against a Gaussian benchmark."
++tags = ["oil-and-gas", "geothermal", "exploration", "value-of-information", "decision-analysis", "bayesian", "uncertainty"]
++category = "Exploration"
++license = "BSD-3-Clause"
++homepage = "https://github.com/Mechtanium/perd-value-of-information"
+diff --git a/requirements.txt b/requirements.txt
+index eaf1df82140e00f69b24d882bc892008d72946e8..e65a896caec6c9c2f61614593cf3547458373b40 100644
+--- a/requirements.txt
++++ b/requirements.txt
+@@ -1,8 +1,8 @@
+-altair>=5.0
+-seaborn
+-numpy
+-matplotlib
+-scikit-learn
+-git+https://github.com/NREL/GEOPHIRES-X.git#egg=geophires-x
+-streamlit
+-requests
++# The workflow's own Python dependencies. The build installs perd-worker
++# itself, so it is not listed here. The list of the original is in
++# docs/UPSTREAM_requirements.txt.
++numpy==2.4.1
++pandas==3.1.2
++scipy==1.18.1
++scikit-learn==1.10.0
++pydantic==2.14.4
+diff --git a/tests/conftest.py b/tests/conftest.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..8982b6e723c8f9c8eb6cfa4a95bdec6838e8abcf
+--- /dev/null
++++ b/tests/conftest.py
+@@ -0,0 +1,5 @@
++import sys
++from pathlib import Path
++
++# The workflow and the page import as top-level modules, as on PERD.
++sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+diff --git a/tests/smoke_test_media.sh b/tests/smoke_test_media.sh
+deleted file mode 100755
+index 526ccaded10a29adac3f47c13dfd134bb7a7c92a..0000000000000000000000000000000000000000
+--- a/tests/smoke_test_media.sh
++++ /dev/null
+@@ -1,68 +0,0 @@
+-#!/bin/bash
+-# Smoke test: verifies shared_pyplot writes to /shared/media and nginx serves it
+-set -e
+-
+-NGINX_URL="http://localhost:8080"
+-MAX_WAIT=60
+-
+-echo "Waiting for nginx to be healthy..."
+-elapsed=0
+-until curl -sf "$NGINX_URL/" > /dev/null 2>&1; do
+-  sleep 2
+-  elapsed=$((elapsed + 2))
+-  if [ $elapsed -ge $MAX_WAIT ]; then
+-    echo "FAIL: nginx not healthy after ${MAX_WAIT}s"
+-    exit 1
+-  fi
+-done
+-echo "nginx is up after ${elapsed}s"
+-
+-# Write a test image to shared media via the main container
+-echo "Writing test image to shared media..."
+-docker compose -f docker-compose.ci.yml exec -T main python -c "
+-import matplotlib.pyplot as plt
+-from shared_media import shared_pyplot, MEDIA_DIR
+-import os
+-import unittest.mock as mock
+-
+-fig, ax = plt.subplots()
+-ax.plot([1,2,3], [4,5,6])
+-
+-with mock.patch('streamlit.components.v1.html'):
+-    shared_pyplot(fig)
+-plt.close(fig)
+-
+-files = os.listdir(MEDIA_DIR)
+-assert len(files) >= 1, f'No files in {MEDIA_DIR}'
+-print(files[0])
+-"
+-
+-# Get the filename that was written
+-MEDIA_FILE=$(docker compose -f docker-compose.ci.yml exec -T main python -c "
+-import os
+-files = [f for f in os.listdir('/shared/media') if f.endswith('.png')]
+-print(files[0])
+-")
+-MEDIA_FILE=$(echo "$MEDIA_FILE" | tr -d '\r\n')
+-
+-echo "Testing nginx serves /media/${MEDIA_FILE}..."
+-HTTP_CODE=$(curl -sf -o /dev/null -w "%{http_code}" "$NGINX_URL/media/${MEDIA_FILE}")
+-
+-if [ "$HTTP_CODE" = "200" ]; then
+-  echo "PASS: nginx serves /media/${MEDIA_FILE} with HTTP 200"
+-else
+-  echo "FAIL: nginx returned HTTP ${HTTP_CODE} for /media/${MEDIA_FILE}"
+-  exit 1
+-fi
+-
+-# Verify content-type is an image
+-CONTENT_TYPE=$(curl -sf -o /dev/null -w "%{content_type}" "$NGINX_URL/media/${MEDIA_FILE}")
+-if echo "$CONTENT_TYPE" | grep -q "image"; then
+-  echo "PASS: content-type is ${CONTENT_TYPE}"
+-else
+-  echo "FAIL: unexpected content-type: ${CONTENT_TYPE}"
+-  exit 1
+-fi
+-
+-echo ""
+-echo "All smoke tests passed."
+diff --git a/tests/test_perd_checks.py b/tests/test_perd_checks.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..7d76b5e4b00b1a2a0d9e74994c8056f10ee14892
+--- /dev/null
++++ b/tests/test_perd_checks.py
+@@ -0,0 +1,44 @@
++"""PERD's pre-publish checks, run locally. Copy this file unchanged."""
++
++import tomllib
++from pathlib import Path
++
++from perd_worker.compiler import compile_contract
++
++import workflow
++
++ROOT = Path(__file__).resolve().parents[1]
++
++
++def test_the_operations_compile_as_on_perd():
++    assert workflow.workflow.ops
++    assert compile_contract("rework", workflow.workflow) is not None
++
++
++def test_perd_toml_passes_the_build_schema():
++    data = tomllib.loads((ROOT / "perd.toml").read_text())
++    assert set(data) <= {"compute", "workflow"}
++    assert set(data["compute"]) <= {"class", "disk"}
++    assert data["compute"]["class"] in {"small", "medium", "large", "gpu_t4"}
++    meta = data["workflow"]
++    assert set(meta) <= {"summary", "tags", "category", "license", "homepage"}
++    assert 0 < len(meta["summary"]) <= 500
++    assert len(meta["tags"]) <= 12 and all(len(tag) <= 32 for tag in meta["tags"])
++    assert all(len(meta.get(key, "")) <= 200 for key in ("category", "license", "homepage"))
++
++
++def test_the_requirements_leave_perd_worker_to_the_build():
++    lines = (ROOT / "requirements.txt").read_text().splitlines()
++    assert not any(line.strip().lower().startswith(("perd-worker", "perd_worker")) for line in lines)
++
++
++def test_the_icon_is_within_the_limit():
++    icon = ROOT / "favicon.ico"
++    assert not icon.exists() or icon.stat().st_size <= 256 * 1024
++
++
++def test_the_page_renders_and_runs_an_operation():
++    from perdlit._script import check_page
++
++    summary = check_page("page", "workflow")
++    assert summary["buttons"]
+diff --git a/tests/test_sample.py b/tests/test_sample.py
+deleted file mode 100644
+index f67095317efa6790e2ebf63fbd8f00737ee76088..0000000000000000000000000000000000000000
+--- a/tests/test_sample.py
++++ /dev/null
+@@ -1,193 +0,0 @@
+-import pytest
+-
+-import pandas as pd
+-import numpy as np
+-import time
+-
+-import matplotlib.pyplot as plt
+-from matplotlib import ticker
+-import os
+-import io
+-from mpl_toolkits.axes_grid1.inset_locator import inset_axes
+-import requests
+-
+-
+-
+-from User_input import st_file_selector, Prior_probability_binary, make_value_array
+-from Naive_Bayes import make_train_test, optimal_bin
+-from Bayesian_Modeling import likelihood_KDE, Scaledlikelihood_KDE, Posterior_by_hand, Posterior_Marginal_plot, marginal, Posterior_via_NaiveBayes
+-from VOI import Vperfect, f_MI, f_VIMPERFECT, f_VPRIOR
+-
+-
+-def Prior():
+-    '''
+-        Test function to ensure that prior is between [0,1].
+-    '''
+-    pro = Prior_probability_binary()
+-    return pro
+-
+-def psum(prior):
+-    '''
+-        Test function to ensure that area under curve for probability distributions (likelihood and posterior) sum to 1.
+-    '''
+-    url = 'https://github.com/wtrainor/INGENIOUS_streamlit/raw/main/File Template/POS_COMBINED_NEW_JULYRESID_INGENIOUS_updated.csv'
+-    url = url.replace(" ", "%20")
+-    pos_file = requests.get(url).content
+-
+-
+-    url = 'https://github.com/wtrainor/INGENIOUS_streamlit/raw/main/File Template/NEG_COMBINED_NEW_JULYRESID_INGENIOUS_updated.csv'
+-    url = url.replace(" ", "%20")
+-    neg_file = requests.get(url).content
+-    df = pd.read_csv(io.StringIO(pos_file.decode('utf-8')))
+-
+-    dfN = pd.read_csv(io.StringIO(neg_file.decode('utf-8')))
+-    attribute  = df.columns[7] # Randomly choosing one. If the use wishes to choose one manually, change the code here
+-
+-    df_sc = df[df[attribute]>-9999]
+-    df_scN = dfN[dfN[attribute]>-9999]
+-    dist_met = np.max(df_sc['PosSite_Distance'].quantile(0.1)) # Can change here as well
+-    dist_met = 800
+-
+-    dfpair00 = df_sc[(df_sc['PosSite_Distance'] <=round(dist_met,-1))] 
+-    neg_site_col_name = 'NegSite_Distance'        
+-    dfpair = dfpair00[dfpair00[attribute]>-9999] 
+-    # # # OJO : may want to keep this off until have it for NEG 
+-    dfpairN = df_scN[(df_scN[neg_site_col_name] <=round(dist_met,-1))] 
+-    if np.shape(dfpairN)[0]==0:
+-        dfpairN = df_scN[(df_scN[neg_site_col_name ] <= np.percentile(df_scN[neg_site_col_name ],10))] 
+-
+-    X_train, X_test, y_train, y_test = make_train_test(dfpair,attribute,dfpairN)
+- 
+-    best_params, accuracy = optimal_bin(X_train, y_train)
+-    predictedLikelihood_pos, predictedLikelihood_neg, x_sampled, count_ij= likelihood_KDE(X_train,X_test, y_train, y_test,attribute, best_params)
+-
+-    pos_like_sum = np.sum(predictedLikelihood_pos)
+-    neg_like_sum = np.sum(predictedLikelihood_neg)
+-
+-    # Default Prior
+-    Pr_prior_POS = prior
+-    Pr_InputMarg, Pr_UnifMarg, Prm_d_Input, Prm_d_Uniform = Posterior_by_hand(Pr_prior_POS,predictedLikelihood_pos, predictedLikelihood_neg, x_sampled)
+-
+-    marg_sum = np.sum(Pr_InputMarg)
+-    
+-    return (pos_like_sum + neg_like_sum + marg_sum)
+-
+-def dist1():
+-    '''
+-        Test function to ensure that distances to labels are positive.
+-    '''
+-    url = 'https://github.com/wtrainor/INGENIOUS_streamlit/raw/main/File Template/POS_COMBINED_NEW_JULYRESID_INGENIOUS_updated.csv'
+-    url = url.replace(" ", "%20")
+-    pos_file = requests.get(url).content
+-
+-
+-    url = 'https://github.com/wtrainor/INGENIOUS_streamlit/raw/main/File Template/NEG_COMBINED_NEW_JULYRESID_INGENIOUS_updated.csv'
+-    url = url.replace(" ", "%20")
+-    neg_file = requests.get(url).content
+-    df = pd.read_csv(io.StringIO(pos_file.decode('utf-8')))
+-
+-    dfN = pd.read_csv(io.StringIO(neg_file.decode('utf-8')))
+-
+-    pos = df['PosSite_Distance'].min()
+-    neg = dfN['NegSite_Distance'].min()
+-
+-    return pos
+-
+-def dist2():
+-    '''
+-        Test function to ensure that distances to labels are positive.
+-    '''
+-    url = 'https://github.com/wtrainor/INGENIOUS_streamlit/raw/main/File Template/POS_COMBINED_NEW_JULYRESID_INGENIOUS_updated.csv'
+-    url = url.replace(" ", "%20")
+-    pos_file = requests.get(url).content
+-
+-
+-    url = 'https://github.com/wtrainor/INGENIOUS_streamlit/raw/main/File Template/NEG_COMBINED_NEW_JULYRESID_INGENIOUS_updated.csv'
+-    url = url.replace(" ", "%20")
+-    neg_file = requests.get(url).content
+-    df = pd.read_csv(io.StringIO(pos_file.decode('utf-8')))
+-
+-    dfN = pd.read_csv(io.StringIO(neg_file.decode('utf-8')))
+-
+-    pos = df['PosSite_Distance'].min()
+-    neg = dfN['NegSite_Distance'].min()
+-
+-    return neg
+-
+-def VOI(prior):
+-    '''
+-        Test function to ensure that Value of information metrics align with mathematical constraints.
+-        First Check is to ensure that VOI is > 0.
+-        Second check is to ensure that Value of Perfect Information is greater than Value of Imperfect Information.
+-    '''
+-    Pr_prior_POS = prior
+-    url = 'https://github.com/wtrainor/INGENIOUS_streamlit/raw/main/File Template/POS_COMBINED_NEW_JULYRESID_INGENIOUS_updated.csv'
+-    url = url.replace(" ", "%20")
+-    pos_file = requests.get(url).content
+-
+-
+-    url = 'https://github.com/wtrainor/INGENIOUS_streamlit/raw/main/File Template/NEG_COMBINED_NEW_JULYRESID_INGENIOUS_updated.csv'
+-    url = url.replace(" ", "%20")
+-    neg_file = requests.get(url).content
+-    df = pd.read_csv(io.StringIO(pos_file.decode('utf-8')))
+-
+-    dfN = pd.read_csv(io.StringIO(neg_file.decode('utf-8')))
+-    attribute  = df.columns[7] # Randomly choosing one. If the use wishes to choose one manually, change the code here
+-
+-    df_sc = df[df[attribute]>-9999]
+-    df_scN = dfN[dfN[attribute]>-9999]
+-    dist_met = np.max(df_sc['PosSite_Distance'].quantile(0.1)) # Can change here as well
+-    dist_met = 800
+-
+-    dfpair00 = df_sc[(df_sc['PosSite_Distance'] <=round(dist_met,-1))] 
+-    neg_site_col_name = 'NegSite_Distance'        
+-    dfpair = dfpair00[dfpair00[attribute]>-9999] 
+-    # # # OJO : may want to keep this off until have it for NEG 
+-    dfpairN = df_scN[(df_scN[neg_site_col_name] <=round(dist_met,-1))] 
+-    if np.shape(dfpairN)[0]==0:
+-        dfpairN = df_scN[(df_scN[neg_site_col_name ] <= np.percentile(df_scN[neg_site_col_name ],10))] 
+-
+-    X_train, X_test, y_train, y_test = make_train_test(dfpair,attribute,dfpairN)
+- 
+-    best_params, accuracy = optimal_bin(X_train, y_train)
+-    predictedLikelihood_pos, predictedLikelihood_neg, x_sampled, count_ij= likelihood_KDE(X_train,X_test, y_train, y_test,attribute, best_params)
+-    Pr_InputMarg, Pr_UnifMarg, Prm_d_Input, Prm_d_Uniform = Posterior_by_hand(Pr_prior_POS,predictedLikelihood_pos, predictedLikelihood_neg, x_sampled)
+-    pos_drill_outcome = 1e7
+-    neg_drill_outcome = -1e7
+-    value_array, value_array_df = make_value_array(count_ij, profit_drill_pos= pos_drill_outcome, cost_drill_neg = neg_drill_outcome)
+-
+-        
+-                        
+-
+-    
+-
+-    VPI = Vperfect(Pr_prior_POS, value_array)
+-            
+-            
+-            
+-    VII_input = f_VIMPERFECT(Prm_d_Input, value_array, Pr_InputMarg)
+-    VII_unifPrior = f_VIMPERFECT(Prm_d_Uniform, value_array, Pr_UnifMarg)
+-    return (VPI- VII_input)
+-
+-
+-def test_function():
+-    # (3-psum(Prior_probability_binary())) <= 0
+-    # prior() <= 1
+-    assert VOI(Prior_probability_binary()) >= 0 
+-
+-
+-def test_function2():
+-    # (3-psum(Prior_probability_binary())) <= 0
+-    # prior() <= 1
+-    assert (3-psum(Prior_probability_binary())) <= 0
+-
+-
+-def test_function3():
+-    # (3-psum(Prior_probability_binary())) <= 0
+-    # prior() <= 1
+-    assert Prior() <= 1
+-
+-def test_function4():
+-# (3-psum(Prior_probability_binary())) <= 0
+-# prior() <= 1
+-    assert (dist1() >= 0 and dist2() >= 0)
+diff --git a/tests/test_shared_media.py b/tests/test_shared_media.py
+deleted file mode 100644
+index 38d8d1bca98deef11130d188dd4d3e5413cc55cd..0000000000000000000000000000000000000000
+--- a/tests/test_shared_media.py
++++ /dev/null
+@@ -1,95 +0,0 @@
+-"""Tests for shared_media.py - verifies shared storage plot serving."""
+-import os
+-import hashlib
+-import unittest.mock as mock
+-
+-import pytest
+-import matplotlib.pyplot as plt
+-
+-import shared_media
+-
+-
+-@pytest.fixture
+-def media_dir(tmp_path, monkeypatch):
+-    """Patch shared_media module to use a temporary directory."""
+-    d = tmp_path / "media"
+-    d.mkdir()
+-    monkeypatch.setattr(shared_media, "MEDIA_DIR", str(d))
+-    monkeypatch.setattr(shared_media, "MEDIA_URL", "/media")
+-    return d
+-
+-
+-def test_shared_pyplot_writes_png(media_dir):
+-    """shared_pyplot writes a content-hashed PNG to SHARED_MEDIA_DIR."""
+-    fig, ax = plt.subplots()
+-    ax.plot([1, 2, 3], [1, 4, 9])
+-
+-    with mock.patch("streamlit.components.v1.html"):
+-        shared_media.shared_pyplot(fig)
+-    plt.close(fig)
+-
+-    files = list(media_dir.iterdir())
+-    assert len(files) == 1
+-    assert files[0].suffix == ".png"
+-    assert files[0].stat().st_size > 0
+-
+-
+-def test_shared_pyplot_uses_content_hash(media_dir):
+-    """The filename is a sha256 hash of the image content."""
+-    fig, ax = plt.subplots()
+-    ax.plot([1, 2, 3], [1, 4, 9])
+-
+-    with mock.patch("streamlit.components.v1.html"):
+-        shared_media.shared_pyplot(fig)
+-    plt.close(fig)
+-
+-    written_file = list(media_dir.iterdir())[0]
+-    content = written_file.read_bytes()
+-    expected_name = hashlib.sha256(content).hexdigest()[:16] + ".png"
+-    assert written_file.name == expected_name
+-
+-
+-def test_shared_pyplot_emits_correct_url(media_dir):
+-    """The HTML img tag references /media/<hash>.png."""
+-    fig, ax = plt.subplots()
+-    ax.plot([0, 1], [0, 1])
+-
+-    with mock.patch("streamlit.components.v1.html") as mock_html:
+-        shared_media.shared_pyplot(fig)
+-    plt.close(fig)
+-
+-    call_args = mock_html.call_args[0][0]
+-    written_file = list(media_dir.iterdir())[0]
+-    expected_url = f"/media/{written_file.name}"
+-    assert expected_url in call_args
+-    assert '<img src="' in call_args
+-
+-
+-def test_shared_pyplot_idempotent(media_dir):
+-    """Calling shared_pyplot with identical figures doesn't create duplicates."""
+-    for _ in range(3):
+-        fig, ax = plt.subplots()
+-        ax.plot([1, 2], [3, 4])
+-        with mock.patch("streamlit.components.v1.html"):
+-            shared_media.shared_pyplot(fig)
+-        plt.close(fig)
+-
+-    files = list(media_dir.iterdir())
+-    assert len(files) == 1
+-
+-
+-def test_fallback_to_st_pyplot_when_unavailable(monkeypatch, tmp_path):
+-    """Falls back to st.pyplot when shared storage is unavailable."""
+-    # Create a file where the directory should be - makedirs will fail
+-    blocker = tmp_path / "not_a_dir"
+-    blocker.write_text("block")
+-    monkeypatch.setattr(shared_media, "MEDIA_DIR", str(blocker / "subdir"))
+-
+-    fig, ax = plt.subplots()
+-    ax.plot([1, 2], [1, 2])
+-
+-    with mock.patch("streamlit.pyplot") as mock_st_pyplot:
+-        shared_media.shared_pyplot(fig)
+-    plt.close(fig)
+-
+-    mock_st_pyplot.assert_called_once()
+diff --git a/tests/test_value_of_information.py b/tests/test_value_of_information.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..f6492714ab79f1ef676c649b64292d11265912f3
+--- /dev/null
++++ b/tests/test_value_of_information.py
+@@ -0,0 +1,127 @@
++"""Tests of the method, without PERD."""
++
++import json
++import subprocess
++import sys
++from pathlib import Path
++
++import numpy as np
++import pytest
++
++import value_of_information as voi
++
++ROOT = Path(__file__).resolve().parents[1]
++
++
++def test_perfect_information_matches_a_hand_calculation():
++    values = voi.value_table(1e7, -1e7)
++    # Drilling is worth 0.4 * 10 - 0.6 * 10 = -2 million, so the best action is to walk away.
++    assert voi.v_prior(0.4, values) == 0.0
++    assert voi.best_action(0.4, values) == "walk away"
++    # With perfect information one drills only on a positive site.
++    assert voi.v_perfect(0.4, values) == pytest.approx(4e6)
++
++
++def test_perfect_information_with_a_walk_away_value_uses_both_priors():
++    values = voi.value_table(15e6, -4e6, walk_away_value=-1e6)
++    # Drill: 0.3 * 15 - 0.7 * 4 = 1.7 million, walk away: -1 million.
++    assert voi.v_prior(0.3, values) == pytest.approx(1.7e6)
++    # Perfect: 0.7 * max(-1, -4) + 0.3 * max(-1, 15) = -0.7 + 4.5 million.
++    assert voi.v_perfect(0.3, values) == pytest.approx(3.8e6)
++
++
++def test_imperfect_value_lies_between_prior_and_perfect():
++    values = voi.value_table(1e7, -1e7)
++    x = np.linspace(0, 1, 50)
++    like_pos = np.exp(-((x - 0.7) ** 2) / 0.02)
++    like_neg = np.exp(-((x - 0.3) ** 2) / 0.02)
++    like_pos, like_neg = like_pos / like_pos.sum(), like_neg / like_neg.sum()
++    for prior in (0.1, 0.4, 0.6, 0.9):
++        marginal, post = voi.posterior(prior, like_pos, like_neg)
++        assert marginal.sum() == pytest.approx(1.0)
++        assert np.allclose(post.sum(axis=1), 1.0)
++        vii = voi.v_imperfect(post, values, marginal)
++        assert voi.v_prior(prior, values) - 1e-6 <= vii <= voi.v_perfect(prior, values) + 1e-6
++
++
++def test_uninformative_data_are_worth_nothing():
++    values = voi.value_table(1e7, -1e7)
++    like = np.full(20, 1 / 20)
++    marginal, post = voi.posterior(0.4, like, like)
++    assert voi.v_imperfect(post, values, marginal) == pytest.approx(voi.v_prior(0.4, values))
++
++
++def test_the_published_value_of_the_notebook_is_reproduced():
++    sites = voi.example_sites("geothermal")
++    assert (len(sites.positive), len(sites.negative)) == (4033, 430)
++    r = voi.analyze(sites, 0.4, voi.value_table(1e7, -1e7), seed=42)
++    # sample_jupyternotebook.ipynb prints 780703.3120456443 and 4000000.0.
++    assert r.v_imperfect == pytest.approx(780703.3120456443, rel=1e-9)
++    assert r.voi_perfect == pytest.approx(4e6)
++    assert r.v_prior == 0.0
++    assert r.heldout_perfect == pytest.approx(4e6)
++    assert r.heldout_kde > r.v_prior > r.heldout_gaussian
++
++
++def test_the_synthetic_oil_example_runs_and_keeps_the_bounds():
++    r = voi.analyze(voi.example_sites("synthetic-oil"), 0.4, voi.value_table(1e7, -1e7), seed=0)
++    assert r.v_prior <= r.v_imperfect <= r.v_perfect
++    assert r.v_prior - 1e-6 <= r.heldout_perfect
++    assert r.heldout_kde <= r.heldout_perfect + 1e-6
++    assert len(r.x) == len(r.post_pos) == len(r.marginal)
++    assert np.all((r.post_pos >= 0) & (r.post_pos <= 1))
++
++
++def test_the_decision_without_data_scores_v_prior_on_test_sites():
++    values = voi.value_table(1e7, -3e6)
++    y = np.array([1, 1, 0, 0, 0, 0, 0])
++    drill = np.ones(len(y), dtype=int)
++    assert voi.realized_value(drill, y, 0.25, values) == pytest.approx(voi.v_prior(0.25, values))
++
++
++def test_records_and_tables_give_the_same_sites(tmp_path):
++    import pandas as pd
++
++    pos = ROOT / "File Template" / "POS_Walker_INGENIOUS_LowerCrustEC.csv"
++    neg = ROOT / "File Template" / "NEG_Walker_INGENIOUS_LowerCrustEC.csv"
++    target = tmp_path / "sites.json"
++    subprocess.run([sys.executable, str(ROOT / "tools" / "to_json.py"), str(pos), str(neg), str(target)], check=True, capture_output=True)
++    records = json.loads(target.read_text())
++    assert records[0]["label"] == "positive" and "distance" in records[0]
++    from_records = voi.sites_from_records(records, "Electrical Conductivity Lower Crust", 300.0)
++    p, n = pd.read_csv(pos), pd.read_csv(neg)
++    p.columns = ["Electrical Conductivity Lower Crust", "PosSite_Distance"]
++    n.columns = ["Electrical Conductivity Lower Crust", "NegSite_Distance"]
++    from_tables = voi.sites_from_tables(p, n, "Electrical Conductivity Lower Crust", 300.0)
++    assert np.array_equal(from_records.positive, from_tables.positive)
++    assert np.array_equal(from_records.negative, from_tables.negative)
++
++
++@pytest.mark.parametrize(
++    ("records", "problem"),
++    [
++        ([{"x": 1.0}], "no field 'label'"),
++        ([{"label": "maybe", "x": 1.0}], "label 'maybe'"),
++        ([{"label": "positive", "y": 1.0}], "No record has the field 'x'"),
++    ],
++)
++def test_bad_records_are_named(records, problem):
++    with pytest.raises(ValueError, match=problem):
++        voi.sites_from_records(records, "x")
++
++
++def test_too_few_sites_are_refused():
++    sites = voi.Sites(np.arange(5.0), np.arange(30.0), "x")
++    with pytest.raises(ValueError, match="5 positive sites"):
++        voi.analyze(sites, 0.4, voi.value_table(1, -1))
++
++
++def test_a_negative_attribute_gets_a_usable_bandwidth_grid():
++    grid = voi.bandwidth_grid(np.array([-5.0, -3.0, -1.0]))
++    assert np.all(grid > 0)
++    assert voi.bandwidth_grid(np.array([1.0, 10.0]))[-1] == pytest.approx(10 / 3)
++
++
++def test_bad_priors_are_refused():
++    with pytest.raises(ValueError, match="between 0 and 1"):
++        voi.v_prior(1.5, voi.value_table(1, -1))
+diff --git a/tests/test_workflow.py b/tests/test_workflow.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..97aaf0fdfc9f46ce5ace5dff488a9aa577e0fe6e
+--- /dev/null
++++ b/tests/test_workflow.py
+@@ -0,0 +1,109 @@
++"""Tests of the operations, with files made by WorkflowData.from_records."""
++
++import asyncio
++import json
++
++import pytest
++from perd_worker import WorkflowData
++
++import value_of_information as voi
++import workflow
++
++
++async def _collect(stream):
++    return [row async for row in stream]
++
++
++async def _items(values):
++    for value in values:
++        yield value
++
++
++def _rows(**kwargs):
++    return asyncio.run(_collect(workflow.analyze(**kwargs)))
++
++
++def _first(rows, kind):
++    return next(row for row in rows if row[0] == kind)
++
++
++def _oil_records():
++    sites = voi.synthetic_oil_sites()
++    return [{"label": "positive", "amp": float(v)} for v in sites.positive] + [{"label": 0, "amp": float(v), "distance": None} for v in sites.negative]
++
++
++def test_decision_values_match_the_hand_calculation():
++    answer = json.loads(workflow.decision_values(0.4, 1e7, -1e7, 0.0))
++    assert answer == {"v_prior": 0.0, "v_perfect": 4e6, "voi_perfect": 4e6, "best_action": "walk away"}
++
++
++def test_analyze_streams_the_kinds_with_plain_types():
++    rows = _rows(example="synthetic-oil", distance_m=0.0)
++    kinds = {row[0] for row in rows}
++    assert {"status", "sites", "values", "heldout", "fit", "curve"} <= kinds
++    for row in rows:
++        assert len(row) == 8 and isinstance(row[0], str) and isinstance(row[1], str) and isinstance(row[7], str)
++        assert all(type(value) is float for value in row[2:7])
++    values = _first(rows, "values")
++    assert values[2] <= values[4] <= values[3]
++
++
++def test_a_users_file_gives_the_same_result_as_the_bundled_sites():
++    data = WorkflowData.from_records(_oil_records())
++    mine = _first(_rows(data=data, attribute="amp", distance_m=0.0), "values")
++    bundled = _first(_rows(example="synthetic-oil", distance_m=0.0), "values")
++    assert mine[2:7] == pytest.approx(bundled[2:7])
++
++
++def test_a_file_without_the_attribute_is_named():
++    data = WorkflowData.from_records(_oil_records())
++    with pytest.raises(ValueError, match="no field 'porosity'"):
++        _rows(data=data, attribute="porosity", distance_m=0.0)
++    with pytest.raises(ValueError, match="Name the attribute"):
++        _rows(data=data, attribute="", distance_m=0.0)
++
++
++def test_the_arguments_are_checked():
++    with pytest.raises(ValueError, match="prior_pos"):
++        _rows(prior_pos=1.2)
++    with pytest.raises(ValueError, match="example must be one of"):
++        _rows(example="mars")
++    with pytest.raises(ValueError, match="test_fraction"):
++        _rows(test_fraction=0.9)
++
++
++def test_seed_study_summarises_the_seeds():
++    rows = asyncio.run(_collect(workflow.seed_study(example="synthetic-oil", distance_m=0.0, first_seed=0, seeds=3)))
++    seeds = [row for row in rows if row[0] == "seed"]
++    summary = {row[1]: row for row in rows if row[0] == "summary"}
++    assert [row[2] for row in seeds] == [0.0, 1.0, 2.0]
++    held = [row[4] for row in seeds]
++    assert summary["Held-out V, KDE rule"][2] == pytest.approx(min(held))
++    assert summary["Held-out V, KDE rule"][3] == pytest.approx(max(held))
++
++
++def test_prior_sweep_streams_the_values():
++    rows = asyncio.run(_collect(workflow.prior_sweep(_items([0.0, 0.4, 0.5, 1.0]), 1e7, -1e7, 0.0)))
++    assert rows[1] == (0.4, 0.0, 4e6, 4e6)
++    assert rows[2] == (0.5, 0.0, 5e6, 5e6)
++    assert rows[3] == (1.0, 1e7, 1e7, 0.0)
++
++
++def test_analyze_records_takes_a_stream_of_sites():
++    sites = voi.synthetic_oil_sites()
++    items = [("positive", float(v)) for v in sites.positive] + [("negative", float(v)) for v in sites.negative]
++    answer = json.loads(asyncio.run(workflow.analyze_records(_items(items))))
++    bundled = _first(_rows(example="synthetic-oil", distance_m=0.0), "values")
++    assert answer["v_imperfect"] == pytest.approx(bundled[4])
++    assert (answer["positives"], answer["negatives"]) == (60, 140)
++
++
++def test_the_result_layout_works_without_and_with_outputs():
++    from perdlit.results import Recorder, check_results
++
++    assert check_results(workflow.workflow) == ["Value of information"]
++    recorder = Recorder(workflow.workflow.results, {"example": "synthetic-oil"})
++    for row in _rows(example="synthetic-oil", distance_m=0.0):
++        recorder.push(row)
++    documents = recorder.documents()
++    assert len(documents) == 1 and documents[0][0] == "Value of information" and len(documents[0][1]) > 100
+diff --git a/tools/to_json.py b/tools/to_json.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..89158a65b5d9b6d2618eb0d703e2480aa615769f
+--- /dev/null
++++ b/tools/to_json.py
+@@ -0,0 +1,102 @@
++"""Turn CSV tables into the JSON that PERD's file manager takes.
++
++    python tools/to_json.py POS_sites.csv NEG_sites.csv sites.json
++    python tools/to_json.py POS_sites.csv NEG_sites.csv sites.json --columns heat_flow,amplitude_ratio
++    python tools/to_json.py labelled_sites.csv                     # writes labelled_sites.json
++
++With two tables, the first holds the positive sites and the second the negative sites, in the form of the original Value of Information App. The result is one list of records with the field label (positive or negative), the field distance from the columns PosSite_Distance and NegSite_Distance if they exist, and the columns that both tables share, or those named with --columns. With one table, its rows become records as they are, so it needs a label column of its own. Numbers become JSON numbers, and empty cells and the missing value code -9999 become null. The script needs Python alone.
++"""
++
++from __future__ import annotations
++
++import csv
++import json
++import math
++import sys
++from pathlib import Path
++
++DISTANCE = {"positive": "PosSite_Distance", "negative": "NegSite_Distance"}
++
++
++def value_of(cell: str | None) -> float | int | str | None:
++    """A cell of a CSV table as a JSON value."""
++    text = (cell or "").strip()
++    if not text or text.lower() in ("nan", "null", "none"):
++        return None
++    try:
++        number = float(text)
++    except ValueError:
++        return text
++    if not math.isfinite(number) or number <= -9999:
++        return None
++    return int(number) if number.is_integer() and "." not in text and "e" not in text.lower() else number
++
++
++def rows_of(path: Path) -> tuple[list[str], list[dict]]:
++    """The column names and the rows of a CSV file. The separator may be a comma, a semicolon or a tab."""
++    text = path.read_text(encoding="utf-8-sig", errors="replace")
++    lines = text.splitlines()
++    first = next((line for line in lines if line.strip()), "")
++    reader = csv.DictReader(lines, delimiter=max(",;\t", key=first.count), skipinitialspace=True)
++    if not reader.fieldnames:
++        raise SystemExit(f"{path}: the table is empty.")
++    names = [str(n).strip().strip("'\"") or f"column_{i}" for i, n in enumerate(reader.fieldnames)]
++    rows = [{name: value_of(row.get(key)) for name, key in zip(names, reader.fieldnames)} for row in reader]
++    return names, rows
++
++
++def json_text(records: list) -> str:
++    """Records as a JSON list with one record per line, which the file manager reads piece by piece."""
++    return "[\n" + ",\n".join(json.dumps(r, ensure_ascii=False, allow_nan=False) for r in records) + "\n]\n"
++
++
++def labelled(positive: Path, negative: Path, columns: list[str] | None) -> list[dict]:
++    """One list of labelled records from a positive and a negative table."""
++    pos_names, pos_rows = rows_of(positive)
++    neg_names, neg_rows = rows_of(negative)
++    shared = [n for n in pos_names if n in neg_names and n not in DISTANCE.values()]
++    if columns:
++        missing = [c for c in columns if c not in shared]
++        if missing:
++            raise SystemExit(f"Both tables need the columns {', '.join(missing)}. They share {', '.join(shared[:40])}.")
++        shared = columns
++    records = []
++    for label, rows in (("positive", pos_rows), ("negative", neg_rows)):
++        for row in rows:
++            record = {"label": label}
++            if DISTANCE[label] in row:
++                record["distance"] = row[DISTANCE[label]]
++            record.update({name: row.get(name) for name in shared})
++            records.append(record)
++    return records
++
++
++def main(arguments: list[str]) -> None:
++    columns = None
++    if "--columns" in arguments:
++        at = arguments.index("--columns")
++        if at + 1 >= len(arguments):
++            raise SystemExit("--columns needs a list of names, separated by commas.")
++        columns = [c.strip() for c in arguments[at + 1].split(",") if c.strip()]
++        arguments = arguments[:at] + arguments[at + 2:]
++    if len(arguments) == 3:
++        positive, negative, target = map(Path, arguments)
++        records = labelled(positive, negative, columns)
++        sources = [positive.resolve(), negative.resolve()]
++    elif 1 <= len(arguments) <= 2:
++        source = Path(arguments[0])
++        target = Path(arguments[1]) if len(arguments) > 1 else source.with_suffix(".json")
++        names, records = rows_of(source)
++        if columns:
++            records = [{name: r.get(name) for name in columns} for r in records]
++        sources = [source.resolve()]
++    else:
++        raise SystemExit(__doc__)
++    if target.resolve() in sources:
++        raise SystemExit("The result needs another name than the sources.")
++    target.write_text(json_text(records), encoding="utf-8")
++    print(f"{target}: {len(records):,} records with the fields {', '.join(records[0]) if records else 'none'}")
++
++
++if __name__ == "__main__":
++    main(sys.argv[1:])
+diff --git a/value_of_information.py b/value_of_information.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..0434782f9d8cecaeca24fd65835329810efd2180
+--- /dev/null
++++ b/value_of_information.py
+@@ -0,0 +1,510 @@
++r"""Value of information for a binary decision to drill or walk away.
++
++This module holds the method of the Value of Information App by Whitney Trainor-Guitton, Karthik Menon and co-workers at the National Renewable Energy Laboratory, without Streamlit and without plots. It imports numpy, pandas and scikit-learn only, and it runs without PERD.
++
++The decision has two actions, walk away and drill, and two states of the subsurface, negative (no resource) and positive (a resource). The value table :math:`v_a(\theta_i)` gives the outcome of the action :math:`a` in the state :math:`\theta_i`.
++
++The value without further data, the prior value, is
++
++.. math::
++
++    V_{prior} = \max_a \sum_i \Pr(\Theta = \theta_i) \, v_a(\theta_i)
++
++and the value with perfect information is
++
++.. math::
++
++    V_{perfect} = \sum_i \Pr(\Theta = \theta_i) \max_a v_a(\theta_i)
++
++The value with imperfect information uses the posterior of a data attribute :math:`X`, binned at the values :math:`x_j`.
++
++.. math::
++
++    V_{imperfect} = \sum_j \Pr(X = x_j) \max_a \sum_i \Pr(\Theta = \theta_i \mid X = x_j) \, v_a(\theta_i)
++
++where:
++
++- :math:`\Pr(\Theta = \theta_i)` is the prior probability of the state
++- :math:`\Pr(X = x_j)` is the marginal probability of the bin
++- :math:`\Pr(\Theta = \theta_i \mid X = x_j)` is the posterior from Bayes' rule and the likelihoods
++
++The likelihoods come from Gaussian kernel density estimates of the attribute at known positive and known negative sites. The bandwidth is the one with the best accuracy of a kernel density classifier in a five-fold grid search on 80 % of the sites, as in the original. The remaining 20 % of the sites stay out of all fits, and this module scores the decision rule on them as a held-out check.
++"""
++
++from __future__ import annotations
++
++import math
++from dataclasses import dataclass, field
++from pathlib import Path
++from typing import Any, Iterable
++
++import numpy as np
++
++ROOT = Path(__file__).resolve().parent
++TEMPLATES = ROOT / "File Template"
++
++#: The bundled examples. The geothermal one is the example of the original's notebook.
++EXAMPLES = {
++    "geothermal": {
++        "positive": TEMPLATES / "POS_COMBINED_NEW_JULYRESID_INGENIOUS_updated.csv",
++        "negative": TEMPLATES / "NEG_COMBINED_NEW_JULYRESID_INGENIOUS_updated.csv",
++        "attribute": "Conductivity_MT_lowcrust",
++        "distance_m": 800.0,
++    },
++    "geothermal-walker-lane": {
++        "positive": TEMPLATES / "POS_Walker_INGENIOUS_onlypublished.csv",
++        "negative": TEMPLATES / "NEG_Walker_INGENIOUS_onlypublished.csv",
++        "attribute": "cond_mt_lowcrust_conus117_250m",
++        "distance_m": 800.0,
++    },
++    "synthetic-oil": {"attribute": "amplitude_ratio", "distance_m": 0.0},
++}
++
++#: The code of a missing value in the INGENIOUS tables.
++MISSING_CODE = -9999.0
++
++POSITIVE_LABELS = {"positive", "pos", "success", "discovery", "1", "true", "yes"}
++NEGATIVE_LABELS = {"negative", "neg", "dry", "failure", "0", "false", "no"}
++
++MIN_PER_CLASS = 10
++MAX_GRID = 5000
++
++
++# ----------------------------------------------------------------- the decision
++def value_table(success_value: float, dry_hole_value: float, walk_away_value: float = 0.0) -> np.ndarray:
++    """The value table, with the rows walk away and drill and the columns negative and positive.
++
++    The original fixes the walk away value at zero. A value other than zero applies to both states.
++    """
++    for name, value in (("success_value", success_value), ("dry_hole_value", dry_hole_value), ("walk_away_value", walk_away_value)):
++        if not math.isfinite(float(value)):
++            raise ValueError(f"{name} must be a finite number, not {value}.")
++    return np.array([[walk_away_value, walk_away_value], [dry_hole_value, success_value]], dtype=float)
++
++
++def _prior(prior_pos: float) -> np.ndarray:
++    p = float(prior_pos)
++    if not 0.0 <= p <= 1.0:
++        raise ValueError(f"The prior probability of success must lie between 0 and 1, not {prior_pos}.")
++    return np.array([1.0 - p, p])
++
++
++def v_prior(prior_pos: float, values: np.ndarray) -> float:
++    """The value of the best action without further data."""
++    return float(np.max(values @ _prior(prior_pos)))
++
++
++def best_action(prior_pos: float, values: np.ndarray) -> str:
++    """The best action without further data, ``"drill"`` or ``"walk away"``."""
++    return ["walk away", "drill"][int(np.argmax(values @ _prior(prior_pos)))]
++
++
++def v_perfect(prior_pos: float, values: np.ndarray) -> float:
++    """The value with perfect information, where the state is known before the choice."""
++    return float(np.sum(_prior(prior_pos) * np.max(values, axis=0)))
++
++
++def v_imperfect(posterior: np.ndarray, values: np.ndarray, marginal: np.ndarray) -> float:
++    """The value with imperfect information, from the posterior per bin (rows, columns negative and positive) and the marginal per bin."""
++    best = np.max(posterior @ values.T, axis=1)
++    return float(np.sum(marginal * best))
++
++
++# ---------------------------------------------------------------- the likelihood
++def _kde_classifier():
++    from sklearn.base import BaseEstimator, ClassifierMixin
++    from sklearn.neighbors import KernelDensity
++
++    class KDEClassifier(ClassifierMixin, BaseEstimator):
++        """Bayesian generative classification with one kernel density estimate per class, as in the original."""
++
++        def __init__(self, bandwidth: float = 1.0, kernel: str = "gaussian"):
++            self.bandwidth = bandwidth
++            self.kernel = kernel
++
++        def fit(self, X, y):
++            self.classes_ = np.sort(np.unique(y))
++            sets = [X[y == c] for c in self.classes_]
++            self.models_ = [KernelDensity(bandwidth=self.bandwidth, kernel=self.kernel).fit(s) for s in sets]
++            self.logpriors_ = [np.log(s.shape[0] / X.shape[0]) for s in sets]
++            return self
++
++        def predict_proba(self, X):
++            logprobs = np.array([m.score_samples(X) for m in self.models_]).T + self.logpriors_
++            logprobs -= logprobs.max(axis=1, keepdims=True)
++            result = np.exp(logprobs)
++            return result / result.sum(1, keepdims=True)
++
++        def predict(self, X):
++            return self.classes_[np.argmax(self.predict_proba(X), 1)]
++
++    return KDEClassifier
++
++
++def bandwidth_grid(x_train: np.ndarray, count: int = 40) -> np.ndarray:
++    """The bandwidths of the grid search, from a twentieth of the range to a third of the largest value, as in the original.
++
++    The original grid fails for an attribute whose largest value is below a twentieth of its range, such as one with negative values. Its upper end is then half the range.
++    """
++    low, high = float(np.min(x_train)), float(np.max(x_train))
++    span = high - low
++    if not span > 0:
++        raise ValueError("The attribute has the same value at all training sites, so it cannot tell the states apart. Choose another attribute.")
++    start = span / 20.0
++    stop = high / 3.0
++    if not stop > start:
++        stop = span / 2.0
++    return np.linspace(start, stop, count)
++
++
++def optimal_bandwidth(x_train: np.ndarray, y_train: np.ndarray) -> tuple[float, float]:
++    """The bandwidth with the best five-fold accuracy of the kernel density classifier, and that accuracy."""
++    from sklearn.model_selection import GridSearchCV
++
++    grid = GridSearchCV(_kde_classifier()(), {"bandwidth": bandwidth_grid(x_train)})
++    grid.fit(np.asarray(x_train, dtype=float)[:, None], np.asarray(y_train))
++    return float(grid.best_params_["bandwidth"]), float(grid.best_score_)
++
++
++@dataclass
++class Likelihood:
++    """Kernel density likelihoods on the bins of the attribute, each summing to one over the bins."""
++
++    x: np.ndarray
++    positive: np.ndarray
++    negative: np.ndarray
++    bandwidth: float
++    kde_positive: Any = field(repr=False)
++    kde_negative: Any = field(repr=False)
++    log_norm_positive: float = 0.0
++    log_norm_negative: float = 0.0
++
++    def at(self, x: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
++        """The log likelihoods of values of the attribute, on the scale of the bins."""
++        x = np.asarray(x, dtype=float)[:, None]
++        return self.kde_positive.score_samples(x) - self.log_norm_positive, self.kde_negative.score_samples(x) - self.log_norm_negative
++
++
++def likelihood(x_train: np.ndarray, y_train: np.ndarray, x_all: np.ndarray, bandwidth: float) -> Likelihood:
++    """Fit one kernel density estimate per state to the training sites and evaluate both on bins one bandwidth wide over all sites."""
++    from scipy.special import logsumexp
++    from sklearn.neighbors import KernelDensity
++
++    x_train = np.asarray(x_train, dtype=float)
++    y_train = np.asarray(y_train)
++    kde_pos = KernelDensity(bandwidth=bandwidth, kernel="gaussian").fit(x_train[y_train > 0][:, None])
++    kde_neg = KernelDensity(bandwidth=bandwidth, kernel="gaussian").fit(x_train[y_train == 0][:, None])
++    low, high = float(np.min(x_all)), float(np.max(x_all))
++    if (high - low) / bandwidth > MAX_GRID:
++        raise ValueError(f"The bins would number more than {MAX_GRID}. The attribute has outliers far from the training sites, so remove them.")
++    x = np.arange(low, high, bandwidth)
++    if len(x) < 2:
++        x = np.array([low, high])
++    log_pos = kde_pos.score_samples(x[:, None])
++    log_neg = kde_neg.score_samples(x[:, None])
++    norm_pos, norm_neg = float(logsumexp(log_pos)), float(logsumexp(log_neg))
++    return Likelihood(x, np.exp(log_pos - norm_pos), np.exp(log_neg - norm_neg), float(bandwidth), kde_pos, kde_neg, norm_pos, norm_neg)
++
++
++def posterior(prior_pos: float, like_pos: np.ndarray, like_neg: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
++    """The marginal per bin and the posterior per bin (columns negative and positive) from the prior and the likelihoods.
++
++    A bin with a marginal of zero keeps a posterior of zero, as in the original, and adds nothing to the value.
++    """
++    prior = _prior(prior_pos)
++    joint = np.column_stack([prior[0] * np.asarray(like_neg), prior[1] * np.asarray(like_pos)])
++    marginal = joint.sum(axis=1)
++    safe = np.where(marginal == 0, 1e-3, marginal)
++    return marginal, joint / safe[:, None]
++
++
++# ----------------------------------------------------------------- the data
++@dataclass
++class Sites:
++    """Values of one attribute at known positive and known negative sites."""
++
++    positive: np.ndarray
++    negative: np.ndarray
++    attribute: str
++    note: str = ""
++
++    def check(self) -> None:
++        for name, values in (("positive", self.positive), ("negative", self.negative)):
++            if len(values) < MIN_PER_CLASS:
++                raise ValueError(
++                    f"The data hold {len(values)} {name} sites with a value of {self.attribute}, and the method needs {MIN_PER_CLASS} at least. "
++                    "Raise the distance threshold or add sites."
++                )
++            if not np.all(np.isfinite(values)):
++                raise ValueError(f"A {name} value of {self.attribute} is not a finite number.")
++
++
++def _number(value: Any) -> float:
++    if value is None or isinstance(value, bool):
++        return math.nan
++    try:
++        number = float(value)
++    except (TypeError, ValueError):
++        return math.nan
++    return number if math.isfinite(number) and number > MISSING_CODE else math.nan
++
++
++def label_of(value: Any) -> int | None:
++    """1 for a positive label, 0 for a negative one and None for anything else."""
++    if isinstance(value, bool):
++        return int(value)
++    if isinstance(value, (int, float)) and value in (0, 1):
++        return int(value)
++    text = str(value).strip().lower()
++    if text in POSITIVE_LABELS:
++        return 1
++    if text in NEGATIVE_LABELS:
++        return 0
++    return None
++
++
++def sites_from_tables(pos, neg, attribute: str, distance_m: float = 0.0) -> Sites:
++    """Sites from a positive and a negative table of the original's form, with the columns PosSite_Distance and NegSite_Distance.
++
++    Sites farther than ``distance_m`` metres from their label are dropped, as with the original's slider. When no negative site is that close, the closest tenth of the negative sites stays, as in the original. A distance of zero keeps all sites.
++    """
++    for name, table in (("positive", pos), ("negative", neg)):
++        if attribute not in table.columns:
++            numeric = [c for c in table.columns if str(table[c].dtype).startswith(("float", "int"))]
++            raise ValueError(f"The {name} table has no column {attribute!r}. Its numeric columns include {', '.join(map(str, numeric[:30]))}.")
++    pos = pos[pos[attribute] > MISSING_CODE]
++    neg = neg[neg[attribute] > MISSING_CODE]
++    note = ""
++    if distance_m > 0:
++        for name, table, column in (("positive", pos, "PosSite_Distance"), ("negative", neg, "NegSite_Distance")):
++            if column not in table.columns:
++                raise ValueError(f"The {name} table has no column {column}, so it cannot be thresholded by distance. Set the distance to 0.")
++        limit = round(distance_m, -1)
++        pos = pos[pos["PosSite_Distance"] <= limit]
++        close = neg[neg["NegSite_Distance"] <= limit]
++        if len(close) == 0 and len(neg):
++            close = neg[neg["NegSite_Distance"] <= np.percentile(neg["NegSite_Distance"], 10)]
++            note = "No negative site lies within the distance, so the closest tenth of the negative sites is used, as in the original."
++        neg = close
++    sites = Sites(pos[attribute].to_numpy(dtype=float), neg[attribute].to_numpy(dtype=float), attribute, note)
++    sites.positive = sites.positive[np.isfinite(sites.positive)]
++    sites.negative = sites.negative[np.isfinite(sites.negative)]
++    return sites
++
++
++def sites_from_records(records: Iterable[Any], attribute: str, distance_m: float = 0.0, label: str = "label", distance: str = "distance") -> Sites:
++    """Sites from flat records with a label, the attribute and an optional distance in metres.
++
++    Records without a value of the attribute are skipped. A record with a label that is neither positive nor negative raises a ``ValueError`` that names it.
++    """
++    pos: list[float] = []
++    neg: list[float] = []
++    dist_pos: list[float] = []
++    dist_neg: list[float] = []
++    seen_attribute = False
++    for number, record in enumerate(records, 1):
++        if not isinstance(record, dict):
++            raise ValueError(f"Record {number} is no object with named fields.")
++        if label not in record:
++            raise ValueError(f"Record {number} has no field {label!r}. Give each record a label, positive or negative.")
++        state = label_of(record[label])
++        if state is None:
++            raise ValueError(f"Record {number} has the label {record[label]!r}. Use positive or negative, or 1 or 0.")
++        if attribute in record:
++            seen_attribute = True
++        value = _number(record.get(attribute))
++        if math.isnan(value):
++            continue
++        d = _number(record.get(distance)) if distance in record else math.nan
++        (pos if state else neg).append(value)
++        (dist_pos if state else dist_neg).append(d)
++    if not seen_attribute:
++        raise ValueError(f"No record has the field {attribute!r}. Name an attribute that the file holds.")
++    pos_a, neg_a = np.array(pos), np.array(neg)
++    note = ""
++    if distance_m > 0:
++        dp, dn = np.array(dist_pos), np.array(dist_neg)
++        if np.all(np.isnan(dp)) and np.all(np.isnan(dn)):
++            raise ValueError(f"The records have no field {distance!r}, so they cannot be thresholded by distance. Set the distance to 0.")
++        limit = round(distance_m, -1)
++        pos_a = pos_a[dp <= limit]
++        close = dn <= limit
++        if not close.any() and len(dn) and np.isfinite(dn).any():
++            close = dn <= np.nanpercentile(dn, 10)
++            note = "No negative site lies within the distance, so the closest tenth of the negative sites is used, as in the original."
++        neg_a = neg_a[close]
++    return Sites(pos_a, neg_a, attribute, note)
++
++
++def synthetic_oil_sites(seed: int = 7) -> Sites:
++    """A synthetic oil and gas example: a seismic amplitude ratio at 60 discoveries and 140 dry holes.
++
++    The amplitude ratio is the amplitude at the target over the background amplitude, without a unit. The values are drawn from normal distributions that overlap, so the attribute is an imperfect indicator. They are no field data.
++    """
++    rng = np.random.default_rng(seed)
++    return Sites(rng.normal(1.8, 0.5, 60), rng.normal(1.2, 0.45, 140), "amplitude_ratio", "Synthetic data, not field data.")
++
++
++def example_sites(example: str, attribute: str = "", distance_m: float | None = None) -> Sites:
++    """The sites of a bundled example, with its own attribute and distance unless others are given."""
++    if example not in EXAMPLES:
++        raise ValueError(f"The example {example!r} does not exist. Choose one of {', '.join(EXAMPLES)}.")
++    spec = EXAMPLES[example]
++    attribute = attribute or spec["attribute"]
++    distance_m = spec["distance_m"] if distance_m is None else distance_m
++    if example == "synthetic-oil":
++        if attribute != "amplitude_ratio":
++            raise ValueError("The synthetic oil example holds the attribute amplitude_ratio alone.")
++        return synthetic_oil_sites()
++    import pandas as pd
++
++    pos = pd.read_csv(spec["positive"], encoding="utf-8-sig")
++    neg = pd.read_csv(spec["negative"], encoding="utf-8-sig")
++    return sites_from_tables(pos, neg, attribute, distance_m)
++
++
++# --------------------------------------------------------------- the analysis
++@dataclass
++class Result:
++    """The result of :func:`analyze`. Values are in the currency of the value table."""
++
++    attribute: str
++    prior_pos: float
++    n_positive: int
++    n_negative: int
++    n_train: int
++    n_test: int
++    bandwidth: float
++    cv_accuracy: float
++    v_prior: float
++    v_perfect: float
++    v_imperfect: float
++    best_action: str
++    heldout_kde: float
++    heldout_gaussian: float
++    heldout_perfect: float
++    accuracy_kde: float
++    accuracy_gaussian: float
++    accuracy_majority: float
++    x: np.ndarray
++    like_pos: np.ndarray
++    like_neg: np.ndarray
++    marginal: np.ndarray
++    post_pos: np.ndarray
++    note: str = ""
++
++    @property
++    def voi_perfect(self) -> float:
++        return self.v_perfect - self.v_prior
++
++    @property
++    def voi_imperfect(self) -> float:
++        return self.v_imperfect - self.v_prior
++
++    @property
++    def voi_heldout(self) -> float:
++        return self.heldout_kde - self.v_prior
++
++    @property
++    def voi_gaussian(self) -> float:
++        return self.heldout_gaussian - self.v_prior
++
++
++def split(sites: Sites, seed: int = 42, test_size: float = 0.2):
++    """Training and test sites as in the original: positives first, then negatives, split by scikit-learn with ``seed``."""
++    from sklearn.model_selection import train_test_split
++
++    if not 0.05 <= test_size <= 0.5:
++        raise ValueError(f"The test fraction must lie between 0.05 and 0.5, not {test_size}.")
++    x = np.concatenate([sites.positive, sites.negative])
++    y = np.concatenate([np.ones(len(sites.positive)), np.zeros(len(sites.negative))])
++    return train_test_split(x, y, test_size=test_size, random_state=seed)
++
++
++def realized_value(actions: np.ndarray, y: np.ndarray, prior_pos: float, values: np.ndarray) -> float:
++    """The mean outcome of the actions (0 walk away, 1 drill) at sites of known state, with the states weighted by the prior.
++
++    The test sites hold the states in another ratio than the prior, so the mean outcome per state is weighted by the prior. Actions taken without data give exactly :func:`v_prior`.
++    """
++    prior = _prior(prior_pos)
++    total = 0.0
++    for state in (0, 1):
++        mask = y == state
++        if prior[state] > 0:
++            if not mask.any():
++                raise ValueError("The test sites lack one of the states. Use more sites or another seed.")
++            total += float(prior[state]) * float(np.mean(values[actions[mask].astype(int), state]))
++    return float(total)
++
++
++def _actions(post_pos: np.ndarray, values: np.ndarray) -> np.ndarray:
++    post = np.column_stack([1.0 - post_pos, post_pos])
++    return np.argmax(post @ values.T, axis=1)
++
++
++def analyze(sites: Sites, prior_pos: float, values: np.ndarray, seed: int = 42, test_size: float = 0.2) -> Result:
++    """The values of the decision without data, with perfect data and with the attribute, and a held-out check.
++
++    The bandwidth and the likelihoods come from the training sites alone. The held-out values apply the resulting decision rule to the test sites. The benchmark is the same rule with Gaussian likelihoods, the Gaussian naive Bayes model that the original also offers.
++    """
++    from sklearn.naive_bayes import GaussianNB
++
++    sites.check()
++    prior = _prior(prior_pos)
++    x_train, x_test, y_train, y_test = split(sites, seed, test_size)
++    if min(np.sum(y_train == 0), np.sum(y_train == 1)) < 5:
++        raise ValueError("The training sites hold fewer than five sites of one state, too few for the five-fold grid search. Add sites.")
++    bandwidth, accuracy = optimal_bandwidth(x_train, y_train)
++    like = likelihood(x_train, y_train, np.concatenate([x_train, x_test]), bandwidth)
++    marginal, post = posterior(prior_pos, like.positive, like.negative)
++
++    # The decision rule of the kernel density likelihoods at the test sites.
++    log_pos, log_neg = like.at(x_test)
++    with np.errstate(divide="ignore"):
++        a = np.log(prior[1]) + log_pos if prior[1] > 0 else np.full_like(log_pos, -np.inf)
++        b = np.log(prior[0]) + log_neg if prior[0] > 0 else np.full_like(log_neg, -np.inf)
++    top = np.maximum(a, b)
++    post_test = np.where(np.isfinite(top), np.exp(a - top) / (np.exp(a - top) + np.exp(b - top)), prior[1])
++    kde_actions = _actions(post_test, values)
++
++    nb = GaussianNB(priors=[prior[0], prior[1]] if 0 < prior[1] < 1 else None).fit(x_train[:, None], y_train)
++    if 0 < prior[1] < 1:
++        nb_post = nb.predict_proba(x_test[:, None])[:, 1]
++    else:
++        nb_post = np.full(len(x_test), prior[1])
++    nb_actions = _actions(nb_post, values)
++    perfect_actions = np.argmax(values[:, y_test.astype(int)], axis=0)
++
++    # Classification accuracy with the class ratio of the training sites, as in the grid search.
++    kde_cls = _kde_classifier()(bandwidth=bandwidth).fit(x_train[:, None], y_train)
++    acc_kde = float(np.mean(kde_cls.predict(x_test[:, None]) == y_test))
++    acc_nb = float(np.mean(GaussianNB().fit(x_train[:, None], y_train).predict(x_test[:, None]) == y_test))
++    majority = float(np.mean(y_train) >= 0.5)
++    acc_major = float(np.mean(y_test == majority))
++
++    return Result(
++        attribute=sites.attribute,
++        prior_pos=float(prior_pos),
++        n_positive=len(sites.positive),
++        n_negative=len(sites.negative),
++        n_train=len(x_train),
++        n_test=len(x_test),
++        bandwidth=bandwidth,
++        cv_accuracy=accuracy,
++        v_prior=v_prior(prior_pos, values),
++        v_perfect=v_perfect(prior_pos, values),
++        v_imperfect=v_imperfect(post, values, marginal),
++        best_action=best_action(prior_pos, values),
++        heldout_kde=realized_value(kde_actions, y_test, prior_pos, values),
++        heldout_gaussian=realized_value(nb_actions, y_test, prior_pos, values),
++        heldout_perfect=realized_value(perfect_actions, y_test, prior_pos, values),
++        accuracy_kde=acc_kde,
++        accuracy_gaussian=acc_nb,
++        accuracy_majority=acc_major,
++        x=like.x,
++        like_pos=like.positive,
++        like_neg=like.negative,
++        marginal=marginal,
++        post_pos=post[:, 1],
++        note=sites.note,
++    )
+diff --git a/workflow.py b/workflow.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..f0000f44b8a40905100e6465dc6b6f5ed05cd1e8
+--- /dev/null
++++ b/workflow.py
+@@ -0,0 +1,306 @@
++"""Value of Information as a PERD workflow.
++
++The operations serve the method of the Value of Information App of the National Renewable Energy Laboratory for a decision to drill or walk away. ``decision_values`` gives the prior value and the value of perfect information from a value table and a prior. ``analyze`` adds the value of imperfect information of one data attribute, from kernel density likelihoods at known positive and negative sites, and scores the decision rule on held-out sites beside a Gaussian benchmark. ``seed_study`` repeats the analysis over several random splits. ``prior_sweep`` streams the decision values for a stream of priors, and ``analyze_records`` takes the labelled sites as a stream. The method itself lives in ``value_of_information.py``.
++"""
++
++from __future__ import annotations
++
++import asyncio
++import json
++import math
++import threading
++from typing import Any, AsyncIterator, Iterator
++
++from perd_worker import WorkflowData, WorkflowStreamInput, WorkflowStreamOutput, workflow
++
++#: One row type for the streams, so the page can filter them by their first field.
++Row = WorkflowStreamOutput[str, str, float, float, float, float, float, str]
++
++EXAMPLES = ("geothermal", "geothermal-walker-lane", "synthetic-oil")
++
++
++def _check(name: str, value: float, low: float, high: float) -> None:
++    if isinstance(value, bool) or not (isinstance(value, (int, float)) and math.isfinite(value) and low <= value <= high):
++        raise ValueError(f"{name} must lie between {low} and {high}, not {value}.")
++
++
++def _check_values(success_value: float, dry_hole_value: float, walk_away_value: float) -> None:
++    for name, value in (("success_value", success_value), ("dry_hole_value", dry_hole_value), ("walk_away_value", walk_away_value)):
++        _check(name, value, -1e13, 1e13)
++
++
++def _num(value: Any) -> float:
++    try:
++        value = float(value)
++    except (TypeError, ValueError):
++        return math.nan
++    return value if math.isfinite(value) else math.nan
++
++
++async def _from_thread(items: Iterator[Any]) -> AsyncIterator[Any]:
++    """Run a blocking iterator in a thread, so the worker stays responsive.
++
++    The thread stops at its next item after the caller cancels the job.
++    """
++    loop = asyncio.get_running_loop()
++    queue: asyncio.Queue[Any] = asyncio.Queue()
++    cancelled = threading.Event()
++    finished = object()
++
++    def work() -> None:
++        try:
++            for item in items:
++                if cancelled.is_set():
++                    return
++                loop.call_soon_threadsafe(queue.put_nowait, item)
++        finally:
++            if not cancelled.is_set():
++                loop.call_soon_threadsafe(queue.put_nowait, finished)
++
++    task = asyncio.ensure_future(asyncio.to_thread(work))
++    try:
++        while (item := await queue.get()) is not finished:
++            yield item
++        await task  # raises the error of the thread, if any
++    finally:
++        cancelled.set()
++
++
++def _sites(example: str, attribute: str, distance_m: float, data: WorkflowData | None, label_field: str, distance_field: str):
++    import value_of_information as voi
++
++    attribute = attribute.strip()
++    if data is None:
++        if example not in EXAMPLES:
++            raise ValueError(f"example must be one of {', '.join(EXAMPLES)}, not {example!r}.")
++        return voi.example_sites(example, attribute, distance_m), f"the bundled {example} example"
++    if not data.is_records:
++        raise ValueError(f"{data.name} is one JSON document, and the workflow needs a list of records. tools/to_json.py makes one from CSV tables.")
++    if not attribute:
++        raise ValueError(f"Name the attribute to assess. {data.name} has the fields {', '.join(data.columns[:40])}.")
++    columns = data.columns
++    if columns and attribute not in columns:
++        raise ValueError(f"{data.name} has no field {attribute!r}. Its fields include {', '.join(columns[:40])}.")
++    if columns and label_field not in columns:
++        raise ValueError(f"{data.name} has no field {label_field!r} with the labels positive and negative. Its fields include {', '.join(columns[:40])}.")
++    return voi.sites_from_records(data.records(), attribute, distance_m, label_field, distance_field), data.name
++
++
++def _analyze_rows(example, attribute, distance_m, prior_pos, values, seed, test_fraction, data, label_field, distance_field) -> Iterator[tuple]:
++    import value_of_information as voi
++
++    yield "status", "", 0.0, 3.0, 0.0, 0.0, 0.0, "Reading the sites."
++    sites, source = _sites(example, attribute, distance_m, data, label_field, distance_field)
++    sites.check()
++    yield "status", "", 1.0, 3.0, 0.0, 0.0, 0.0, f"Read {len(sites.positive)} positive and {len(sites.negative)} negative sites from {source}. Searching the bandwidth."
++    r = voi.analyze(sites, prior_pos, values, seed, test_fraction)
++    yield "status", "", 2.0, 3.0, 0.0, 0.0, 0.0, "Computed the values."
++    yield "sites", r.attribute, float(r.n_positive), float(r.n_negative), float(r.n_train), float(r.n_test), r.prior_pos, r.note
++    yield "values", r.best_action, r.v_prior, r.v_perfect, r.v_imperfect, r.voi_perfect, r.voi_imperfect, ""
++    yield "heldout", "", r.heldout_kde, r.heldout_gaussian, r.heldout_perfect, r.voi_heldout, r.voi_gaussian, ""
++    yield "fit", "", r.bandwidth, r.cv_accuracy, r.accuracy_kde, r.accuracy_gaussian, r.accuracy_majority, ""
++    for row in zip(r.x, r.like_pos, r.like_neg, r.post_pos, r.marginal):
++        yield ("curve", "", *map(_num, row), "")
++    yield "status", "", 3.0, 3.0, 0.0, 0.0, 0.0, "Done."
++
++
++@workflow.output_stream
++async def analyze(
++    example: str = "geothermal",
++    attribute: str = "",
++    distance_m: float = 800.0,
++    prior_pos: float = 0.4,
++    success_value: float = 1e7,
++    dry_hole_value: float = -1e7,
++    walk_away_value: float = 0.0,
++    seed: int = 42,
++    test_fraction: float = 0.2,
++    label_field: str = "label",
++    distance_field: str = "distance",
++    data: WorkflowData = None,
++) -> Row:
++    """Value of imperfect information of one attribute, with a held-out check and a Gaussian benchmark.
++
++    Without ``data`` the sites come from the bundled ``example``. ``geothermal`` is the example of the original's notebook, with the attribute Conductivity_MT_lowcrust and 800 m. ``synthetic-oil`` is a synthetic seismic amplitude ratio at discoveries and dry holes. An empty ``attribute`` takes the example's own. ``data`` is a JSON file of flat records with the field ``label_field`` (positive or negative), the attribute and an optional distance to the label in metres in ``distance_field``. Sites farther than ``distance_m`` from their label are dropped, and 0 keeps all. The values are in one currency, such as USD.
++
++    The answers are rows of eight fields, and field 0 names their kind.
++
++    - ``("status", "", step, steps, 0, 0, 0, message)``
++    - ``("sites", attribute, positives, negatives, training sites, test sites, prior, note)``
++    - ``("values", best action without data, V prior, V perfect, V imperfect, VOI perfect, VOI imperfect, "")``
++    - ``("heldout", "", V of the KDE rule, V of the Gaussian rule, V perfect, VOI of the KDE rule, VOI of the Gaussian rule, "")`` on the test sites
++    - ``("fit", "", bandwidth, CV accuracy, test accuracy KDE, test accuracy Gaussian, test accuracy majority class, "")``
++    - ``("curve", "", attribute value, likelihood positive, likelihood negative, posterior positive, marginal, "")``
++    """
++    _check("distance_m", distance_m, 0, 1e7)
++    _check("prior_pos", prior_pos, 0, 1)
++    _check_values(success_value, dry_hole_value, walk_away_value)
++    _check("seed", seed, 0, 2**31 - 1)
++    _check("test_fraction", test_fraction, 0.05, 0.5)
++    import value_of_information as voi
++
++    values = voi.value_table(success_value, dry_hole_value, walk_away_value)
++    rows = _analyze_rows(example, attribute, float(distance_m), float(prior_pos), values, int(seed), float(test_fraction), data, label_field, distance_field)
++    async for row in _from_thread(rows):
++        yield row
++
++
++@workflow.result(analyze, title="Value of information", columns=12)
++def report(run):
++    import perdlit as pl
++
++    def first(kind: str) -> list | None:
++        for row in run.outputs or []:
++            if isinstance(row, (list, tuple)) and row and row[0] == kind:
++                return list(row)
++        return None
++
++    sites = first("sites")
++    with pl.cell(1, 1, width=12, height=1):
++        if sites:
++            pl.markdown(f"**{sites[1]}** at {int(sites[2])} positive and {int(sites[3])} negative sites, with a prior probability of success of {sites[6]:.2f}. {sites[7]}")
++        else:
++            pl.markdown("The run left no outputs.")
++    labels = ["V prior", "V perfect", "V imperfect", "VOI imperfect"]
++    for number, (label, field) in enumerate(zip(labels, [2, 3, 4, 6])):
++        with pl.cell(1 + 3 * number, 2, width=3, height=2):
++            pl.metric(label, run, field=field, fmt=",.0f", where=(0, "values"))
++    held = ["Held-out V, KDE rule", "Held-out V, Gaussian benchmark", "Held-out VOI, KDE rule", "Held-out VOI, Gaussian benchmark"]
++    for number, (label, field) in enumerate(zip(held, [2, 3, 5, 6])):
++        with pl.cell(1 + 3 * number, 4, width=3, height=2):
++            pl.metric(label, run, field=field, fmt=",.0f", where=(0, "heldout"))
++    with pl.cell(1, 6, width=6, height=5):
++        pl.line_chart(run, x=2, y=[3, 4], where=(0, "curve"), labels=["Attribute value", "Likelihood"], legend=["Positive", "Negative"])
++    with pl.cell(7, 6, width=6, height=5):
++        pl.line_chart(run, x=2, y=[5, 6], where=(0, "curve"), labels=["Attribute value", "Probability"], legend=["Posterior of success", "Marginal"])
++    with pl.cell(1, 11, width=12, height=1):
++        pl.caption("V imperfect is the method's own estimate. The held-out values apply its decision rule to test sites that no fit has seen, weighted by the prior. The benchmark uses Gaussian likelihoods. Without data the value is V prior.")
++
++
++def _study_rows(example, attribute, distance_m, prior_pos, values, first_seed, seeds, test_fraction, data, label_field, distance_field) -> Iterator[tuple]:
++    import numpy as np
++
++    import value_of_information as voi
++
++    sites, source = _sites(example, attribute, distance_m, data, label_field, distance_field)
++    sites.check()
++    found = []
++    for number, seed in enumerate(range(first_seed, first_seed + seeds), 1):
++        r = voi.analyze(sites, prior_pos, values, seed, test_fraction)
++        found.append((r.v_imperfect, r.heldout_kde, r.heldout_gaussian, r.bandwidth))
++        yield "seed", "", float(seed), r.v_imperfect, r.heldout_kde, r.heldout_gaussian, r.bandwidth, ""
++        yield "progress", "", float(number), float(seeds), r.v_prior, r.v_perfect, 0.0, f"Seed {seed} done."
++    table = np.array(found)
++    for column, name in enumerate(["V imperfect", "Held-out V, KDE rule", "Held-out V, Gaussian benchmark", "Bandwidth"]):
++        part = table[:, column]
++        yield "summary", name, float(part.min()), float(part.max()), float(part.mean()), float(part.std()), float(len(part)), source
++
++
++@workflow.output_stream
++async def seed_study(
++    example: str = "geothermal",
++    attribute: str = "",
++    distance_m: float = 800.0,
++    prior_pos: float = 0.4,
++    success_value: float = 1e7,
++    dry_hole_value: float = -1e7,
++    walk_away_value: float = 0.0,
++    first_seed: int = 0,
++    seeds: int = 5,
++    test_fraction: float = 0.2,
++    label_field: str = "label",
++    distance_field: str = "distance",
++    data: WorkflowData = None,
++) -> Row:
++    """Repeat ``analyze`` over several random splits into training and test sites.
++
++    - ``("seed", "", seed, V imperfect, held-out V KDE, held-out V Gaussian, bandwidth, "")``
++    - ``("progress", "", seeds done, seeds, V prior, V perfect, 0, message)``
++    - ``("summary", quantity, min, max, mean, standard deviation, seeds, source)``
++    """
++    _check("distance_m", distance_m, 0, 1e7)
++    _check("prior_pos", prior_pos, 0, 1)
++    _check_values(success_value, dry_hole_value, walk_away_value)
++    _check("first_seed", first_seed, 0, 2**31 - 101)
++    _check("seeds", seeds, 1, 100)
++    _check("test_fraction", test_fraction, 0.05, 0.5)
++    import value_of_information as voi
++
++    values = voi.value_table(success_value, dry_hole_value, walk_away_value)
++    rows = _study_rows(example, attribute, float(distance_m), float(prior_pos), values, int(first_seed), int(seeds), float(test_fraction), data, label_field, distance_field)
++    async for row in _from_thread(rows):
++        yield row
++
++
++@workflow.unary
++def decision_values(prior_pos: float = 0.4, success_value: float = 1e7, dry_hole_value: float = -1e7, walk_away_value: float = 0.0) -> str:
++    """The prior value, the value with perfect information and their difference, as JSON text.
++
++    The keys are ``v_prior``, ``v_perfect``, ``voi_perfect`` and ``best_action``.
++    """
++    _check("prior_pos", prior_pos, 0, 1)
++    _check_values(success_value, dry_hole_value, walk_away_value)
++    import value_of_information as voi
++
++    values = voi.value_table(success_value, dry_hole_value, walk_away_value)
++    prior, perfect = voi.v_prior(prior_pos, values), voi.v_perfect(prior_pos, values)
++    return json.dumps({"v_prior": prior, "v_perfect": perfect, "voi_perfect": perfect - prior, "best_action": voi.best_action(prior_pos, values)})
++
++
++@workflow.bi_di
++async def prior_sweep(
++    priors: WorkflowStreamInput[float],
++    success_value: float = 1e7,
++    dry_hole_value: float = -1e7,
++    walk_away_value: float = 0.0,
++) -> WorkflowStreamOutput[float, float, float, float]:
++    """The decision values for a stream of prior probabilities of success.
++
++    The answers are ``(prior, V prior, V perfect, VOI perfect)``.
++    """
++    _check_values(success_value, dry_hole_value, walk_away_value)
++    import value_of_information as voi
++
++    values = voi.value_table(success_value, dry_hole_value, walk_away_value)
++    async for item in priors:
++        p = item[0] if isinstance(item, (tuple, list)) else item
++        _check("prior", p, 0, 1)
++        prior, perfect = voi.v_prior(p, values), voi.v_perfect(p, values)
++        yield float(p), prior, perfect, perfect - prior
++
++
++@workflow.input_stream
++async def analyze_records(
++    records: WorkflowStreamInput[str, float],
++    prior_pos: float = 0.4,
++    success_value: float = 1e7,
++    dry_hole_value: float = -1e7,
++    walk_away_value: float = 0.0,
++    seed: int = 42,
++    test_fraction: float = 0.2,
++) -> str:
++    """The analysis of a stream of labelled sites ``(label, attribute value)``, as JSON text.
++
++    Labels are positive or negative, or 1 or 0. Items without a finite value are skipped. The keys of the answer follow the fields of ``analyze``.
++    """
++    _check("prior_pos", prior_pos, 0, 1)
++    _check_values(success_value, dry_hole_value, walk_away_value)
++    _check("seed", seed, 0, 2**31 - 1)
++    _check("test_fraction", test_fraction, 0.05, 0.5)
++    import value_of_information as voi
++
++    items = []
++    async for item in records:
++        if not isinstance(item, (tuple, list)) or len(item) != 2:
++            raise ValueError("A site is a pair (label, value).")
++        items.append({"label": item[0], "value": item[1]})
++    sites = voi.sites_from_records(items, "value")
++    values = voi.value_table(success_value, dry_hole_value, walk_away_value)
++    r = await asyncio.to_thread(voi.analyze, sites, prior_pos, values, int(seed), float(test_fraction))
++    return json.dumps(
++        {
++            "positives": r.n_positive, "negatives": r.n_negative, "bandwidth": r.bandwidth, "cv_accuracy": r.cv_accuracy,
++            "best_action": r.best_action, "v_prior": r.v_prior, "v_perfect": r.v_perfect, "v_imperfect": r.v_imperfect,
++            "heldout_kde": r.heldout_kde, "heldout_gaussian": r.heldout_gaussian, "heldout_perfect": r.heldout_perfect,
++        }
++    )
